@@ -1,7 +1,7 @@
 # shop-catalog-pages Specification
 
 ## Purpose
-TBD - created by archiving change shop-catalog. Update Purpose after archive.
+Define las páginas públicas de la tienda (listado con filtros, detalle con fotos, tallas y precio, sitemap y navegación) para que el visitante pueda explorar el catálogo y elegir un producto cómodamente, también desde el teléfono.
 
 ## Requirements
 

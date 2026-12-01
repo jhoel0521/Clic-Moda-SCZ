@@ -1,7 +1,7 @@
 # media-share-formats Specification
 
 ## Purpose
-TBD - created by archiving change media-share-formats. Update Purpose after archive.
+Define los formatos que se generan a partir de una sola imagen, el recorte compartido y las etiquetas Open Graph para que la tienda y sus enlaces se vean bien al compartirlos en WhatsApp, redes e historias.
 
 ## Requirements
 

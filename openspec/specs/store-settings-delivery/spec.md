@@ -1,7 +1,7 @@
 # store-settings-delivery Specification
 
 ## Purpose
-TBD - created by archiving change store-branding-config. Update Purpose after archive.
+Define cómo se entrega la configuración de la tienda para que cualquier visitante la lea sin iniciar sesión, los cambios del Gerente se vean en menos de 60 segundos y la tienda use valores por defecto si la API falla.
 
 ## Requirements
 

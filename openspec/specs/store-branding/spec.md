@@ -1,7 +1,7 @@
 # store-branding Specification
 
 ## Purpose
-TBD - created by archiving change store-branding-config. Update Purpose after archive.
+Define la marca configurable de la tienda (nombre, logo, color primario, textos de búsqueda e imagen de compartir) para que el Gerente pueda personalizarla con vista previa y con colores que cumplan el contraste.
 
 ## Requirements
 
