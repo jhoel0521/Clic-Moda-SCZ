@@ -34,6 +34,13 @@ Si el procesamiento de un comando falla por un error transitorio, el sistema SHA
 - **WHEN** un comando de reserva falla en todos sus intentos
 - **THEN** queda REJECTED con PROCESSING_FAILED, la reserva queda rechazada y se publica el rechazo, de modo que el pedido que la espera sale de apartando
 
+### Requirement: The outcome of a command can be consulted
+El sistema SHALL permitir consultar un comando de movimiento por su id y devolver su estado, motivo de rechazo si lo hay, fechas de aceptación y resolución y el movimiento resultante. Un comando inexistente o de reserva MUST responder no encontrado.
+
+#### Scenario: Poll until resolved
+- **WHEN** el cliente consulta un comando PENDING y luego otra vez tras ser procesado
+- **THEN** la primera respuesta indica PENDING y la segunda el estado final con su resultado
+
 ## ADDED Requirements
 
 ### Requirement: Reservation commands share the queue and its lanes
