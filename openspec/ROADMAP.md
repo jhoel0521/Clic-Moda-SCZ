@@ -26,7 +26,7 @@ Actualizado el 2026-12-01.
 | Bloque | Estado |
 |---|---|
 | 0. Orden y specs | Hecho el 2026-12-01 (PR 7) |
-| 1. Reservas, pedidos, clientes y código del carrito | Sin empezar. Falta proponer `orders-reservations` |
+| 1. Reservas, pedidos, clientes y código del carrito | Change `orders-reservations` propuesto el 2026-12-01. Falta aplicarlo |
 | 2. Canal, agente y casos de prueba | Sin empezar |
 | 3. Tienda | Sin empezar |
 | 4. Panel y evaluación del agente | Sin empezar |
