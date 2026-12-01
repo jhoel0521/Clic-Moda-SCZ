@@ -1,8 +1,9 @@
-<!-- BEGIN:nextjs-agent-rules -->
-# This is NOT the Next.js you know
+## Stack
 
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` before writing any code. Heed deprecation notices.
-<!-- END:nextjs-agent-rules -->
+- `apps/shop`: tienda en Astro con SSR.
+- `apps/admin`: panel en Astro con SSR e islas React.
+- `services/api`: API en NestJS con arquitectura hexagonal. Antes de tocarla, lee `services/api/AGENTS.md` y `services/api/ARCHITECTURE.md`.
+- Cada proyecto es independiente: su `package.json`, su lockfile y su `node_modules`. Se usa pnpm, nunca npm ni yarn.
 
 ## Skills (válido para cualquier agente)
 
@@ -10,7 +11,7 @@ Las skills viven **solo** en `agent/skills/` (fuente de verdad, versionada). `.c
 
 ## UX/UI
 
-Este proyecto usa ux-kit. Antes de planificar o construir UI, lee `.ux/config.yaml` y los archivos relevantes de `.ux/standard/`. Usa solo los tokens de `.ux/standard/tokens.json`. Ejecuta `ux-check` después de cambios de UI.
+Este proyecto usa ux-kit. Antes de planificar o construir UI, lee `.ux/config.yaml` y los archivos relevantes de `.ux/standard/`. Usa solo los tokens de `.ux/standard/tokens.json`. Ejecuta `ux-check` después de cambios de UI. Antes de escribir HTML, CSS o JavaScript de cliente, usa la skill `modern-web-guidance`.
 
 ## Flujo de cambios
 

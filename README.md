@@ -4,7 +4,11 @@ Plataforma de fast fashion pensada para venta ágil en Santa Cruz: una experienc
 
 ## Estado actual
 
-El prototipo universitario (Next.js con datos simulados) está conservado en el tag `demo-aprobada`. El producto real se **reconstruye desde cero** por rebanadas verticales, con un backend administrable (hoja de ruta: [`openspec/ROADMAP.md`](openspec/ROADMAP.md)). Hoy existe la base de plataforma (API con inicio de sesión del personal —Gerente, Despacho, Atención—, base de datos, orquestador y controles de calidad) y, encima, el **catálogo con inventario**: categorías, modelos con colores y tallas, un solo precio por modelo y stock que entra por una cola de movimientos. El **panel de administración** (móvil primero) tiene una pantalla de Inventario con la matriz color × talla de cada modelo.
+El prototipo universitario (Next.js con datos simulados) se conserva en el tag `demo-aprobada`. El producto real se reconstruye por bloques, con un backend administrable. La hoja de ruta completa está en [`openspec/ROADMAP.md`](openspec/ROADMAP.md). El objetivo vigente es una tienda con carrito que envía el pedido por WhatsApp, un agente que responde con precio y stock reales y aparta el par, y un panel con el tablero de casos y los pedidos.
+
+Hoy existe la **API** (NestJS) con inicio de sesión del personal por roles (Gerente, Despacho, Atención), categorías, modelos con variantes de color y talla, precio por variante, fotos, inventario con cola de movimientos, tipos de movimiento y configuración de marca. El **panel** (Astro con islas React) tiene inventario en matriz color por talla, productos, categorías, imágenes, configuración y tipos de movimiento. La **tienda** (Astro) tiene portada, catálogo con filtros, detalle con consulta por WhatsApp, contacto, `sitemap.xml` y `robots.txt`. Todavía no hay despliegue de producción.
+
+Todavía no existe: reservas, pedidos, clientes, canal de WhatsApp, agente, tablero ni carrito.
 
 ## Stack
 
