@@ -25,7 +25,7 @@ Actualizado el 2026-12-01.
 
 | Bloque | Estado |
 |---|---|
-| 0. Orden y specs | Puerta pasada el 2026-12-01. Falta fusionar el PR 7 |
+| 0. Orden y specs | Hecho el 2026-12-01 (PR 7) |
 | 1. Reservas, pedidos, clientes y código del carrito | Sin empezar. Falta proponer `orders-reservations` |
 | 2. Canal, agente y casos de prueba | Sin empezar |
 | 3. Tienda | Sin empezar |
