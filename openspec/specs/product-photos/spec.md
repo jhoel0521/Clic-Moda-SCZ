@@ -1,7 +1,7 @@
 # product-photos Specification
 
 ## Purpose
-TBD - created by archiving change shop-catalog. Update Purpose after archive.
+Define cómo se asocian, ordenan y gestionan las fotos de un producto (hasta 8, tomadas del módulo de imágenes) para que el Gerente pueda elegir la foto principal sin que borrar una imagen rompa el producto.
 
 ## Requirements
 

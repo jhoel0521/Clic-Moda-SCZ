@@ -1,7 +1,7 @@
 # media-storage Specification
 
 ## Purpose
-TBD - created by archiving change media-share-formats. Update Purpose after archive.
+Define cómo se guardan y se entregan los archivos de imagen para que el almacenamiento sea privado, las variantes publicadas se sirvan desde el dominio de la tienda con caché y los rastreadores puedan leerlas.
 
 ## Requirements
 

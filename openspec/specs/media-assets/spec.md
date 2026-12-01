@@ -1,7 +1,7 @@
 # media-assets Specification
 
 ## Purpose
-TBD - created by archiving change media-share-formats. Update Purpose after archive.
+Define cómo se suben, validan, normalizan y versionan las imágenes de la tienda para que solo el Gerente pueda gestionarlas, sin datos privados y con un texto alternativo y un punto de enfoque en cada una.
 
 ## Requirements
 

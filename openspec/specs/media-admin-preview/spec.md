@@ -1,7 +1,7 @@
 # media-admin-preview Specification
 
 ## Purpose
-TBD - created by archiving change media-share-formats. Update Purpose after archive.
+Define la vista previa del admin para que el Gerente pueda encuadrar cada formato de una imagen, ver cómo se verá al compartirla y descargarla o enviarla desde el celular antes de publicarla.
 
 ## Requirements
 

@@ -1,7 +1,7 @@
 # store-contact Specification
 
 ## Purpose
-TBD - created by archiving change store-branding-config. Update Purpose after archive.
+Define los datos de contacto de la tienda (WhatsApp, almacén, horario de recojo y redes sociales) para que el Gerente los configure una vez y los clientes puedan escribir o recoger sus pedidos.
 
 ## Requirements
 

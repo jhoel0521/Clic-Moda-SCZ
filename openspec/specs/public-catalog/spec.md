@@ -1,7 +1,7 @@
 # public-catalog Specification
 
 ## Purpose
-TBD - created by archiving change shop-catalog. Update Purpose after archive.
+Define qué productos y datos se publican sin sesión (solo lo vendible, con disponibilidad como estado y sin datos internos) y cómo se filtran, buscan y ordenan, para que cualquier visitante pueda consultar el catálogo de forma segura.
 
 ## Requirements
 

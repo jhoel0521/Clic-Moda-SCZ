@@ -1,7 +1,7 @@
 # shop-product-inquiry Specification
 
 ## Purpose
-TBD - created by archiving change shop-catalog. Update Purpose after archive.
+Define el botón de consulta por WhatsApp con el producto elegido, el código de referencia de la visita y los enlaces por slug, para que el visitante pueda preguntar por un producto sin que la tienda guarde datos personales.
 
 ## Requirements
 
