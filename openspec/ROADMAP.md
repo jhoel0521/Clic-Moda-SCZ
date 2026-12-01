@@ -19,6 +19,19 @@ Cuentas con Google o TikTok, reseñas, favoritos, consola del Live, banners admi
 
 Quedan para después del lanzamiento, sin fecha: Analytics con la compra enviada desde el servidor, Search Console, perfil de negocio en Google, datos estructurados de lista y de negocio, visibilidad en asistentes de IA (rastreadores, feed de productos, servidor MCP y solicitudes de listado), cupones por Live e importación del historial de chats. Todo eso es el change `growth-seo-analytics`.
 
+## Avance
+
+Actualizado el 2026-12-01.
+
+| Bloque | Estado |
+|---|---|
+| 0. Orden y specs | Puerta pasada el 2026-12-01. Falta fusionar el PR 7 |
+| 1. Reservas, pedidos, clientes y código del carrito | Sin empezar. Falta proponer `orders-reservations` |
+| 2. Canal, agente y casos de prueba | Sin empezar |
+| 3. Tienda | Sin empezar |
+| 4. Panel y evaluación del agente | Sin empezar |
+| 5. Ensayo de la demo | Sin empezar |
+
 ## Cómo se trabaja este plan
 
 - El único punto fijo es la **reunión de socios del domingo 2026-12-06 por la tarde**. Ningún bloque tiene fecha ni hora.
