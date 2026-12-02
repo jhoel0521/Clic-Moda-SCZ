@@ -507,7 +507,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Verifica: 1) `pnpm --dir services/api test`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts`; 4) el cierre.
   - Depende de: 5.6, 5.1, 4.7.
 
-- [ ] 5.8 [infrastructure] `ReservationCommandHandler`: `RESERVE` en Postgres.
+- [x] 5.8 [infrastructure] `ReservationCommandHandler`: `RESERVE` en Postgres.
   - Archivos: crea `services/api/src/inventory/infrastructure/persistence/reservation-command.handler.ts`. Modifica `services/api/src/inventory/infrastructure/persistence/typeorm-stock-processing.adapter.ts` (rama de reserva de `dispatchClaimed`; inyecta el manejador), `services/api/src/inventory/inventory.module.ts` (provider `ReservationCommandHandler`), `services/api/src/inventory/testing/stock-command-processing.contract.ts` (exporta `reservationProcessingContract(label, make)` con su mundo y sus casos) y `services/api/test/inventory/typeorm-inventory.e2e-spec.ts` (función nueva `reservationProcessingContracts`, que lo registra solo en Postgres).
   - Hace (D2 «Un carril, dos decisiones», «Decisión pura y sentencias» y «Línea ocupada»):
     - Clase `@Injectable() ReservationCommandHandler` con `constructor(outbox: EventOutbox, @Inject(RESERVATION_SETTINGS) settings: ReservationSettings)` y `handle(manager, command, decide: ReservationDecider, now): Promise<ProcessedCommand>`, partido en `loadState`, una función por tipo y las escrituras, de 25 líneas como máximo cada una. `RELEASE`, `EXPIRE` y `SELL` lanzan `new Error('pendiente: tareas 5.10 a 5.12')`.

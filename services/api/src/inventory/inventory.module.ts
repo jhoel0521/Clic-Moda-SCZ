@@ -36,6 +36,7 @@ import { MovementTypesController } from './infrastructure/http/movement-types.co
 import { StockController } from './infrastructure/http/stock.controller.js';
 import { SqlVariantLookup } from './infrastructure/persistence/sql-variant-lookup.js';
 import { TypeOrmMovementTypesRepository } from './infrastructure/persistence/typeorm-movement-types.repository.js';
+import { ReservationCommandHandler } from './infrastructure/persistence/reservation-command.handler.js';
 import { TypeOrmReservationCommandsRepository } from './infrastructure/persistence/typeorm-reservation-commands.repository.js';
 import { TypeOrmStockCommandsRepository } from './infrastructure/persistence/typeorm-stock-commands.repository.js';
 import { TypeOrmStockLevelsRepository } from './infrastructure/persistence/typeorm-stock-levels.repository.js';
@@ -88,6 +89,7 @@ const USE_CASES = [
         confirmHoldSeconds: config.get('RESERVATION_CONFIRM_HOLD_SECONDS', { infer: true }),
       }),
     },
+    ReservationCommandHandler,
     StockCommandProcessor,
     ...USE_CASES,
   ],

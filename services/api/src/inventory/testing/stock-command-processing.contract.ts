@@ -2,14 +2,18 @@ import type {
   ProcessingDeciders,
   StockCommandProcessingPort,
 } from '../application/ports/inventory.ports.js';
+import { ReservationCommand } from '../domain/entities/reservation-command.entity.js';
 import { StockCommand } from '../domain/entities/stock-command.entity.js';
 import type { StockMovement } from '../domain/entities/stock-movement.entity.js';
+import { StockReservation } from '../domain/entities/stock-reservation.entity.js';
+import type { ReservationCommandsRepository } from '../domain/reservation-commands.repository.port.js';
 import type { StockCommandsRepository } from '../domain/stock-commands.repository.port.js';
 import type { StockLevelsRepository } from '../domain/stock-levels.repository.port.js';
 import { ReservationPolicy } from '../domain/reservation-policy.js';
 import { StockPolicy } from '../domain/stock-policy.js';
 import type { CommandType } from '../domain/value-objects/command-values.js';
-import type { VariantId } from '../domain/value-objects/ids.vo.js';
+import { ReservationId, type VariantId } from '../domain/value-objects/ids.vo.js';
+import { HolderRef, type ReservationStatus } from '../domain/value-objects/reservation-values.js';
 import { Operator, Quantity, Reason } from '../domain/value-objects/stock-values.vo.js';
 import { alwaysThrows } from './test-deciders.js';
 
@@ -321,5 +325,258 @@ export function stockCommandProcessingContract(label: string, make: Factory): vo
     retryCases3(make);
     balanceCases(make);
     eventCases(make);
+  });
+}
+
+// --- Comandos de reserva (D2): el mismo carril, decididos por `ReservationPolicy` ---
+
+type Events = { type: string; payload: Record<string, unknown> }[];
+
+export interface ReservationProcessingWorld extends ProcessingWorld {
+  reservationCommands: ReservationCommandsRepository;
+  // Guarda la reserva tal como está, con todas sus columnas.
+  seedReservation(reservation: StockReservation): Promise<void>;
+  reservationOf(id: string): Promise<StockReservation | null>;
+  levelOf(variantId: VariantId): Promise<{ onHand: number; reserved: number } | null>;
+  setLevel(variantId: VariantId, onHand: number, reserved: number): Promise<void>;
+  // Los eventos guardados con ese id de agregado (el de la reserva), en orden.
+  eventsOfAggregate(id: string): Promise<Events>;
+}
+type ReservationFactory = () => Promise<ReservationProcessingWorld> | ReservationProcessingWorld;
+
+const HOLDER = 'pedido-1';
+const TTL_MS = 1800 * 1000;
+
+interface ReserveOptions {
+  reservationId?: ReservationId;
+  units?: number;
+  lineNo?: number;
+}
+
+const reserveCommand = (variantId: VariantId, options: ReserveOptions = {}) =>
+  ReservationCommand.reserve(
+    {
+      ...{ reservationId: options.reservationId ?? ReservationId.generate(), variantId },
+      ...{
+        units: options.units ?? 1,
+        holderRef: HolderRef.of(HOLDER),
+        lineNo: options.lineNo ?? 1,
+      },
+    },
+    T0
+  );
+
+// Encola un RESERVE y procesa el siguiente comando de la cola.
+async function reserveOne(
+  world: ReservationProcessingWorld,
+  variantId: VariantId,
+  options: ReserveOptions = {}
+) {
+  const command = reserveCommand(variantId, options);
+  await world.reservationCommands.enqueueAll([command]);
+  const result = await world.processing.processNext(decide, T0);
+  return { command, result };
+}
+
+// Una fila de reserva del titular en ese estado, con sus columnas coherentes.
+const reservationIn = (variantId: VariantId, status: ReservationStatus, lineNo = 9) => {
+  const live = status === 'ACTIVE' || status === 'FROZEN';
+  return StockReservation.restore({
+    ...{ id: ReservationId.generate(), holderRef: HolderRef.of(HOLDER), lineNo, variantId },
+    ...{ units: 1, status, saleFailed: false, expireAttempts: 0, expireRetryAt: null },
+    rejectReason: status === 'REJECTED' ? 'INSUFFICIENT_STOCK' : null,
+    expiresAt: status === 'REJECTED' ? null : later(TTL_MS),
+    frozenUntil: status === 'FROZEN' ? later(900_000) : null,
+    ...{ createdAt: T0, updatedAt: T0, resolvedAt: live ? null : T0 },
+  });
+};
+
+type Processed = Awaited<ReturnType<StockCommandProcessingPort['processNext']>>;
+const outcomeOf = (result: Processed) => [
+  result?.kind,
+  result?.command.status,
+  result?.command.rejectReason,
+];
+
+const typesOf = async (world: ReservationProcessingWorld, id: string) =>
+  (await world.eventsOfAggregate(id)).map((event) => event.type);
+
+function reserveStateCases(make: ReservationFactory): void {
+  it('sin fila y con disponible: ACTIVE, APPLIED y reservation.activated', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    await world.setLevel(variantId, 2, 0);
+    const { command, result } = await reserveOne(world, variantId);
+
+    expect(outcomeOf(result)).toEqual(['RESERVATION', 'APPLIED', null]);
+    expect((await world.reservationOf(command.reservationId.value))?.status).toBe('ACTIVE');
+    expect(await typesOf(world, command.reservationId.value)).toEqual(['reservation.activated']);
+  });
+
+  it('sin fila y sin disponible: REJECTED con INSUFFICIENT_STOCK y reservation.rejected', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    await world.setLevel(variantId, 1, 1);
+    const { command, result } = await reserveOne(world, variantId);
+
+    expect(outcomeOf(result)).toEqual(['RESERVATION', 'REJECTED', 'INSUFFICIENT_STOCK']);
+    const row = await world.reservationOf(command.reservationId.value);
+    expect([row?.status, row?.rejectReason]).toEqual(['REJECTED', 'INSUFFICIENT_STOCK']);
+    expect(await typesOf(world, command.reservationId.value)).toEqual(['reservation.rejected']);
+  });
+}
+
+const STATES: ReservationStatus[] = ['ACTIVE', 'FROZEN', 'SOLD', 'RELEASED', 'EXPIRED', 'REJECTED'];
+
+function reserveExistingCases(make: ReservationFactory): void {
+  it.each(STATES)('con la fila %s: no cambia, NOT_APPLICABLE y sin evento', async (status) => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    await world.setLevel(variantId, 5, 1);
+    const existing = reservationIn(variantId, status);
+    await world.seedReservation(existing);
+    const { result } = await reserveOne(world, variantId, { reservationId: existing.id });
+
+    expect(outcomeOf(result)).toEqual(['RESERVATION', 'REJECTED', 'NOT_APPLICABLE']);
+    const row = await world.reservationOf(existing.id.value);
+    expect([row?.status, row?.units, row?.lineNo]).toEqual([status, 1, 9]);
+    expect(await world.eventsOfAggregate(existing.id.value)).toEqual([]);
+    expect(await world.levelOf(variantId)).toEqual({ onHand: 5, reserved: 1 });
+  });
+}
+
+function reserveAcceptedCases(make: ReservationFactory): void {
+  it('reserva aceptada: ACTIVE a 30 minutos, reservadas +1, disponible 1 y sin movimiento', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    await world.setLevel(variantId, 2, 0);
+    const { command, result } = await reserveOne(world, variantId);
+
+    const row = await world.reservationOf(command.reservationId.value);
+    expect([row?.status, row?.expiresAt?.getTime()]).toEqual(['ACTIVE', later(TTL_MS).getTime()]);
+    expect(await world.levelOf(variantId)).toEqual({ onHand: 2, reserved: 1 });
+    expect([result?.command.status, result?.command.movementId]).toEqual(['APPLIED', null]);
+    expect(await world.movementsOf(variantId)).toEqual([]);
+  });
+
+  it('un RESERVE aplicado deja la reserva ACTIVE, sube las reservadas y no crea movimiento', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    await world.setLevel(variantId, 1, 0);
+    const { command, result } = await reserveOne(world, variantId);
+
+    expect(result?.command.status).toBe('APPLIED');
+    expect((await world.reservationOf(command.reservationId.value))?.status).toBe('ACTIVE');
+    expect((await world.levelOf(variantId))?.reserved).toBe(1);
+    expect(await world.movementsOf(variantId)).toEqual([]);
+  });
+}
+
+function reserveRejectedCases(make: ReservationFactory): void {
+  it('reserva rechazada: motivo en la fila y en el comando, y el stock no cambia', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    await world.setLevel(variantId, 0, 0);
+    const { command, result } = await reserveOne(world, variantId);
+
+    const row = await world.reservationOf(command.reservationId.value);
+    expect([row?.status, row?.rejectReason]).toEqual(['REJECTED', 'INSUFFICIENT_STOCK']);
+    expect(outcomeOf(result)).toEqual(['RESERVATION', 'REJECTED', 'INSUFFICIENT_STOCK']);
+    expect(await world.levelOf(variantId)).toEqual({ onHand: 0, reserved: 0 });
+  });
+
+  it('una variante sin nivel queda en 0 y la reserva se rechaza con reservation.rejected', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    expect(await world.levelOf(variantId)).toBeNull();
+    const { command } = await reserveOne(world, variantId);
+
+    expect(await world.levelOf(variantId)).toEqual({ onHand: 0, reserved: 0 });
+    const row = await world.reservationOf(command.reservationId.value);
+    expect([row?.status, row?.rejectReason]).toEqual(['REJECTED', 'INSUFFICIENT_STOCK']);
+    expect(await typesOf(world, command.reservationId.value)).toEqual(['reservation.rejected']);
+  });
+}
+
+function reserveStockEventCases(make: ReservationFactory): void {
+  it('un RESERVE rechazado no crea evento de cambio de stock y sí reservation.rejected', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    await world.setLevel(variantId, 0, 0);
+    const { command } = await reserveOne(world, variantId);
+
+    expect(await world.eventsOf(variantId)).toEqual([]);
+    expect(await typesOf(world, command.reservationId.value)).toEqual(['reservation.rejected']);
+  });
+}
+
+function reserveHeldLineCases(make: ReservationFactory): void {
+  it.each(['ACTIVE', 'FROZEN'] as const)(
+    'con la línea ocupada por una %s: LINE_ALREADY_HELD, stock igual y reservation.rejected',
+    async (status) => {
+      const world = await make();
+      const variantId = await world.newVariant();
+      await world.setLevel(variantId, 5, 1);
+      await world.seedReservation(reservationIn(variantId, status, 1));
+      const { command, result } = await reserveOne(world, variantId, { lineNo: 1 });
+
+      expect(outcomeOf(result)).toEqual(['RESERVATION', 'REJECTED', 'LINE_ALREADY_HELD']);
+      const row = await world.reservationOf(command.reservationId.value);
+      expect([row?.status, row?.rejectReason]).toEqual(['REJECTED', 'LINE_ALREADY_HELD']);
+      expect(await world.levelOf(variantId)).toEqual({ onHand: 5, reserved: 1 });
+      expect(await typesOf(world, command.reservationId.value)).toEqual(['reservation.rejected']);
+    }
+  );
+}
+
+function reserveEventCases(make: ReservationFactory): void {
+  it('reservation.activated lleva reserva, titular, línea, variante, unidades, estado y disponible', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    await world.setLevel(variantId, 3, 0);
+    const { command } = await reserveOne(world, variantId, { units: 2, lineNo: 4 });
+
+    const [event] = await world.eventsOfAggregate(command.reservationId.value);
+    expect(event?.payload).toEqual({
+      ...{ reservationId: command.reservationId.value, holderRef: HOLDER, lineNo: 4 },
+      ...{ variantId: variantId.value, units: 2, status: 'ACTIVE', availableAfter: 1 },
+      ...{ reason: null, occurredAt: T0.toISOString() },
+    });
+  });
+}
+
+function reserveRejectedEventCases(make: ReservationFactory): void {
+  it('reservation.rejected lleva el motivo, el titular y la línea', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    await world.setLevel(variantId, 0, 0);
+    const { command } = await reserveOne(world, variantId, { lineNo: 3 });
+
+    const [event] = await world.eventsOfAggregate(command.reservationId.value);
+    const { reason, holderRef, lineNo } = event?.payload ?? {};
+    expect([event?.type, reason, holderRef, lineNo]).toEqual([
+      'reservation.rejected',
+      'INSUFFICIENT_STOCK',
+      HOLDER,
+      3,
+    ]);
+  });
+}
+
+function reserveCases(make: ReservationFactory): void {
+  reserveStateCases(make);
+  reserveExistingCases(make);
+  reserveAcceptedCases(make);
+  reserveRejectedCases(make);
+  reserveStockEventCases(make);
+  reserveHeldLineCases(make);
+  reserveEventCases(make);
+  reserveRejectedEventCases(make);
+}
+
+// Suite de contrato de los comandos de reserva sobre el puerto de procesamiento.
+export function reservationProcessingContract(label: string, make: ReservationFactory): void {
+  describe(`StockCommandProcessingPort, comandos de reserva: ${label}`, () => {
+    reserveCases(make);
   });
 }

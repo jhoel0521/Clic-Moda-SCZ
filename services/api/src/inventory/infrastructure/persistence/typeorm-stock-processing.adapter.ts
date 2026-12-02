@@ -27,6 +27,7 @@ import {
   toLevel,
   toReservationCommand,
 } from './inventory.rows.js';
+import { ReservationCommandHandler } from './reservation-command.handler.js';
 import { recordStockApplied, writeMovement } from './stock-writes.js';
 
 interface Candidate {
@@ -64,7 +65,8 @@ const toProcessed = (row: CommandRow): Reread =>
 export class TypeOrmStockProcessingAdapter implements StockCommandProcessingPort {
   constructor(
     private readonly dataSource: DataSource,
-    private readonly outbox: EventOutbox
+    private readonly outbox: EventOutbox,
+    private readonly reservations: ReservationCommandHandler
   ) {}
 
   async processNext(deciders: ProcessingDeciders, now: Date): Promise<ProcessedCommand | null> {
@@ -108,17 +110,20 @@ export class TypeOrmStockProcessingAdapter implements StockCommandProcessingPort
   }
 
   // Un carril, dos decisiones (D2): los movimientos siguen por `deciders.stock`; los comandos de
-  // reserva todavía no tienen manejador, así que su intento falla y `failed()` lo reprograma.
+  // reserva van al manejador, en la misma transacción.
   private async dispatchClaimed(
     manager: EntityManager,
     row: CommandRow,
     deciders: ProcessingDeciders,
     now: Date
   ): Promise<ProcessedCommand> {
-    if (isReservationCommandType(row.type)) {
-      void toReservationCommand(row);
-      throw new Error('Comando de reserva sin manejador (tarea 5.8)');
-    }
+    if (isReservationCommandType(row.type))
+      return this.reservations.handle(
+        manager,
+        toReservationCommand(row),
+        deciders.reservation,
+        now
+      );
     return this.processMovement(manager, toCommand(row), deciders.stock, now);
   }
 

@@ -23,7 +23,10 @@ import { movementTypesRepositoryContract } from '../../src/inventory/testing/mov
 import { stockReservationsRepositoryContract } from '../../src/inventory/testing/stock-reservations-repository.contract.js';
 import { reservationCommandsRepositoryContract } from '../../src/inventory/testing/reservation-commands-repository.contract.js';
 import { movementTypesUpdateContract } from '../../src/inventory/testing/movement-types-update.contract.js';
-import { stockCommandProcessingContract } from '../../src/inventory/testing/stock-command-processing.contract.js';
+import {
+  reservationProcessingContract,
+  stockCommandProcessingContract,
+} from '../../src/inventory/testing/stock-command-processing.contract.js';
 import { stockCommandsRepositoryContract } from '../../src/inventory/testing/stock-commands-repository.contract.js';
 import { stockLevelsRepositoryContract } from '../../src/inventory/testing/stock-levels-repository.contract.js';
 import {
@@ -203,6 +206,48 @@ function processingContracts(ctx: Ctx): void {
   });
 }
 
+const levelRow = async (ctx: Ctx, variantId: VariantId) => {
+  const rows: { onHand: number; reserved: number }[] = await ctx
+    .db()
+    .query('SELECT on_hand AS "onHand", reserved FROM stock_levels WHERE variant_id = $1', [
+      variantId.value,
+    ]);
+  return rows[0] ?? null;
+};
+
+const upsertLevel = async (ctx: Ctx, variantId: VariantId, [onHand, reserved]: number[]) => {
+  await ctx.db().query(
+    `INSERT INTO stock_levels (variant_id, on_hand, reserved) VALUES ($1, $2, $3)
+     ON CONFLICT (variant_id) DO UPDATE SET on_hand = $2, reserved = $3`,
+    [variantId.value, onHand, reserved]
+  );
+};
+
+const eventsOfAggregate = (ctx: Ctx, id: string) =>
+  ctx
+    .db()
+    .query('SELECT type, payload FROM domain_events WHERE aggregate_id = $1 ORDER BY seq', [id]);
+
+function reservationProcessingContracts(ctx: Ctx): void {
+  reservationProcessingContract('TypeORM + Postgres', async () => {
+    await truncateAll(ctx.db());
+    return {
+      commands: ctx.module().get(STOCK_COMMANDS_REPOSITORY),
+      levels: ctx.module().get(STOCK_LEVELS_REPOSITORY),
+      processing: ctx.module().get(STOCK_COMMAND_PROCESSING),
+      newVariant: () => variantFor(ctx),
+      movementsOf: (id: VariantId): Promise<StockMovement[]> => readMovements(ctx.db(), id),
+      eventsOf: (id: VariantId) => readEvents(ctx.db(), id),
+      reservationCommands: ctx.module().get(RESERVATION_COMMANDS_REPOSITORY),
+      seedReservation: (reservation) => insertReservation(ctx.db(), reservation),
+      reservationOf: (id) => reservationRow(ctx, id),
+      levelOf: (variantId) => levelRow(ctx, variantId),
+      setLevel: (variantId, onHand, reserved) => upsertLevel(ctx, variantId, [onHand, reserved]),
+      eventsOfAggregate: (id) => eventsOfAggregate(ctx, id),
+    };
+  });
+}
+
 function typesContracts(ctx: Ctx): void {
   const repository = async () => {
     await truncateAll(ctx.db());
@@ -281,6 +326,7 @@ describe('Inventario sobre Postgres (e2e)', () => {
   reservationHolderGuard(ctx);
   reservationTypeCodeGuard(ctx);
   processingContracts(ctx);
+  reservationProcessingContracts(ctx);
   queryContract(ctx);
   typesContracts(ctx);
   typesGuards(ctx);
