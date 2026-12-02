@@ -46,6 +46,7 @@ import { TypeOrmStockReservationsRepository } from './infrastructure/persistence
 import { TypeOrmStockProcessingAdapter } from './infrastructure/persistence/typeorm-stock-processing.adapter.js';
 import { TypeOrmStockQueries } from './infrastructure/persistence/typeorm-stock-queries.js';
 import { StockCommandProcessor } from './infrastructure/queue/stock-command-processor.js';
+import { ReservationSweeper } from './infrastructure/queue/reservation-sweeper.js';
 
 const USE_CASES = [
   GetInventorySummaryUseCase,
@@ -95,6 +96,7 @@ const USE_CASES = [
     EnqueueReservationCommandUseCase,
     SweepDueReservationsUseCase,
     StockCommandProcessor,
+    ReservationSweeper,
     ...USE_CASES,
   ],
   exports: [

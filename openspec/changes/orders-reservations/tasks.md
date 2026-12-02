@@ -663,7 +663,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Verifica: 1) `pnpm --dir services/api test src/inventory/application/use-cases/sweep-due-reservations.use-case.spec.ts`; 2) el cierre.
   - Depende de: 5.4, 5.5, 5.14, 6.1.
 
-- [ ] 6.3 [infrastructure] `ReservationSweeper` y cableado del módulo de inventario.
+- [x] 6.3 [infrastructure] `ReservationSweeper` y cableado del módulo de inventario.
   - Archivos: crea `services/api/src/inventory/infrastructure/queue/reservation-sweeper.ts` y `services/api/src/inventory/infrastructure/queue/reservation-sweeper.spec.ts`. Modifica `services/api/src/inventory/inventory.module.ts` (provider `ReservationSweeper`) y amplía `services/api/test/inventory/inventory-wiring.e2e-spec.ts`.
   - Hace (D4 «Sin esperar cuando hay trabajo»; D7 «La ayuda de espera `SLEEP`»), con el patrón de `StockCommandProcessor` e inyectando `SLEEP`:
     - `onApplicationBootstrap()` es síncrono, crea un `AbortController` y arranca `run()` sin esperarlo, salvo con `RESERVATION_SWEEPER=off`. `onApplicationShutdown()` aborta la señal y espera a que `run()` termine.
