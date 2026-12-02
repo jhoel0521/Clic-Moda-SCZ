@@ -697,7 +697,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Verifica: 1) `pnpm --dir services/api test src/inventory/application/use-cases/inventory.use-cases.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 5.5, 5.14.
 
-- [ ] 6.5 [infrastructure] Ayuda de prueba `expireNow` para llevar reservas y pedidos a vencidos.
+- [x] 6.5 [infrastructure] Ayuda de prueba `expireNow` para llevar reservas y pedidos a vencidos.
   - Archivos: amplía `services/api/test/support/work.ts`. Crea `services/api/test/inventory/reservation-expiry.e2e-spec.ts`.
   - Hace: `expireNow(app: INestApplication, reservationIds?: string[]): Promise<void>`:
     - Toma `now = app.get<ClockPort>(CLOCK).now()` (funciona con un `FakeClock` inyectado) y corre `UPDATE stock_reservations SET expires_at = CASE WHEN status = 'ACTIVE' THEN $1::timestamptz - interval '1 second' ELSE expires_at END, frozen_until = CASE WHEN status = 'FROZEN' THEN $1::timestamptz - interval '1 second' ELSE frozen_until END WHERE status IN ('ACTIVE','FROZEN')`, más `AND id = ANY($2::uuid[])` si llegan ids.

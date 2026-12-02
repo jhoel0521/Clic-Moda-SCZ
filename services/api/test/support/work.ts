@@ -3,6 +3,7 @@ import type { INestApplication } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { CLOCK, type ClockPort } from '../../src/shared/application/clock.port.js';
 import { ProcessNextStockCommandUseCase } from '../../src/inventory/application/use-cases/process-next-stock-command.use-case.js';
+import { SweepDueReservationsUseCase } from '../../src/inventory/application/use-cases/sweep-due-reservations.use-case.js';
 import { EventDispatcher } from '../../src/shared/infrastructure/events/event-dispatcher.js';
 import { insertVariant } from '../inventory/inventory-sql.js';
 
@@ -30,4 +31,20 @@ export async function stockedVariant(app: INestApplication, onHand: number): Pro
     onHand,
   ]);
   return variantId.value;
+}
+
+// Lleva las reservas vivas a vencidas (todas, o solo las de `reservationIds`), corre una pasada del
+// barrido y avanza el trabajo. Es el camino de las e2e con los trabajadores apagados.
+export async function expireNow(app: INestApplication, reservationIds?: string[]): Promise<void> {
+  const now = app.get<ClockPort>(CLOCK).now();
+  const filter = reservationIds ? ' AND id = ANY($2::uuid[])' : '';
+  await app.get(DataSource).query(
+    `UPDATE stock_reservations SET
+       expires_at = CASE WHEN status = 'ACTIVE' THEN $1::timestamptz - interval '1 second' ELSE expires_at END,
+       frozen_until = CASE WHEN status = 'FROZEN' THEN $1::timestamptz - interval '1 second' ELSE frozen_until END
+     WHERE status IN ('ACTIVE','FROZEN')${filter}`,
+    reservationIds ? [now, reservationIds] : [now]
+  );
+  await app.get(SweepDueReservationsUseCase).execute();
+  await drainAll(app);
 }
