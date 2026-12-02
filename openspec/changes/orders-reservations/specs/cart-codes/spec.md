@@ -113,6 +113,10 @@ Atención y Gerente SHALL poder leer un código; sin sesión MUST responder 401 
 - **WHEN** se lee un código vigente de 1 unidad de una variante con 1 disponible, después otro pedido aparta ese par, y se lee otra vez el código
 - **THEN** la primera lectura trae disponible 1 y que alcanza, y la segunda disponible 0 y que no alcanza
 
+#### Scenario: Variant unpublished after the cart was issued (read)
+- **WHEN** se lee un código vigente cuyo carrito tiene una variante que dejó de estar publicada después de emitirlo
+- **THEN** el estado sigue `VALID`, esa línea trae disponible 0 y que no alcanza, y el código no se gasta
+
 #### Scenario: Unknown code
 - **WHEN** se lee un código que no existe
 - **THEN** el sistema responde 200 con el estado `NOT_FOUND`
