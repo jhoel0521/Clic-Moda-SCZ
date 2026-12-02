@@ -81,3 +81,9 @@ export class CartCodeUnavailableError extends DomainError {
     super('No se pudo generar un código de carrito único');
   }
 }
+
+export class InvalidCartCodeError extends ValidationError {
+  constructor() {
+    super('El código del carrito debe tener 8 caracteres');
+  }
+}

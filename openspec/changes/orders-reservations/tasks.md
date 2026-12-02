@@ -801,7 +801,7 @@ En este grupo, las pruebas de conciliación usan una ayuda de prueba `orderIn(st
   - Verifica: 1) `pnpm --dir services/api test src/orders/domain/events/order-events.spec.ts`; 2) el cierre.
   - Depende de: 8.1.
 
-- [ ] 8.3 [domain] `CartCode`, `Cart` y el puerto `CartsRepository`.
+- [x] 8.3 [domain] `CartCode`, `Cart` y el puerto `CartsRepository`.
   - Archivos: crea `services/api/src/orders/domain/value-objects/cart-code.vo.ts`, `services/api/src/orders/domain/entities/cart.entity.ts`, `services/api/src/orders/domain/carts.repository.port.ts`, `services/api/src/orders/domain/value-objects/cart-code.vo.spec.ts` y `services/api/src/orders/domain/entities/cart.entity.spec.ts`. Suma `InvalidCartCodeError` (`ValidationError`) a `services/api/src/orders/domain/errors/order.errors.ts`.
   - Hace (D9 «Código» y «Consumo»):
     - `CartCode`: alfabeto de Crockford `0123456789ABCDEFGHJKMNPQRSTVWXYZ`; `CartCode.generate(random: (size: number) => Uint8Array = randomBytes)` toma 5 bytes (40 bits) y los parte en 8 grupos de 5 bits. `randomBytes` se importa de `node:crypto`, como `createHash` en `services/api/src/inventory/domain/entities/stock-command.entity.ts:1` (el lint del dominio permite `node:crypto`). `CartCode.parse(raw)` recorta, pasa a mayúsculas y cambia `O` por `0` e `I` y `L` por `1`; si no quedan 8 caracteres del alfabeto, `InvalidCartCodeError`.
