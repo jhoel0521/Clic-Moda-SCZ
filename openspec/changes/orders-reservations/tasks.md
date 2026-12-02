@@ -1194,7 +1194,7 @@ En las e2e de este grupo cada `it` tiene un plazo de 30 000 ms, y la app arranca
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-lost-notices.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 12.6, 11.10.
 
-- [ ] 12.8 [infrastructure] e2e del pedido: acciones que concilian primero y caída tras anotar el pago.
+- [x] 12.8 [infrastructure] e2e del pedido: acciones que concilian primero y caída tras anotar el pago.
   - Archivos: crea `services/api/test/orders/order-reconcile-first.e2e-spec.ts`.
   - Hace: como 12.7 (`FakeClock`, `failingSubscriber('orders.reservation-events')` y `exhaustDeliveries`).
   - Pruebas: OL «Confirm an order that the same call rejects»; OL «Cancel reconciles first»; OL «Cancel an order that reconciles to paid»; OL «Reserved order with an expired line is reconciled before paying late»; OL «Crash after claiming and nobody confirms again», sin reemplazar suscriptores: un pedido `RESERVED`, `vi.spyOn(app.get(ORDERS_REPOSITORY), 'modify')` deja pasar la primera llamada y hace fallar la segunda (`mockImplementationOnce` sobre la implementación real), `ConfirmPaymentUseCase` rechaza, se restaura el espía, el reloj pasa el fin del congelamiento (901 s), y corren el barrido, `drainAll` y `ReconcileOpenOrdersUseCase.execute(null)`: el pedido queda `EXPIRED` con `TTL` y `EXPIRED_WITH_PAYMENT`, y existe su `order.attention_required`.
