@@ -26,6 +26,7 @@ import { InventoryOrderReservationsAdapter } from './infrastructure/inventory/in
 import { SqlCatalogPricing } from './infrastructure/persistence/sql-catalog-pricing.js';
 import { TypeOrmCartsRepository } from './infrastructure/persistence/typeorm-carts.repository.js';
 import { TypeOrmOrdersRepository } from './infrastructure/persistence/typeorm-orders.repository.js';
+import { CartsController } from './infrastructure/http/carts.controller.js';
 import { PublicCartsController } from './infrastructure/http/public-carts.controller.js';
 import { OrdersReconciler } from './infrastructure/queue/orders-reconciler.js';
 import { PollingSettleWaiter } from './infrastructure/settle/polling-settle-waiter.js';
@@ -57,7 +58,7 @@ const USE_CASES = [
 // solo lo que el agente del bloque 2 llamará dentro del proceso; ni repositorios ni puertos (D1).
 @Module({
   imports: [InventoryModule, CustomersModule, ClockModule],
-  controllers: [PublicCartsController],
+  controllers: [PublicCartsController, CartsController],
   providers: [
     { provide: CARTS_REPOSITORY, useClass: TypeOrmCartsRepository },
     { provide: ORDERS_REPOSITORY, useClass: TypeOrmOrdersRepository },

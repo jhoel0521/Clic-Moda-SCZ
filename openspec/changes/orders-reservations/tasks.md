@@ -1233,7 +1233,7 @@ En este grupo, `controlador de pedidos` es `services/api/src/orders/infrastructu
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/carts-limit-api.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 13.2.
 
-- [ ] 13.4 [infrastructure] `GET /carts/:code`.
+- [x] 13.4 [infrastructure] `GET /carts/:code`.
   - Archivos: crea `services/api/src/orders/infrastructure/http/carts.controller.ts` y `services/api/test/orders/carts-read-api.e2e-spec.ts`. Amplía `services/api/src/orders/infrastructure/http/carts.dto.ts` y modifica `services/api/src/orders/orders.module.ts`.
   - Hace (D9; D11): `ATENCION` y `GERENTE`; 200 con el resultado de `ReadCartUseCase`.
   - Pruebas: CC «Read twice before reserving» (después crea el pedido con `PlaceOrderUseCase`); CC «Line details»; CC «Availability changes between reads»; CC «Unknown code»; CC «Consumed code tells its order»; CC «Expired code (al leer)» (`expires_at` al pasado por SQL); CC «Ambiguous letters»; CC «Dispatch cannot read a code»; CC «Reading a code without a session»; CC «Altered price ignored» en la lectura.
