@@ -99,7 +99,7 @@ Table product_variants {
 Table stock_levels {
   variant_id uuid [pk]
   on_hand integer [not null, default: 0, note: 'CHECK >= 0']
-  reserved integer [not null, default: 0, note: 'CHECK >= 0 y <= on_hand; la usan los pedidos (rebanadas 4 y 5)']
+  reserved integer [not null, default: 0, note: 'CHECK >= 0 y <= on_hand; suma las unidades de las reservas ACTIVE y FROZEN']
   location varchar(40)
   reorder_level integer [not null, default: 0]
   updated_at timestamptz [not null]
@@ -157,8 +157,8 @@ Table movement_types {
 Table domain_events {
   id uuid [pk]
   seq bigint [unique, not null, note: 'se asigna al insertar; solo ordena dentro de una variante']
-  type varchar(60) [not null, note: 'stock.applied']
-  aggregate_id uuid [not null, note: 'la variante']
+  type varchar(60) [not null, note: 'stock.applied, reservation.* y order.*']
+  aggregate_id uuid [not null, note: 'la variante (stock.*), la reserva (reservation.*) o el pedido (order.*)']
   payload jsonb [not null, note: 'sin motivo, operador ni datos de personas']
   occurred_at timestamptz [not null]
   Note: 'Outbox: se guarda en la misma transacción que el cambio de stock. Inmutable (UPDATE no)'

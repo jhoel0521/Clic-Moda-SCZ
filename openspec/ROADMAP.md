@@ -21,7 +21,7 @@ Quedan para después del lanzamiento, sin fecha: Analytics con la compra enviada
 
 ## Avance
 
-Actualizado el 2026-12-01.
+Actualizado el 2026-12-02.
 
 | Bloque | Estado |
 |---|---|
