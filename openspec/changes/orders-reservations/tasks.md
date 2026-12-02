@@ -1247,7 +1247,7 @@ En este grupo, `controlador de pedidos` es `services/api/src/orders/infrastructu
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-create-validation-api.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 13.4.
 
-- [ ] 13.6 [infrastructure] `POST /orders`: clave de idempotencia y código del carrito.
+- [x] 13.6 [infrastructure] `POST /orders`: clave de idempotencia y código del carrito.
   - Archivos: crea `services/api/test/orders/orders-create-api.e2e-spec.ts`.
   - Hace: usa la ruta de la tarea 13.5.
   - Pruebas: OL «Retry with the same key»; OL «Retry while the order is still in transit»; OL «Sequential retry after the cart code was consumed»; OL «Same lines in another order»; OL «Same key, different content»; OL «Same key at the same time with the same cart code»; OL «Variant unpublished after the cart was issued»; OL «Customer not registered when the cart code is refused»; OL «Both refs»; CC «Consumed code rejected»; CC «Two orders with the same code at once»; CC «Expired code (al crear)» (por SQL); CC «Unknown code on create»; CC «Code spent by a rejected order».
