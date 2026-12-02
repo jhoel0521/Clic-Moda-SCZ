@@ -7,6 +7,7 @@ import {
   CUSTOMER_DIRECTORY,
   type CustomerDirectoryPort,
 } from '../ports/customer-directory.port.js';
+import { isOrderId } from './reconcile-order.use-case.js';
 
 // El contacto de un pedido (D7 «Resultados sin datos personales»): el teléfono y el nombre de la
 // clienta, del registro de clientas, y el nombre de quien recibe, del pedido. Los demás casos de uso
@@ -19,6 +20,8 @@ export class GetOrderContactUseCase implements UseCase<string, OrderContact> {
   ) {}
 
   async execute(orderId: string): Promise<OrderContact> {
+    // Un id que no es uuid no llega al repositorio (D11).
+    if (!isOrderId(orderId)) throw new OrderNotFoundError();
     const order = await this.orders.findById(orderId);
     if (!order) throw new OrderNotFoundError();
     const customer = await this.directory.find(order.customerId);

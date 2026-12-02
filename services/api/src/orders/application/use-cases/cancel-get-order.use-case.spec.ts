@@ -106,6 +106,16 @@ function readFailureCases(): void {
     expect([after.status, after.paymentClaimedAt]).toEqual(['RESERVED', null]);
     expect(world.store.published).toEqual([]);
   });
+
+  it('OL «Order id that is not a uuid» (cancelar): OrderNotFoundError sin leer reservas', async () => {
+    const world = setup();
+    await expect(world.cancel.execute({ orderId: 'abc' })).rejects.toBeInstanceOf(
+      OrderNotFoundError
+    );
+
+    expect(world.reservations.reads).toEqual([]);
+    expect(world.store.published).toEqual([]);
+  });
 }
 
 function getCases(): void {

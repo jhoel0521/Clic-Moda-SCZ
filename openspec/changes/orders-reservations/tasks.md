@@ -1044,7 +1044,7 @@ En este grupo, los casos de uso se prueban con los fakes de las tareas 9.x, `Fak
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/read-cart.use-case.spec.ts`; 2) el cierre.
   - Depende de: 10.12.
 
-- [ ] 10.14 [application] Un id que no es uuid da `OrderNotFoundError` en confirmar, cancelar y contacto.
+- [x] 10.14 [application] Un id que no es uuid da `OrderNotFoundError` en confirmar, cancelar y contacto.
   - Archivos: modifica `services/api/src/orders/application/use-cases/confirm-payment.use-case.ts`, `services/api/src/orders/application/use-cases/cancel-order.use-case.ts` y `services/api/src/orders/application/use-cases/get-order-contact.use-case.ts`, y amplía `confirm-payment.use-case.spec.ts`, `cancel-get-order.use-case.spec.ts` y `get-order-contact.use-case.spec.ts` de la misma carpeta.
   - Hace (D11): `GetOrderUseCase` ya responde `OrderNotFoundError` a un id que no es uuid, pero los otros tres casos de uso lo pasan a la lectura de reservas y al repositorio, y con Postgres eso da un error de tipo (22P02) y un 500. Los tres comprueban primero el id con `isOrderId` (de `reconcile-order.use-case.ts`) y lanzan `OrderNotFoundError` sin leer reservas ni llamar al repositorio.
   - Pruebas: OL «Order id that is not a uuid» en la aplicación, un caso por caso de uso: con el id `'abc'` lanza `OrderNotFoundError`, `FakeOrderReservations` no registra ninguna lectura y no se publica nada.

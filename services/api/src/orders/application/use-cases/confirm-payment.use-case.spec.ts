@@ -220,6 +220,16 @@ function readFailureCases(): void {
       OrderNotFoundError
     );
   });
+
+  it('OL «Order id that is not a uuid»: OrderNotFoundError sin leer reservas ni publicar', async () => {
+    const world = setup();
+    await expect(world.useCase.execute(confirm({ orderId: 'abc' }))).rejects.toBeInstanceOf(
+      OrderNotFoundError
+    );
+
+    expect(world.reservations.reads).toEqual([]);
+    expect(world.store.published).toEqual([]);
+  });
 }
 
 function waitCases(): void {

@@ -3,7 +3,10 @@ import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type ClockPort } from '../../../shared/application/clock.port.js';
 import type { UseCase } from '../../../shared/application/use-case.js';
 import type { ConfirmStep, Order } from '../../domain/entities/order.entity.js';
-import { OrderTransitionConflictError } from '../../domain/errors/order.errors.js';
+import {
+  OrderNotFoundError,
+  OrderTransitionConflictError,
+} from '../../domain/errors/order.errors.js';
 import { ORDERS_REPOSITORY, type OrdersRepository } from '../../domain/orders.repository.port.js';
 import type { ReservationSnapshot } from '../../domain/reservation-snapshot.js';
 import type { OrderStatus } from '../../domain/value-objects/order-values.js';
@@ -14,6 +17,7 @@ import {
 } from '../ports/order-reservations.port.js';
 import { ORDER_SETTINGS, type OrderSettings } from '../ports/order-settings.js';
 import { SETTLE_WAITER, type SettleWaiterPort } from '../ports/settle-waiter.port.js';
+import { isOrderId } from './reconcile-order.use-case.js';
 
 // La lectura del paso 1: las reservas del titular y la hora tomada justo antes de leerlas.
 interface HolderRead {
@@ -38,6 +42,8 @@ export class ConfirmPaymentUseCase implements UseCase<ConfirmPaymentCommand, Ord
   ) {}
 
   async execute(command: ConfirmPaymentCommand): Promise<OrderResult> {
+    // Un id que no es uuid no llega a las reservas ni al repositorio (D11).
+    if (!isOrderId(command.orderId)) throw new OrderNotFoundError();
     const read = await this.read(command.orderId);
     let step = await this.claim(command, read);
     if (step.kind === 'FREEZE') {

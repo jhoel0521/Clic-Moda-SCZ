@@ -11,7 +11,7 @@ function setup() {
   const orders = new InMemoryOrdersRepository(store);
   const directory = new FakeCustomerDirectory();
   const useCase = new GetOrderContactUseCase(orders, directory);
-  return { store, directory, useCase };
+  return { store, orders, directory, useCase };
 }
 
 describe('GetOrderContactUseCase', () => {
@@ -30,5 +30,14 @@ describe('GetOrderContactUseCase', () => {
 
   it('un id desconocido da OrderNotFoundError', async () => {
     await expect(setup().useCase.execute(randomUUID())).rejects.toBeInstanceOf(OrderNotFoundError);
+  });
+
+  it('OL «Order id that is not a uuid»: OrderNotFoundError sin llamar al repositorio', async () => {
+    const world = setup();
+    const findById = vi.spyOn(world.orders, 'findById');
+    await expect(world.useCase.execute('abc')).rejects.toBeInstanceOf(OrderNotFoundError);
+
+    expect(findById).not.toHaveBeenCalled();
+    expect(world.store.published).toEqual([]);
   });
 });
