@@ -1300,7 +1300,7 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
   - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/expiry-60s.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 14.1.
 
-- [ ] 14.3 [infrastructure] Puerta: tercer par simultáneo del mismo teléfono y carrito entero o nada.
+- [x] 14.3 [infrastructure] Puerta: tercer par simultáneo del mismo teléfono y carrito entero o nada.
   - Archivos: crea `services/api/test/gate/pair-limit-whole-cart.e2e-spec.ts`.
   - Hace: `startApp()` con `drainAll`. Llama al caso de uso con origen `AGENT` contra Postgres (D8: `POST /orders` crea pedidos `STAFF`).
   - Pruebas:
