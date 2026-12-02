@@ -5,6 +5,7 @@ import {
 } from '../domain/entities/stock-reservation.entity.js';
 import type { ReservationCommandsRepository } from '../domain/reservation-commands.repository.port.js';
 import type { StockReservationsRepository } from '../domain/stock-reservations.repository.port.js';
+import type { RejectReason } from '../domain/value-objects/command-values.js';
 import { ReservationId, type VariantId } from '../domain/value-objects/ids.vo.js';
 import { HolderRef } from '../domain/value-objects/reservation-values.js';
 
@@ -17,6 +18,8 @@ export interface ReservationsWorld {
   rowOf(id: string): Promise<StockReservation | null>;
   // Fija `expire_attempts` y `expire_retry_at` de la fila.
   setExpiryState(reservationId: string, attempts: number, retryAt: Date | null): Promise<void>;
+  // Deja REJECTED el comando con esa clave.
+  rejectCommand(key: string, reason: RejectReason, at: Date): Promise<void>;
 }
 type Factory = () => Promise<ReservationsWorld> | ReservationsWorld;
 
@@ -323,11 +326,47 @@ function dueCases(make: Factory): void {
   dueWaitingCases(make);
 }
 
+function overdueCases(make: Factory): void {
+  it('vencida hace 60 s cuenta y hace 59 s no', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    const list = [at(-60), at(-59)].map((expiresAt) => reservation(variantId, { expiresAt }));
+    await seedAll(world, list);
+
+    expect(await world.reservations.overdueCount(NOW)).toBe(1);
+  });
+
+  it('una FROZEN con frozen_until hace 60 s cuenta', async () => {
+    const world = await make();
+    const frozen = reservation(await world.newVariant(), {
+      ...{ status: 'FROZEN', expiresAt: at(1800), frozenUntil: at(-60) },
+    });
+    await world.seed(frozen);
+
+    expect(await world.reservations.overdueCount(NOW)).toBe(1);
+  });
+}
+
+function overdueReleaseCases(make: Factory): void {
+  it('una ACTIVE sin vencer cuyo RELEASE agotó sus reintentos cuenta', async () => {
+    const world = await make();
+    const active = reservation(await world.newVariant());
+    await world.seed(active);
+    const target = { reservationId: active.id, variantId: active.variantId, units: 1 };
+    await world.commands.enqueueAll([ReservationCommand.release(target, NOW)]);
+    await world.rejectCommand(`RELEASE:${active.id.value}`, 'PROCESSING_FAILED', NOW);
+
+    expect(await world.reservations.overdueCount(NOW)).toBe(1);
+  });
+}
+
 // Suite de contrato: toda implementación del puerto (fake en memoria y TypeORM) debe pasarla.
 export function stockReservationsRepositoryContract(label: string, make: Factory): void {
   describe(`StockReservationsRepository: ${label}`, () => {
     freezeCases(make);
     holderCases(make);
     dueCases(make);
+    overdueCases(make);
+    overdueReleaseCases(make);
   });
 }

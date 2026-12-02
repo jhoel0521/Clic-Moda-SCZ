@@ -10,6 +10,9 @@ import type {
   ReservationStatus,
 } from '../../domain/value-objects/reservation-values.js';
 
+// Una reserva viva cuenta como retenida desde 60 s después de su vencimiento (D4 «Vigilancia»).
+const OVERDUE_AFTER_SECONDS = 60;
+
 interface LockedRow {
   id: string;
   status: string;
@@ -56,6 +59,15 @@ interface DueRow {
   due_at: Date;
   generation: number;
 }
+
+// Retenidas (D4 «Vigilancia»): vivas vencidas hace 60 s o más, o con un RELEASE agotado.
+const OVERDUE = `
+  SELECT count(*)::int AS n FROM stock_reservations r
+  WHERE r.status IN ('ACTIVE','FROZEN')
+    AND ((CASE r.status WHEN 'ACTIVE' THEN r.expires_at ELSE r.frozen_until END) <= $1
+         OR EXISTS (SELECT 1 FROM stock_commands c
+                    WHERE c.reservation_id = r.id AND c.type = 'RELEASE' AND c.status = 'REJECTED'
+                      AND c.reject_reason = 'PROCESSING_FAILED'))`;
 
 const BY_HOLDER = `
   SELECT id, line_no, status, reject_reason, expires_at, frozen_until, sale_failed
@@ -121,8 +133,10 @@ export class TypeOrmStockReservationsRepository implements StockReservationsRepo
     );
   }
 
-  async overdueCount(_now: Date): Promise<number> {
-    throw new Error('no implementado: tarea 5.5');
+  async overdueCount(now: Date): Promise<number> {
+    const limit = new Date(now.getTime() - OVERDUE_AFTER_SECONDS * 1000);
+    const rows: { n: number }[] = await this.dataSource.query(OVERDUE, [limit]);
+    return rows[0]?.n ?? 0;
   }
 
   private lockRequested(

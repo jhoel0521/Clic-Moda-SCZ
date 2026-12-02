@@ -66,8 +66,23 @@ export class InMemoryStockReservations implements StockReservationsRepository {
     this.store.reservations.set(reservationId, StockReservation.restore(props));
   }
 
-  async overdueCount(_now: Date): Promise<number> {
-    throw new Error('no implementado: tarea 5.5');
+  // Retenidas (D4 «Vigilancia»): vivas vencidas hace 60 s o más, o con un RELEASE agotado.
+  async overdueCount(now: Date): Promise<number> {
+    const limit = new Date(now.getTime() - 60_000);
+    return [...this.store.reservations.values()].filter(
+      (reservation) =>
+        reservation.isLive && (reservation.isDue(limit) || this.releaseExhausted(reservation))
+    ).length;
+  }
+
+  private releaseExhausted(reservation: StockReservation): boolean {
+    return [...this.store.reservationCommands.values()].some(
+      (command) =>
+        command.type === 'RELEASE' &&
+        command.status === 'REJECTED' &&
+        command.rejectReason === 'PROCESSING_FAILED' &&
+        command.reservationId.equals(reservation.id)
+    );
   }
 
   private mayEnqueue(reservation: StockReservation, now: Date): boolean {

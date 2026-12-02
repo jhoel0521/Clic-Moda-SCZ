@@ -463,7 +463,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 5.3.
 
-- [ ] 5.5 [infrastructure] `StockReservationsRepository`: retenidas (`overdueCount`).
+- [x] 5.5 [infrastructure] `StockReservationsRepository`: retenidas (`overdueCount`).
   - Archivos: modifica `services/api/src/inventory/infrastructure/persistence/typeorm-stock-reservations.repository.ts`, `services/api/src/inventory/testing/in-memory-stock-reservations.ts`, `services/api/src/inventory/testing/stock-reservations-repository.contract.ts`, `services/api/src/inventory/testing/in-memory-stock.spec.ts` y `services/api/test/inventory/typeorm-inventory.e2e-spec.ts`.
   - Hace (D4 «Vigilancia»): `overdueCount(now)` cuenta las reservas distintas `ACTIVE` o `FROZEN` con vencimiento (`expires_at` o `frozen_until` según su estado) `<= now - 60 s`, o con un `RELEASE` `REJECTED` con `PROCESSING_FAILED`. El mundo del contrato suma `rejectCommand(key, reason, at)` (en Postgres, `UPDATE stock_commands SET status = 'REJECTED', reject_reason = $2, resolved_at = $3 WHERE idempotency_key = $1`).
   - Pruebas: «vencida hace 60 s cuenta y hace 59 s no»; «una FROZEN con frozen_until hace 60 s cuenta»; parte de repositorio de SR «Release that exhausted its retries» (una `ACTIVE` sin vencer con su `RELEASE` `REJECTED`/`PROCESSING_FAILED` cuenta 1).

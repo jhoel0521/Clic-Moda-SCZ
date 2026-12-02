@@ -92,6 +92,14 @@ const reservationRow = async (ctx: Ctx, id: string) => {
   return rows[0] ? toReservation(rows[0]) : null;
 };
 
+const rejectCommandRow = async (ctx: Ctx, key: string, [reason, at]: [string, Date]) => {
+  await ctx.db().query(
+    `UPDATE stock_commands SET status = 'REJECTED', reject_reason = $2, resolved_at = $3
+       WHERE idempotency_key = $1`,
+    [key, reason, at]
+  );
+};
+
 function reservationsContracts(ctx: Ctx): void {
   stockReservationsRepositoryContract('TypeORM + Postgres', async () => {
     await truncateAll(ctx.db());
@@ -109,6 +117,7 @@ function reservationsContracts(ctx: Ctx): void {
             [id, attempts, retryAt]
           );
       },
+      rejectCommand: (key, reason, at) => rejectCommandRow(ctx, key, [reason, at]),
     };
   });
 }
