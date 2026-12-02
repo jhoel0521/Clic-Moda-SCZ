@@ -20,6 +20,7 @@ import { ReconcileOpenOrdersUseCase } from './application/use-cases/reconcile-op
 import { ReconcileOrderUseCase } from './application/use-cases/reconcile-order.use-case.js';
 import { CARTS_REPOSITORY } from './domain/carts.repository.port.js';
 import { ORDERS_REPOSITORY } from './domain/orders.repository.port.js';
+import { ReservationEventsSubscriber } from './infrastructure/events/reservation-events.subscriber.js';
 import { CustomersDirectoryAdapter } from './infrastructure/customers/customers-directory.adapter.js';
 import { InventoryOrderReservationsAdapter } from './infrastructure/inventory/inventory-order-reservations.adapter.js';
 import { SqlCatalogPricing } from './infrastructure/persistence/sql-catalog-pricing.js';
@@ -65,6 +66,7 @@ const USE_CASES = [
     { provide: SETTLE_WAITER, useClass: PollingSettleWaiter },
     ...USE_CASES,
     OrdersReconciler,
+    ReservationEventsSubscriber,
   ],
   exports: [PlaceOrderUseCase, ConfirmPaymentUseCase, GetOrderUseCase, ReadCartUseCase],
 })
