@@ -1,7 +1,6 @@
 import { AuthenticationModule, AuthenticationStorage } from '@nestjs/authentication';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import type { Env } from '../shared/infrastructure/config/env.schema.js';
 import { ACCESS_TOKEN_ISSUER } from './application/ports/access-token-issuer.port.js';
@@ -17,7 +16,6 @@ import { AuthenticationAccessTokenIssuer } from './infrastructure/external/authe
 import { AuthenticationPasswordHasher } from './infrastructure/external/authentication-password-hasher.js';
 import { buildAuthenticationOptions } from './infrastructure/external/authentication.options.js';
 import { AuthController } from './infrastructure/http/auth.controller.js';
-import { LOGIN_THROTTLER } from './infrastructure/http/login-throttler.guard.js';
 import { StaffJwtAuth } from './infrastructure/http/staff-jwt-auth.provider.js';
 import { RefreshTokenOrmEntity } from './infrastructure/persistence/refresh-token.orm-entity.js';
 import { RevokedRefreshFamilyOrmEntity } from './infrastructure/persistence/revoked-refresh-family.orm-entity.js';
@@ -40,7 +38,6 @@ const AUTH_STORAGE_REGISTRATION = Symbol('AuthStorageRegistration');
       RevokedRefreshFamilyOrmEntity,
       UserRoleEventOrmEntity,
     ]),
-    ThrottlerModule.forRoot(LOGIN_THROTTLER),
     AuthenticationModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<Env, true>) =>

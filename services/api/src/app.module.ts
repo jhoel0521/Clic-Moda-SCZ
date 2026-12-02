@@ -13,12 +13,14 @@ import { envSchema } from './shared/infrastructure/config/env.schema.js';
 import { EventsModule } from './shared/infrastructure/events/events.module.js';
 import { DatabaseModule } from './shared/infrastructure/database/database.module.js';
 import { DomainErrorFilter } from './shared/infrastructure/http/domain-error.filter.js';
+import { ThrottlingModule } from './shared/infrastructure/http/throttling.module.js';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validationSchema: envSchema }),
     DatabaseModule,
     EventsModule,
+    ThrottlingModule,
     IdentityModule,
     CatalogModule,
     InventoryModule,
