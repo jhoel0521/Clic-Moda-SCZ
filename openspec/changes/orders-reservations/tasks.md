@@ -628,7 +628,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
 
 ## 6. Aplicación, barrido y cableado de inventario
 
-- [ ] 6.1 [application] `EnqueueReservationCommandUseCase`.
+- [x] 6.1 [application] `EnqueueReservationCommandUseCase`.
   - Archivos: crea `services/api/src/inventory/application/use-cases/enqueue-reservation-command.use-case.ts` y `services/api/src/inventory/application/use-cases/enqueue-reservation-command.use-case.spec.ts`. Amplía `services/api/src/inventory/application/dtos/reservation.dtos.ts`. En `services/api/src/inventory/inventory.module.ts`, lo agrega a `providers` fuera de `USE_CASES`, así no entra en `exports` (D1: no se exporta).
   - Hace:
     - `ReservationCommandRequest` es una de tres formas: `{ type: 'RESERVE'; reservationId; holderRef; lineNo; variantId; units }`, `{ type: 'RELEASE'; reservationId; variantId; units }` o `{ type: 'SELL'; reservationId; variantId; units; orderNumber: number; confirmedBy: string }`. Va dentro de `EnqueueReservationCommands { commands: readonly ReservationCommandRequest[] }`.

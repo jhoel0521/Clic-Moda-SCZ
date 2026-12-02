@@ -23,3 +23,36 @@ export const toReservationCommandResult = (
   status: command.status,
   rejectReason: command.rejectReason,
 });
+
+// Un comando de reserva que pide el suscriptor de pedidos (D2 «Encolado»). Los ids llegan como texto.
+export type ReservationCommandRequest =
+  | {
+      readonly type: 'RESERVE';
+      readonly reservationId: string;
+      readonly holderRef: string;
+      readonly lineNo: number;
+      readonly variantId: string;
+      readonly units: number;
+    }
+  | {
+      readonly type: 'RELEASE';
+      readonly reservationId: string;
+      readonly variantId: string;
+      readonly units: number;
+    }
+  | {
+      readonly type: 'SELL';
+      readonly reservationId: string;
+      readonly variantId: string;
+      readonly units: number;
+      readonly orderNumber: number;
+      readonly confirmedBy: string;
+    };
+
+export interface EnqueueReservationCommands {
+  readonly commands: readonly ReservationCommandRequest[];
+}
+
+export interface EnqueueReservationResult {
+  readonly created: number;
+}

@@ -11,6 +11,7 @@ import {
   ListEventDeliveriesInReviewUseCase,
   RetryEventDeliveryUseCase,
 } from './application/use-cases/review-event-deliveries.use-cases.js';
+import { EnqueueReservationCommandUseCase } from './application/use-cases/enqueue-reservation-command.use-case.js';
 import { EnqueueStockCommandUseCase } from './application/use-cases/enqueue-stock-command.use-case.js';
 import { GetInventorySummaryUseCase } from './application/use-cases/get-inventory-summary.use-case.js';
 import { GetQueueStatusUseCase } from './application/use-cases/get-queue-status.use-case.js';
@@ -90,6 +91,7 @@ const USE_CASES = [
       }),
     },
     ReservationCommandHandler,
+    EnqueueReservationCommandUseCase,
     StockCommandProcessor,
     ...USE_CASES,
   ],
