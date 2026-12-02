@@ -3,6 +3,7 @@ import {
   OrderExpired,
   OrderPaid,
   OrderRejected,
+  OrderReserved,
   type ReservationRef,
 } from '../events/order-events.js';
 import type { ReservationSnapshot, SnapshotStatus } from '../reservation-snapshot.js';
@@ -165,10 +166,51 @@ function rejectedRule(change: Change, ctx: RuleContext, reason: OrderRejectReaso
   toExpired(change, ctx, expire, expire);
 }
 
+// Regla 4 de RESERVING: una reserva vencida o liberada vence el pedido con TTL.
+function endedRule(change: Change, ctx: RuleContext): void {
+  const attention = hasPayment(change.props) ? 'EXPIRED_WITH_PAYMENT' : null;
+  toExpired(change, ctx, 'TTL', attention);
+}
+
+// Regla 5 de RESERVING: todas las no vendidas apartadas. Con pago, queda por confirmar.
+function reservedRule(change: Change, now: Date): void {
+  moveTo(change, 'RESERVED', now);
+  emit(change, now, (fields, at) => new OrderReserved(fields, at));
+  if (hasPayment(change.props)) flagAttention(change, 'PAYMENT_TO_CONFIRM', now);
+}
+
+// Regla 6 de RESERVING: el plazo se mide a la hora `at` (la de la lectura, o `now` sin lectura).
+export function reservingOverdue(props: OrderProps, at: Date, timeoutSeconds: number): boolean {
+  return props.statusSince.getTime() <= at.getTime() - timeoutSeconds * 1000;
+}
+
+export function expireOverdue(change: Change, ctx: Pick<RuleContext, 'snapshots' | 'now'>): void {
+  toExpired(change, ctx, 'RESERVING_TIMEOUT', 'RESERVING_TIMEOUT');
+}
+
 function reservingRules(change: Change, ctx: RuleContext): void {
-  if (allSold(change.props)) return toPaid(change, ctx.now);
-  const rejected = firstUnsoldIn(change.props, ['REJECTED']);
+  const { props } = change;
+  if (allSold(props)) return toPaid(change, ctx.now);
+  const rejected = firstUnsoldIn(props, ['REJECTED']);
   if (rejected) return rejectedRule(change, ctx, rejected.rejectReason);
+  if (firstUnsoldIn(props, ['EXPIRED', 'RELEASED'])) return endedRule(change, ctx);
+  if (unsoldLines(props).every((line) => line.status === 'ACTIVE'))
+    return reservedRule(change, ctx.now);
+  if (reservingOverdue(props, ctx.readAt, ctx.reservingTimeoutSeconds)) expireOverdue(change, ctx);
+}
+
+// Sin lectura: solo la regla 6, con `now` y las líneas del propio pedido. Sin filas, el `release`
+// lleva las reservas vigentes no vendidas.
+export function reconcileOrderWithoutRead(
+  props: OrderProps,
+  now: Date,
+  reservingTimeoutSeconds: number
+): Change {
+  const change: Change = { props, events: [] };
+  if (props.status === 'RESERVING' && reservingOverdue(props, now, reservingTimeoutSeconds)) {
+    expireOverdue(change, { snapshots: [], now });
+  }
+  return change;
 }
 
 const noRules: StateRules = () => undefined;

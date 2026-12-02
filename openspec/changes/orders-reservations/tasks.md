@@ -841,7 +841,7 @@ En este grupo, las pruebas de conciliación usan una ayuda de prueba `orderIn(st
   - Verifica: 1) `pnpm --dir services/api test src/orders/domain/entities`; 2) el cierre.
   - Depende de: 8.4.
 
-- [ ] 8.6 [domain] `Order.reconcile`: reglas 4 a 6 de `RESERVING` y `reconcileWithoutRead`.
+- [x] 8.6 [domain] `Order.reconcile`: reglas 4 a 6 de `RESERVING` y `reconcileWithoutRead`.
   - Archivos: modifica `services/api/src/orders/domain/entities/order-reconcile.ts` y `services/api/src/orders/domain/entities/order.entity.ts` (método `reconcileWithoutRead`), y amplía `services/api/src/orders/domain/entities/order-reconcile-reserving.spec.ts`.
   - Hace (D6, tabla de `RESERVING`, reglas 4 a 6; «Métodos de `Order`»):
     - Regla 4: alguna no vendida `EXPIRED` o `RELEASED` a `EXPIRED` con `TTL` y `order.expired`; con pago, además `EXPIRED_WITH_PAYMENT` y `order.attention_required`.

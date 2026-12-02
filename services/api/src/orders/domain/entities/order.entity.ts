@@ -11,7 +11,7 @@ import type {
 import type { Ref } from '../value-objects/ref.vo.js';
 import type { ReservationSnapshot } from '../reservation-snapshot.js';
 import { OrderLine, type NewOrderLine } from './order-line.js';
-import { reconcileOrder } from './order-reconcile.js';
+import { reconcileOrder, reconcileOrderWithoutRead } from './order-reconcile.js';
 
 // Estado completo del pedido. Las funciones puras de las tareas de conciliación y de las acciones
 // reciben una copia y devuelven `{ props, events }`, así no tocan campos privados de `Order`.
@@ -147,6 +147,14 @@ export class Order {
       const { ignored, ...change } = reconcileOrder(copyProps(this.props), input);
       this.apply(change);
       return { ignored };
+    });
+  }
+
+  // Solo la regla del plazo de RESERVING, cuando la lectura de reservas falla (D6).
+  reconcileWithoutRead(now: Date, reservingTimeoutSeconds: number): void {
+    this.touching(now, () => {
+      const props = copyProps(this.props);
+      this.apply(reconcileOrderWithoutRead(props, now, reservingTimeoutSeconds));
     });
   }
 
