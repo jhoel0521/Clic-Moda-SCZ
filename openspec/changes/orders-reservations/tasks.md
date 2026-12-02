@@ -480,7 +480,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Verifica: 1) `pnpm --dir services/api test`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts`; 4) el cierre.
   - Depende de: 1.4.
 
-- [ ] 5.7 [infrastructure] Cambio de firma de `processNext` con todos sus usos en un commit.
+- [x] 5.7 [infrastructure] Cambio de firma de `processNext` con todos sus usos en un commit.
   - Archivos:
     - `services/api/src/inventory/application/ports/inventory.ports.ts`: `ProcessedCommand` (líneas 32-37) y `processNext` (línea 44).
     - `services/api/src/inventory/infrastructure/persistence/typeorm-stock-processing.adapter.ts`: `processNext` (línea 52), `tryProcess` (61), `inTransaction` (74), `countAttempt` (98) y `failed`.

@@ -2,18 +2,31 @@ import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import type {
   ProcessedCommand,
+  ProcessingDeciders,
   StockCommandProcessingPort,
   StockDecider,
 } from '../../application/ports/inventory.ports.js';
+import type { ReservationCommand } from '../../domain/entities/reservation-command.entity.js';
 import type { StockCommand } from '../../domain/entities/stock-command.entity.js';
 import { EventOutbox } from '../../../shared/infrastructure/events/event-outbox.js';
 import { StockLevel } from '../../domain/entities/stock-level.entity.js';
 import { StockMovement } from '../../domain/entities/stock-movement.entity.js';
-import { RETRY_POLICY, type RejectReason } from '../../domain/value-objects/command-values.js';
+import {
+  isReservationCommandType,
+  RETRY_POLICY,
+  type RejectReason,
+} from '../../domain/value-objects/command-values.js';
 import { NS_PROCESS } from '../../../shared/infrastructure/database/advisory-locks.js';
 import { MovementId } from '../../domain/value-objects/ids.vo.js';
 import { ReorderLevel } from '../../domain/value-objects/stock-values.vo.js';
-import { type CommandRow, type LevelRow, rowsOf, toCommand, toLevel } from './inventory.rows.js';
+import {
+  type CommandRow,
+  type LevelRow,
+  rowsOf,
+  toCommand,
+  toLevel,
+  toReservationCommand,
+} from './inventory.rows.js';
 import { recordStockApplied, writeMovement } from './stock-writes.js';
 
 interface Candidate {
@@ -36,6 +49,17 @@ const CLAIM = `
     AND NOT EXISTS (SELECT 1 FROM stock_commands o
                     WHERE o.variant_id = c.variant_id AND o.status = 'PENDING' AND o.seq < c.seq)`;
 
+// Un comando releído tras un fallo, todavía sin su resultado.
+type Reread =
+  | { kind: 'MOVEMENT'; command: StockCommand; movement: null }
+  | { kind: 'RESERVATION'; command: ReservationCommand; reservation: null };
+
+// Convierte la fila releída según su tipo: de movimiento o de reserva.
+const toProcessed = (row: CommandRow): Reread =>
+  isReservationCommandType(row.type)
+    ? { kind: 'RESERVATION', command: toReservationCommand(row), reservation: null }
+    : { kind: 'MOVEMENT', command: toCommand(row), movement: null };
+
 @Injectable()
 export class TypeOrmStockProcessingAdapter implements StockCommandProcessingPort {
   constructor(
@@ -43,20 +67,20 @@ export class TypeOrmStockProcessingAdapter implements StockCommandProcessingPort
     private readonly outbox: EventOutbox
   ) {}
 
-  async processNext(decide: StockDecider, now: Date): Promise<ProcessedCommand | null> {
+  async processNext(deciders: ProcessingDeciders, now: Date): Promise<ProcessedCommand | null> {
     const candidates: Candidate[] = await this.dataSource.query(CANDIDATES, [now]);
     for (const candidate of candidates) {
-      const processed = await this.tryProcess(candidate, decide, now);
+      const processed = await this.tryProcess(candidate, deciders, now);
       if (processed) return processed;
     }
     return null;
   }
 
-  private async tryProcess(candidate: Candidate, decide: StockDecider, now: Date) {
+  private async tryProcess(candidate: Candidate, deciders: ProcessingDeciders, now: Date) {
     const attempt = { count: 0 };
     try {
       return await this.dataSource.transaction((manager) =>
-        this.inTransaction(manager, candidate, decide, now, attempt)
+        this.inTransaction(manager, candidate, deciders, now, attempt)
       );
     } catch (error) {
       if (attempt.count === 0) throw error; // falló antes de contar el intento: no es del comando
@@ -68,7 +92,7 @@ export class TypeOrmStockProcessingAdapter implements StockCommandProcessingPort
   private async inTransaction(
     manager: EntityManager,
     candidate: Candidate,
-    decide: StockDecider,
+    deciders: ProcessingDeciders,
     now: Date,
     attempt: { count: number }
   ): Promise<ProcessedCommand | null> {
@@ -79,9 +103,23 @@ export class TypeOrmStockProcessingAdapter implements StockCommandProcessingPort
     if (!lock[0].ok) return null; // otra instancia procesa esta variante
     const rows: CommandRow[] = await manager.query(CLAIM, [candidate.id, now]);
     if (!rows[0]) return null;
-    const command = toCommand(rows[0]);
-    attempt.count = await this.countAttempt(command);
-    return this.processMovement(manager, command, decide, now);
+    attempt.count = await this.countAttempt(rows[0].id);
+    return this.dispatchClaimed(manager, rows[0], deciders, now);
+  }
+
+  // Un carril, dos decisiones (D2): los movimientos siguen por `deciders.stock`; los comandos de
+  // reserva todavía no tienen manejador, así que su intento falla y `failed()` lo reprograma.
+  private async dispatchClaimed(
+    manager: EntityManager,
+    row: CommandRow,
+    deciders: ProcessingDeciders,
+    now: Date
+  ): Promise<ProcessedCommand> {
+    if (isReservationCommandType(row.type)) {
+      void toReservationCommand(row);
+      throw new Error('Comando de reserva sin manejador (tarea 5.8)');
+    }
+    return this.processMovement(manager, toCommand(row), deciders.stock, now);
   }
 
   // Lo que sigue al reclamo de un comando de movimiento: decidir y aplicar o rechazar.
@@ -99,10 +137,10 @@ export class TypeOrmStockProcessingAdapter implements StockCommandProcessingPort
 
   // El intento se cuenta en una transacción propia ya confirmada (otra conexión): si el proceso
   // cae a mitad, el contador igual avanza y el máximo de intentos se cumple entre reinicios.
-  private async countAttempt(command: StockCommand): Promise<number> {
+  private async countAttempt(id: string): Promise<number> {
     const result = await this.dataSource.query(
       'UPDATE stock_commands SET attempts = attempts + 1 WHERE id = $1 RETURNING attempts',
-      [command.id.value]
+      [id]
     );
     return rowsOf<{ attempts: number }>(result)[0]?.attempts ?? 0;
   }
@@ -127,7 +165,7 @@ export class TypeOrmStockProcessingAdapter implements StockCommandProcessingPort
       [command.id.value, reason, now]
     );
     command.reject(reason, now);
-    return { command, movement: null, outcome: 'REJECTED' };
+    return { kind: 'MOVEMENT', command, movement: null, outcome: 'REJECTED' };
   }
 
   private async apply(
@@ -146,7 +184,7 @@ export class TypeOrmStockProcessingAdapter implements StockCommandProcessingPort
       [command.id.value, movement.id.value, now]
     );
     command.apply(movement.id, now);
-    return { command, movement, outcome: 'APPLIED' };
+    return { kind: 'MOVEMENT', command, movement, outcome: 'APPLIED' };
   }
 
   // Actualización condicional: la base nunca deja el stock negativo ni por debajo de lo reservado.
@@ -202,11 +240,7 @@ export class TypeOrmStockProcessingAdapter implements StockCommandProcessingPort
       'SELECT * FROM stock_commands WHERE id = $1',
       [id]
     );
-    return {
-      command: toCommand(rows[0] as CommandRow),
-      movement: null,
-      outcome: exhausted ? 'REJECTED' : 'RETRY',
-    };
+    return { ...toProcessed(rows[0] as CommandRow), outcome: exhausted ? 'REJECTED' : 'RETRY' };
   }
 
   private async markExhausted(id: string, now: Date): Promise<void> {

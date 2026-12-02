@@ -1,15 +1,17 @@
 import type {
+  ProcessingDeciders,
   StockCommandProcessingPort,
-  StockDecider,
 } from '../application/ports/inventory.ports.js';
 import { StockCommand } from '../domain/entities/stock-command.entity.js';
 import type { StockMovement } from '../domain/entities/stock-movement.entity.js';
 import type { StockCommandsRepository } from '../domain/stock-commands.repository.port.js';
 import type { StockLevelsRepository } from '../domain/stock-levels.repository.port.js';
+import { ReservationPolicy } from '../domain/reservation-policy.js';
 import { StockPolicy } from '../domain/stock-policy.js';
 import type { CommandType } from '../domain/value-objects/command-values.js';
 import type { VariantId } from '../domain/value-objects/ids.vo.js';
 import { Operator, Quantity, Reason } from '../domain/value-objects/stock-values.vo.js';
+import { alwaysThrows } from './test-deciders.js';
 
 export interface ProcessingWorld {
   commands: StockCommandsRepository;
@@ -47,9 +49,9 @@ async function enqueue(
   return (await world.commands.enqueue(stockCommand(variantId, type, units))).command;
 }
 
-const decide: StockDecider = StockPolicy.decide;
-const boom: StockDecider = () => {
-  throw new Error('fallo simulado');
+const decide: ProcessingDeciders = {
+  stock: StockPolicy.decide,
+  reservation: ReservationPolicy.decide,
 };
 
 // Procesa hasta vaciar la cola (con el reloj fijo); devuelve los resultados en orden.
@@ -76,7 +78,8 @@ function basicCases(make: Factory): void {
     const result = await world.processing.processNext(decide, T0);
 
     expect(result?.outcome).toBe('APPLIED');
-    expect([result?.command.status, result?.movement?.delta]).toEqual(['APPLIED', 12]);
+    const delta = result?.kind === 'MOVEMENT' ? result.movement?.delta : undefined;
+    expect([result?.command.status, delta]).toEqual(['APPLIED', 12]);
     expect((await world.commands.findById(received.id))?.movementId).not.toBeNull();
     expect((await world.levels.findByVariantId(variantId))?.onHand).toBe(12);
   });
@@ -89,6 +92,15 @@ function basicCases(make: Factory): void {
 
     expect(await world.processing.processNext(decide, T0)).toBeNull();
     expect(await world.movementsOf(variantId)).toHaveLength(1);
+  });
+}
+
+function kindCases(make: Factory): void {
+  it('un ingreso devuelve kind MOVEMENT', async () => {
+    const world = await make();
+    await enqueue(world, await world.newVariant(), 'RECEIVE', 3);
+
+    expect((await world.processing.processNext(decide, T0))?.kind).toBe('MOVEMENT');
   });
 }
 
@@ -177,7 +189,7 @@ function retryCases(make: Factory): void {
     const world = await make();
     const variantId = await world.newVariant();
     const received = await enqueue(world, variantId, 'RECEIVE', 5);
-    const result = await world.processing.processNext(boom, T0);
+    const result = await world.processing.processNext(alwaysThrows, T0);
     const after = await world.commands.findById(received.id);
 
     expect(result?.outcome).toBe('RETRY');
@@ -194,7 +206,7 @@ function retryCases2(make: Factory): void {
     const first = await enqueue(world, blocked, 'RECEIVE', 5);
     await enqueue(world, blocked, 'RECEIVE', 7);
     const unrelated = await enqueue(world, other, 'RECEIVE', 1);
-    await world.processing.processNext(boom, T0);
+    await world.processing.processNext(alwaysThrows, T0);
 
     const processed = (await drain(world, T0)).map((result) => result.command.id.value);
     expect(processed).toEqual([unrelated.id.value]);
@@ -206,7 +218,7 @@ function retryCases2(make: Factory): void {
     const variantId = await world.newVariant();
     const first = await enqueue(world, variantId, 'RECEIVE', 5);
     const second = await enqueue(world, variantId, 'RECEIVE', 7);
-    await world.processing.processNext(boom, T0);
+    await world.processing.processNext(alwaysThrows, T0);
 
     const order = (await drain(world, later(60_000))).map((result) => result.command.id.value);
     expect(order).toEqual([first.id.value, second.id.value]);
@@ -220,7 +232,7 @@ function retryCases3(make: Factory): void {
     const poison = await enqueue(world, variantId, 'RECEIVE', 5);
     const next = await enqueue(world, variantId, 'RECEIVE', 7);
     for (let attempt = 1; attempt <= 5; attempt++) {
-      await world.processing.processNext(boom, later(attempt * 3_600_000));
+      await world.processing.processNext(alwaysThrows, later(attempt * 3_600_000));
     }
 
     const failed = await world.commands.findById(poison.id);
@@ -280,7 +292,7 @@ function balanceCases(make: Factory): void {
     const running = new Map<string, number>();
 
     for (const result of await drain(world)) {
-      if (!result.movement) continue;
+      if (result.kind !== 'MOVEMENT' || !result.movement) continue;
       const key = result.movement.variantId.value;
       const balance = (running.get(key) ?? 0) + result.movement.delta;
       running.set(key, balance);
@@ -299,6 +311,7 @@ function balanceCases(make: Factory): void {
 export function stockCommandProcessingContract(label: string, make: Factory): void {
   describe(`StockCommandProcessingPort: ${label}`, () => {
     basicCases(make);
+    kindCases(make);
     orderCases(make);
     orderCases2(make);
     firstComeCases(make);

@@ -2,6 +2,7 @@ import type { ReservationCommand } from '../../domain/entities/reservation-comma
 import type { StockCommand } from '../../domain/entities/stock-command.entity.js';
 import type { StockLevel } from '../../domain/entities/stock-level.entity.js';
 import type { StockMovement } from '../../domain/entities/stock-movement.entity.js';
+import type { StockReservation } from '../../domain/entities/stock-reservation.entity.js';
 import type {
   ReservationDecision,
   ReservationSettings,
@@ -40,19 +41,31 @@ export const RESERVATION_SETTINGS = Symbol('ReservationSettings');
 
 export type ProcessOutcome = 'APPLIED' | 'REJECTED' | 'RETRY';
 
-export interface ProcessedCommand {
-  readonly command: StockCommand;
-  readonly movement: StockMovement | null;
-  // RETRY: falló y volverá a intentarse; si agotó los intentos queda REJECTED (PROCESSING_FAILED).
-  readonly outcome: ProcessOutcome;
-}
+// Los dos decisores del carril: uno para los movimientos y otro para las reservas (D2 «Firmas»).
+export type ProcessingDeciders = { stock: StockDecider; reservation: ReservationDecider };
+
+// RETRY: falló y volverá a intentarse; si agotó los intentos queda REJECTED (PROCESSING_FAILED).
+// En RESERVATION, `reservation` es la fila tal como quedó (null si el comando no tocó ninguna).
+export type ProcessedCommand =
+  | {
+      readonly kind: 'MOVEMENT';
+      readonly command: StockCommand;
+      readonly movement: StockMovement | null;
+      readonly outcome: ProcessOutcome;
+    }
+  | {
+      readonly kind: 'RESERVATION';
+      readonly command: ReservationCommand;
+      readonly reservation: StockReservation | null;
+      readonly outcome: ProcessOutcome;
+    };
 
 // Procesa UN comando pendiente dentro de una sola transacción: reclamar, decidir, aplicar al stock,
 // escribir el movimiento y fijar el estado final. Orden: solo el comando más antiguo de cada variante
 // puede procesarse, y solo cuando le toca (`availableAt`); uno en espera de reintento bloquea a los
 // posteriores de su variante. Devuelve null si no hay nada procesable.
 export interface StockCommandProcessingPort {
-  processNext(decide: StockDecider, now: Date): Promise<ProcessedCommand | null>;
+  processNext(deciders: ProcessingDeciders, now: Date): Promise<ProcessedCommand | null>;
 }
 export const STOCK_COMMAND_PROCESSING = Symbol('StockCommandProcessingPort');
 
