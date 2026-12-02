@@ -9,6 +9,15 @@ import { CUSTOMER_DIRECTORY } from './application/ports/customer-directory.port.
 import { ORDER_RESERVATIONS } from './application/ports/order-reservations.port.js';
 import { ORDER_SETTINGS, type OrderSettings } from './application/ports/order-settings.js';
 import { SETTLE_WAITER } from './application/ports/settle-waiter.port.js';
+import { CancelOrderUseCase } from './application/use-cases/cancel-order.use-case.js';
+import { ConfirmPaymentUseCase } from './application/use-cases/confirm-payment.use-case.js';
+import { GetOrderContactUseCase } from './application/use-cases/get-order-contact.use-case.js';
+import { GetOrderUseCase } from './application/use-cases/get-order.use-case.js';
+import { IssueCartUseCase } from './application/use-cases/issue-cart.use-case.js';
+import { PlaceOrderUseCase } from './application/use-cases/place-order.use-case.js';
+import { ReadCartUseCase } from './application/use-cases/read-cart.use-case.js';
+import { ReconcileOpenOrdersUseCase } from './application/use-cases/reconcile-open-orders.use-case.js';
+import { ReconcileOrderUseCase } from './application/use-cases/reconcile-order.use-case.js';
 import { CARTS_REPOSITORY } from './domain/carts.repository.port.js';
 import { ORDERS_REPOSITORY } from './domain/orders.repository.port.js';
 import { CustomersDirectoryAdapter } from './infrastructure/customers/customers-directory.adapter.js';
@@ -29,7 +38,20 @@ const orderSettings = (config: ConfigService<Env, true>): OrderSettings => ({
   cartTtlSeconds: config.get('CART_TTL_SECONDS', { infer: true }),
 });
 
-// Raíz de composición del contexto de pedidos: enlaza cada puerto con su implementación.
+const USE_CASES = [
+  PlaceOrderUseCase,
+  ConfirmPaymentUseCase,
+  CancelOrderUseCase,
+  ReconcileOrderUseCase,
+  ReconcileOpenOrdersUseCase,
+  GetOrderUseCase,
+  GetOrderContactUseCase,
+  IssueCartUseCase,
+  ReadCartUseCase,
+];
+
+// Raíz de composición del contexto de pedidos: enlaza cada puerto con su implementación. Exporta
+// solo lo que el agente del bloque 2 llamará dentro del proceso; ni repositorios ni puertos (D1).
 @Module({
   imports: [InventoryModule, CustomersModule, ClockModule],
   providers: [
@@ -40,6 +62,8 @@ const orderSettings = (config: ConfigService<Env, true>): OrderSettings => ({
     { provide: CUSTOMER_DIRECTORY, useClass: CustomersDirectoryAdapter },
     { provide: ORDER_SETTINGS, inject: [ConfigService], useFactory: orderSettings },
     { provide: SETTLE_WAITER, useClass: PollingSettleWaiter },
+    ...USE_CASES,
   ],
+  exports: [PlaceOrderUseCase, ConfirmPaymentUseCase, GetOrderUseCase, ReadCartUseCase],
 })
 export class OrdersModule {}

@@ -1,0 +1,153 @@
+import { randomUUID } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import type { App } from 'supertest/types.js';
+import { StockReservation } from '../../src/inventory/domain/entities/stock-reservation.entity.js';
+import { ReservationId, VariantId } from '../../src/inventory/domain/value-objects/ids.vo.js';
+import { HolderRef } from '../../src/inventory/domain/value-objects/reservation-values.js';
+import type { PlaceOrderCommand } from '../../src/orders/application/dtos/order.dtos.js';
+import { CATALOG_PRICING } from '../../src/orders/application/ports/catalog-pricing.port.js';
+import { CUSTOMER_DIRECTORY } from '../../src/orders/application/ports/customer-directory.port.js';
+import { ORDER_RESERVATIONS } from '../../src/orders/application/ports/order-reservations.port.js';
+import { ORDER_SETTINGS } from '../../src/orders/application/ports/order-settings.js';
+import { SETTLE_WAITER } from '../../src/orders/application/ports/settle-waiter.port.js';
+import { CancelOrderUseCase } from '../../src/orders/application/use-cases/cancel-order.use-case.js';
+import { ConfirmPaymentUseCase } from '../../src/orders/application/use-cases/confirm-payment.use-case.js';
+import { GetOrderContactUseCase } from '../../src/orders/application/use-cases/get-order-contact.use-case.js';
+import { GetOrderUseCase } from '../../src/orders/application/use-cases/get-order.use-case.js';
+import { IssueCartUseCase } from '../../src/orders/application/use-cases/issue-cart.use-case.js';
+import { PlaceOrderUseCase } from '../../src/orders/application/use-cases/place-order.use-case.js';
+import { ReadCartUseCase } from '../../src/orders/application/use-cases/read-cart.use-case.js';
+import { ReconcileOpenOrdersUseCase } from '../../src/orders/application/use-cases/reconcile-open-orders.use-case.js';
+import { ReconcileOrderUseCase } from '../../src/orders/application/use-cases/reconcile-order.use-case.js';
+import { CARTS_REPOSITORY } from '../../src/orders/domain/carts.repository.port.js';
+import { ORDERS_REPOSITORY } from '../../src/orders/domain/orders.repository.port.js';
+import { OrdersModule } from '../../src/orders/orders.module.js';
+import { CLOCK } from '../../src/shared/application/clock.port.js';
+import { SLEEP } from '../../src/shared/infrastructure/clock/sleep.js';
+import { FakeClock } from '../../src/shared/testing/fake-clock.js';
+import { FakeSleep } from '../../src/shared/testing/fake-sleep.js';
+import { insertReservation } from '../inventory/inventory-sql.js';
+import { resetCatalog, startApp } from '../support/http.js';
+import { stockedVariant } from '../support/work.js';
+
+let app: INestApplication<App> | undefined;
+
+afterEach(async () => {
+  await app?.close();
+  app = undefined;
+});
+
+const USE_CASES = [
+  ...[PlaceOrderUseCase, ConfirmPaymentUseCase, CancelOrderUseCase, ReconcileOrderUseCase],
+  ...[ReconcileOpenOrdersUseCase, GetOrderUseCase, GetOrderContactUseCase, IssueCartUseCase],
+  ReadCartUseCase,
+];
+
+const TOKENS = [
+  ...[ORDERS_REPOSITORY, CARTS_REPOSITORY, CATALOG_PRICING, ORDER_RESERVATIONS],
+  ...[CUSTOMER_DIRECTORY, ORDER_SETTINGS, SETTLE_WAITER],
+];
+
+const EXPORTED = [PlaceOrderUseCase, ConfirmPaymentUseCase, GetOrderUseCase, ReadCartUseCase];
+
+function providersCases(): void {
+  it('app.get resuelve los nueve casos de uso y todos los tokens de orders', async () => {
+    app = await startApp();
+    for (const token of [...USE_CASES, ...TOKENS]) expect(app.get(token)).toBeDefined();
+  });
+
+  it('OrdersModule exporta exactamente cuatro casos de uso (D1)', () => {
+    const exported = Reflect.getMetadata('exports', OrdersModule) as unknown[];
+    expect(exported).toHaveLength(EXPORTED.length);
+    expect(exported).toEqual(expect.arrayContaining(EXPORTED));
+  });
+
+  it('ORDER_SETTINGS toma la configuración de la prueba', async () => {
+    app = await startApp();
+    expect(app.get(ORDER_SETTINGS)).toEqual({
+      ...{ maxPairsPerCustomer: 2, settleWaitMs: 0, settlePollMs: 100 },
+      ...{
+        reservingTimeoutSeconds: 120,
+        cartMaxLines: 10,
+        cartMaxUnits: 10,
+        cartTtlSeconds: 86400,
+      },
+    });
+  });
+}
+
+// Un pedido STAFF de un par de una variante con stock.
+async function placeCommand(current: INestApplication<App>): Promise<PlaceOrderCommand> {
+  await resetCatalog(current);
+  const variantId = await stockedVariant(current, 5);
+  return {
+    ...{ source: 'STAFF', customer: { phone: '+59170000001', name: null }, cartCode: null },
+    ...{ lines: [{ variantId, units: 1 }], deliveryMode: 'PICKUP', ref: null },
+    ...{ recipientName: null, idempotencyKey: `clave-${randomUUID()}`, createdBy: null },
+  };
+}
+
+function placeCases(): void {
+  it('OL «Shorter wait per call on create»: con maxWaitMs 0 devuelve RESERVING enseguida', async () => {
+    app = await startApp({ env: { ORDER_SETTLE_WAIT_MS: '5000' } });
+    const command = await placeCommand(app);
+    const started = Date.now();
+    const { order } = await app.get(PlaceOrderUseCase).execute({ ...command, maxWaitMs: 0 });
+
+    expect(order.status).toBe('RESERVING');
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it('OL «Longer wait per call is capped»: maxWaitMs 60000 espera solo 1000 ms', async () => {
+    const clock = new FakeClock();
+    const sleep = new FakeSleep(clock);
+    const overrides = [
+      { token: CLOCK, useValue: clock },
+      { token: SLEEP, useValue: sleep.sleep },
+    ];
+    app = await startApp({ env: { ORDER_SETTLE_WAIT_MS: '1000' }, overrides });
+    const command = await placeCommand(app);
+    const started = clock.now().getTime();
+    const { order } = await app.get(PlaceOrderUseCase).execute({ ...command, maxWaitMs: 60_000 });
+
+    expect(order.status).toBe('RESERVING');
+    expect(clock.now().getTime() - started).toBe(1000);
+  });
+}
+
+// Lleva el pedido a RESERVED sin suscriptores: su reserva ACTIVE en la base y una conciliación.
+async function reserve(current: INestApplication<App>, orderId: string): Promise<void> {
+  const db = current.get(DataSource);
+  const [line]: { reservation_id: string; variant_id: string }[] = await db.query(
+    'SELECT reservation_id, variant_id FROM order_lines WHERE order_id = $1 AND line_no = 1',
+    [orderId]
+  );
+  const input = {
+    ...{ id: ReservationId.of(line.reservation_id), holderRef: HolderRef.of(orderId) },
+    ...{ lineNo: 1, variantId: VariantId.of(line.variant_id), units: 1 },
+  };
+  await insertReservation(db, StockReservation.activate(input, new Date(), 1800));
+  await current.get(ReconcileOrderUseCase).execute({ orderId, reservationId: null });
+}
+
+function confirmCases(): void {
+  it('OL «Shorter wait per call on confirm»: con maxWaitMs 0 devuelve CONFIRMING', async () => {
+    app = await startApp({ env: { ORDER_SETTLE_WAIT_MS: '5000' } });
+    const command = await placeCommand(app);
+    const placed = await app.get(PlaceOrderUseCase).execute({ ...command, maxWaitMs: 0 });
+    await reserve(app, placed.order.id);
+    const started = Date.now();
+    const confirm = { orderId: placed.order.id, confirmedBy: randomUUID(), maxWaitMs: 0 };
+    const order = await app.get(ConfirmPaymentUseCase).execute(confirm);
+
+    expect(order.status).toBe('CONFIRMING');
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+}
+
+describe('Cableado de pedidos', () => {
+  describe('proveedores y exportaciones', providersCases);
+  describe('espera al crear', placeCases);
+  describe('espera al confirmar', confirmCases);
+});

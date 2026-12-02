@@ -1119,7 +1119,7 @@ En este grupo, `módulo de pedidos` es `services/api/src/orders/orders.module.ts
   - Verifica: 1) `pnpm --dir services/api test src/orders/infrastructure/settle/polling-settle-waiter.spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 11.4, 9.6, 1.3.
 
-- [ ] 11.9 [infrastructure] Cableado de `OrdersModule` con sus casos de uso y sus exportaciones.
+- [x] 11.9 [infrastructure] Cableado de `OrdersModule` con sus casos de uso y sus exportaciones.
   - Archivos: modifica `services/api/src/orders/orders.module.ts` y crea `services/api/test/orders/orders-wiring.e2e-spec.ts`.
   - Hace (D1 «Exportaciones de `OrdersModule`»; Ubicación, `orders`): registra `PlaceOrderUseCase`, `ConfirmPaymentUseCase`, `CancelOrderUseCase`, `ReconcileOrderUseCase`, `ReconcileOpenOrdersUseCase`, `GetOrderUseCase`, `GetOrderContactUseCase`, `IssueCartUseCase` y `ReadCartUseCase`, y exporta solo `PlaceOrderUseCase`, `ConfirmPaymentUseCase`, `GetOrderUseCase` y `ReadCartUseCase`.
   - Pruebas: `app.get` resuelve los nueve y todos los tokens de `orders`; `Reflect.getMetadata('exports', OrdersModule)` contiene exactamente esos cuatro casos de uso; con `startApp()`, `ORDER_SETTINGS` es `{ maxPairsPerCustomer: 2, settleWaitMs: 0, settlePollMs: 100, reservingTimeoutSeconds: 120, cartMaxLines: 10, cartMaxUnits: 10, cartTtlSeconds: 86400 }`. Los pedidos los crea la prueba con `app.get(PlaceOrderUseCase)`:
