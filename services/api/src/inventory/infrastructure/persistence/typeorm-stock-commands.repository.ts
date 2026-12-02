@@ -7,6 +7,7 @@ import type {
   QueueStats,
   StockCommandsRepository,
 } from '../../domain/stock-commands.repository.port.js';
+import { isReservationCommandType } from '../../domain/value-objects/command-values.js';
 import type { CommandId } from '../../domain/value-objects/ids.vo.js';
 import { NS_ENQUEUE } from '../../../shared/infrastructure/database/advisory-locks.js';
 import { type CommandRow, toCommand } from './inventory.rows.js';
@@ -37,14 +38,16 @@ export class TypeOrmStockCommandsRepository implements StockCommandsRepository {
     });
   }
 
+  // Solo los comandos de movimiento: un id de comando de reserva responde null (D2).
   async findById(id: CommandId): Promise<StockCommand | null> {
     const rows: CommandRow[] = await this.dataSource.query(
-      'SELECT * FROM stock_commands WHERE id = $1',
+      "SELECT * FROM stock_commands WHERE id = $1 AND type IN ('RECEIVE','WITHDRAW','ADJUST')",
       [id.value]
     );
     return rows[0] ? toCommand(rows[0]) : null;
   }
 
+  // Cuenta todos los pendientes, de movimiento y de reserva: comparten la cola (D2).
   async queueStats(): Promise<QueueStats> {
     const [row] = await this.dataSource.query(
       `SELECT count(*)::int AS pending, min(accepted_at) AS oldest
@@ -58,6 +61,9 @@ export class TypeOrmStockCommandsRepository implements StockCommandsRepository {
       'SELECT * FROM stock_commands WHERE idempotency_key = $1',
       [command.idempotencyKey?.value]
     );
+    // La clave ya la usa un comando de reserva: es conflicto, no se convierte la fila (D2).
+    if (isReservationCommandType((rows[0] as CommandRow).type))
+      throw new IdempotencyConflictError();
     const original = toCommand(rows[0] as CommandRow);
     if (original.requestHash !== command.requestHash) throw new IdempotencyConflictError();
     return { command: original, created: false };

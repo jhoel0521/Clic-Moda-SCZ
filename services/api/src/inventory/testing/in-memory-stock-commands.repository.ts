@@ -18,6 +18,7 @@ export class InMemoryStockCommandsRepository implements StockCommandsRepository 
 
   async enqueue(command: StockCommand): Promise<EnqueueOutcome> {
     const key = command.idempotencyKey?.value;
+    if (key && this.reservationKeys().includes(key)) throw new IdempotencyConflictError();
     const existing = key && this.all().find((other) => other.idempotencyKey?.value === key);
     if (existing) {
       if (existing.requestHash !== command.requestHash) throw new IdempotencyConflictError();
@@ -28,18 +29,25 @@ export class InMemoryStockCommandsRepository implements StockCommandsRepository 
     return { command: copyCommand(stored), created: true };
   }
 
+  // Solo mira los comandos de movimiento: un id de comando de reserva responde null.
   async findById(id: CommandId): Promise<StockCommand | null> {
     const found = this.store.commands.get(id.value);
     return found ? copyCommand(found) : null;
   }
 
+  // Los pendientes de los dos grupos, y el más antiguo de los dos.
   async queueStats(): Promise<QueueStats> {
-    const pending = this.all().filter((command) => command.status === 'PENDING');
+    const reservations = [...this.store.reservationCommands.values()];
+    const pending = [...this.all(), ...reservations].filter((c) => c.status === 'PENDING');
     const oldest = pending.map((command) => command.acceptedAt.getTime()).sort((a, b) => a - b)[0];
     return {
       pending: pending.length,
       oldestPendingAt: oldest === undefined ? null : new Date(oldest),
     };
+  }
+
+  private reservationKeys(): string[] {
+    return [...this.store.reservationCommands.values()].map((c) => c.idempotencyKey.value);
   }
 
   private all(): StockCommand[] {

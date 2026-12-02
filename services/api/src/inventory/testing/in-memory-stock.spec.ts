@@ -24,10 +24,14 @@ import { reservationCommandsRepositoryContract } from './reservation-commands-re
 
 const newVariant = async (): Promise<VariantId> => VariantId.generate();
 
-stockCommandsRepositoryContract('fake en memoria', () => ({
-  commands: new InMemoryStockCommandsRepository(new InMemoryStockStore()),
-  newVariant,
-}));
+stockCommandsRepositoryContract('fake en memoria', () => {
+  const store = new InMemoryStockStore();
+  return {
+    commands: new InMemoryStockCommandsRepository(store),
+    reservations: new InMemoryReservationCommands(store),
+    newVariant,
+  };
+});
 
 stockLevelsRepositoryContract('fake en memoria', () => ({
   levels: new InMemoryStockLevelsRepository(new InMemoryStockStore()),

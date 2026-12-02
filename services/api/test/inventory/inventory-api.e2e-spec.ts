@@ -3,6 +3,10 @@ import { DataSource } from 'typeorm';
 import type { App } from 'supertest/types.js';
 import { EVENT_DELIVERIES } from '../../src/shared/application/events/event-deliveries.port.js';
 import { ProcessNextStockCommandUseCase } from '../../src/inventory/application/use-cases/process-next-stock-command.use-case.js';
+import { ReservationCommand } from '../../src/inventory/domain/entities/reservation-command.entity.js';
+import { RESERVATION_COMMANDS_REPOSITORY } from '../../src/inventory/domain/reservation-commands.repository.port.js';
+import { ReservationId, VariantId } from '../../src/inventory/domain/value-objects/ids.vo.js';
+import { HolderRef } from '../../src/inventory/domain/value-objects/reservation-values.js';
 import { call, resetCatalog, seedTokens, startApp, type StaffTokens } from '../support/http.js';
 
 let app: INestApplication<App>;
@@ -68,6 +72,36 @@ describe('Inventario: cola de comandos', () => {
     expect(again.body.id).toBe(first.body.id);
     const done = await call(app, 'get', `/inventory/commands/${first.body.id}`, tokens.gerente);
     expect([done.body.status, done.body.rejectReason]).toEqual(['REJECTED', 'INSUFFICIENT_STOCK']);
+  });
+});
+
+// Encola un RESERVE como lo haría el suscriptor de pedidos (no hay ruta para el personal).
+async function queuedReserve(variantId: string): Promise<ReservationCommand> {
+  const reserve = ReservationCommand.reserve(
+    {
+      ...{ reservationId: ReservationId.generate(), variantId: VariantId.of(variantId), units: 1 },
+      ...{ holderRef: HolderRef.of('pedido-1'), lineNo: 1 },
+    },
+    new Date()
+  );
+  await app.get(RESERVATION_COMMANDS_REPOSITORY).enqueueAll([reserve]);
+  return reserve;
+}
+
+describe('Inventario: comandos de reserva en la cola del personal', () => {
+  it('la consulta por id de un RESERVE responde 404', async () => {
+    const reserve = await queuedReserve(await newVariant());
+
+    await call(app, 'get', `/inventory/commands/${reserve.id.value}`, tokens.gerente).expect(404);
+  });
+
+  it('una salida con la clave de un RESERVE responde 409', async () => {
+    const variantId = await newVariant();
+    const reserve = await queuedReserve(variantId);
+
+    await send(tokens.gerente, variantId, 'WITHDRAW', 1)
+      .set('Idempotency-Key', reserve.idempotencyKey.value)
+      .expect(409);
   });
 });
 

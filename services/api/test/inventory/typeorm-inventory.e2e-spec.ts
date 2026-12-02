@@ -46,6 +46,7 @@ function queueContracts(ctx: Ctx): void {
     await truncateAll(ctx.db());
     return {
       commands: ctx.module().get(STOCK_COMMANDS_REPOSITORY),
+      reservations: ctx.module().get(RESERVATION_COMMANDS_REPOSITORY),
       newVariant: () => variantFor(ctx),
     };
   });

@@ -413,7 +413,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) `pnpm --dir services/api test:e2e test/catalog/catalog-api.e2e-spec.ts` (vuelve a correr PC «Deactivate a product» y «Delete is not offered»); 4) `pnpm --dir services/api test src/catalog` (vuelve a correr PC «Change a SKU»); 5) el cierre.
   - Depende de: 2.1, 4.6, 1.4.
 
-- [ ] 5.2 [infrastructure] `StockCommandsRepository` aparta los comandos de reserva.
+- [x] 5.2 [infrastructure] `StockCommandsRepository` aparta los comandos de reserva.
   - Archivos: modifica `services/api/src/inventory/infrastructure/persistence/typeorm-stock-commands.repository.ts` (`findById`, líneas 39-45; `existing`, líneas 55-63), `services/api/src/inventory/testing/in-memory-stock-commands.repository.ts` (`enqueue`, líneas 19-29; `findById`; `queueStats`, líneas 36-43), `services/api/src/inventory/testing/stock-commands-repository.contract.ts`, `services/api/src/inventory/testing/in-memory-stock.spec.ts`, `services/api/test/inventory/typeorm-inventory.e2e-spec.ts` y `services/api/test/inventory/inventory-api.e2e-spec.ts`.
   - Hace (D2 «`CommandType` no se amplía»):
     - `findById` pasa a `WHERE id = $1 AND type IN ('RECEIVE','WITHDRAW','ADJUST')`: un id de comando de reserva responde `null`.
