@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { FieldValidationError } from '../../../shared/domain/errors/domain.error.js';
 import { FakeClock } from '../../../shared/testing/fake-clock.js';
 import type { Order } from '../../domain/entities/order.entity.js';
-import { PairLimitExceededError } from '../../domain/errors/order.errors.js';
+import {
+  OrderIdempotencyConflictError,
+  PairLimitExceededError,
+} from '../../domain/errors/order.errors.js';
 import type { OrderStatus } from '../../domain/value-objects/order-values.js';
 import { FakeCatalogPricing } from '../../testing/fake-catalog-pricing.js';
 import { FakeCustomerDirectory } from '../../testing/fake-customer-directory.js';
@@ -282,6 +285,84 @@ function simultaneousCases(): void {
   });
 }
 
+// Lleva el pedido a RESERVED, como si sus reservas hubieran quedado activas.
+async function reserve(world: World, orderId: string): Promise<void> {
+  const reservationId = world.store.orders.get(orderId)?.lines[0]?.reservationId ?? '';
+  const now = world.clock.now();
+  const run = (o: Order) => o.reconcile([snap(reservationId, 1, 'ACTIVE')], now, now, 120);
+  await world.orders.modify(orderId, run, now);
+}
+
+function retryCases(): void {
+  it('OL «Retry with the same key»: devuelve el pedido ya RESERVED con replayed true', async () => {
+    const world = setup();
+    const same = command(world);
+    const first = await world.useCase.execute(same);
+    await reserve(world, first.order.id);
+    const again = await world.useCase.execute(same);
+
+    expect(again.replayed).toBe(true);
+    expect([again.order.id, again.order.status]).toEqual([first.order.id, 'RESERVED']);
+    expect([world.store.orders.size, world.directory.size]).toEqual([1, 1]);
+  });
+
+  it('OL «Retry while the order is still in transit»: las dos respuestas son el mismo RESERVING', async () => {
+    const world = setup();
+    const same = command(world);
+    const first = await world.useCase.execute(same);
+    const again = await world.useCase.execute(same);
+
+    expect([first.order.status, again.order.status]).toEqual(['RESERVING', 'RESERVING']);
+    expect([again.order.id, again.replayed]).toEqual([first.order.id, true]);
+    expect(world.waiter.calls).toHaveLength(2);
+  });
+}
+
+function capRetryCases(): void {
+  it('OL «Retry does not count twice for the cap»: la repetición del agente no se rechaza', async () => {
+    const world = setup();
+    const same = agent(world, 2);
+    const first = await world.useCase.execute(same);
+    const again = await world.useCase.execute(same);
+
+    expect([again.order.id, again.replayed]).toEqual([first.order.id, true]);
+    expect(world.store.orders.size).toBe(1);
+  });
+}
+
+function conflictCases(): void {
+  it('OL «Same key, different content»: otra variante, teléfono, modalidad, ref o quien recibe dan conflicto', async () => {
+    const world = setup();
+    const original = command(world);
+    await world.useCase.execute(original);
+    const changes: Partial<PlaceOrderCommand>[] = [
+      { lines: [lineOf(world, 1)] },
+      { customer: { phone: '+59170000002', name: 'Ana' } },
+      { deliveryMode: 'DELIVERY' },
+      { ref: 'otro' },
+      { recipientName: 'Beatriz' },
+    ];
+
+    for (const change of changes) {
+      const retry = world.useCase.execute({ ...original, ...change });
+      await expect(retry).rejects.toBeInstanceOf(OrderIdempotencyConflictError);
+    }
+    expect([world.store.orders.size, world.directory.size]).toEqual([1, 1]);
+  });
+}
+
+function orderingCases(): void {
+  it('OL «Same lines in another order»: las líneas al revés devuelven el pedido original', async () => {
+    const world = setup();
+    const lines = [lineOf(world, 1), lineOf(world, 2)];
+    const original = command(world, { lines });
+    const first = await world.useCase.execute(original);
+    const again = await world.useCase.execute({ ...original, lines: [...lines].reverse() });
+
+    expect([again.order.id, again.replayed]).toEqual([first.order.id, true]);
+  });
+}
+
 describe('PlaceOrderUseCase, crear con líneas', () => {
   orderCases();
   resultCases();
@@ -291,4 +372,8 @@ describe('PlaceOrderUseCase, crear con líneas', () => {
   staffCases();
   waitCases();
   simultaneousCases();
+  retryCases();
+  capRetryCases();
+  conflictCases();
+  orderingCases();
 });

@@ -14,7 +14,9 @@ export interface OrdersRepository {
   // Una sola transacción. `replayed` es true si la clave ya existía con el mismo contenido: devuelve
   // el pedido original sin crear nada. Con otro contenido lanza `OrderIdempotencyConflictError`.
   create(order: Order, guard: CreateGuard, now: Date): Promise<{ order: Order; replayed: boolean }>;
-  findByIdempotencyKey(key: string): Promise<Order | null>;
+  // Sin la clave da null; con la misma huella, el pedido; con otra, lanza `OrderIdempotencyConflictError`.
+  // La huella no es parte de `Order`: la guarda y la compara el repositorio, como en `create`.
+  findByIdempotencyKey(key: string, requestHash: string): Promise<Order | null>;
   // Bloquea la fila, llama a `fn` (pura), guarda el pedido, publica sus eventos en la misma
   // transacción y devuelve el pedido y lo que `fn` devolvió. Sin pedido, `OrderNotFoundError`.
   modify<T>(id: string, fn: (order: Order) => T, now: Date): Promise<{ order: Order; result: T }>;

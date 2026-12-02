@@ -120,8 +120,21 @@ function keyCases(make: Factory): void {
     const order = await placed(world, { customerId: await world.newCustomer() });
     await createWith(world, order, { key: 'clave-de-prueba-1' });
 
-    expect((await world.orders.findByIdempotencyKey('clave-de-prueba-1'))?.id).toBe(order.id);
-    expect(await world.orders.findByIdempotencyKey('clave-de-prueba-2')).toBeNull();
+    const found = await world.orders.findByIdempotencyKey(
+      'clave-de-prueba-1',
+      hashOf('clave-de-prueba-1')
+    );
+    expect(found?.id).toBe(order.id);
+    expect(await world.orders.findByIdempotencyKey('clave-de-prueba-2', hashOf('x'))).toBeNull();
+  });
+
+  it('findByIdempotencyKey con otra huella lanza OrderIdempotencyConflictError', async () => {
+    const world = await make();
+    const order = await placed(world, { customerId: await world.newCustomer() });
+    await createWith(world, order, { key: 'clave-de-prueba-3' });
+    const other = world.orders.findByIdempotencyKey('clave-de-prueba-3', hashOf('otro'));
+
+    await expect(other).rejects.toBeInstanceOf(OrderIdempotencyConflictError);
   });
 }
 

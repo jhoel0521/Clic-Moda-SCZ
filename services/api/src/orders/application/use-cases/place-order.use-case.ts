@@ -50,6 +50,8 @@ export class PlaceOrderUseCase implements UseCase<PlaceOrderCommand, PlaceOrderR
 
   async execute(command: PlaceOrderCommand): Promise<PlaceOrderResult> {
     this.validate(command);
+    const replayed = await this.replay(command);
+    if (replayed) return replayed;
     const lines = command.lines as readonly PlaceOrderLine[];
     const customerId = await this.register(command);
     const priced = await this.price(lines);
@@ -61,6 +63,14 @@ export class PlaceOrderUseCase implements UseCase<PlaceOrderCommand, PlaceOrderR
   private validate(command: PlaceOrderCommand): void {
     const { cartMaxLines, cartMaxUnits } = this.settings;
     validatePlaceOrder(command, { cartMaxLines, cartMaxUnits });
+  }
+
+  // Paso 2: la clave ya usada con el mismo contenido devuelve su pedido, sin registrar a la clienta ni
+  // llamar a `create`; con otro contenido el repositorio lanza el conflicto.
+  private async replay(command: PlaceOrderCommand): Promise<PlaceOrderResult | null> {
+    const key = command.idempotencyKey as string;
+    const existing = await this.orders.findByIdempotencyKey(key, requestHashOf(command));
+    return existing ? this.settle(command, { order: existing, replayed: true }) : null;
   }
 
   // Paso 4: registra a la clienta (idempotente, en su propia transacción).

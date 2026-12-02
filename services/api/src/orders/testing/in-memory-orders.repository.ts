@@ -50,9 +50,10 @@ export class InMemoryOrdersRepository implements OrdersRepository {
     return { order: copyOf(order), replayed: false };
   }
 
-  async findByIdempotencyKey(key: string): Promise<Order | null> {
+  async findByIdempotencyKey(key: string, requestHash: string): Promise<Order | null> {
     const known = this.store.idempotency.get(key);
-    return known ? this.findById(known.orderId) : null;
+    if (!known) return null;
+    return this.replay(known, requestHash).order;
   }
 
   async modify<T>(
