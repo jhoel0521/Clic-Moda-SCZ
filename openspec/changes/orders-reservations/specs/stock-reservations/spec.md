@@ -302,7 +302,7 @@ Cuando un `RESERVE` o un `SELL` agota sus reintentos, el sistema SHALL registrar
 - **THEN** los comandos siguen `APPLIED`, ninguna reserva cambia y no se publica ningún evento
 
 ### Requirement: A failure while recording an exhausted command does not stop the queue
-Si registrar el agotamiento de un comando también falla, el comando MUST quedar igual `REJECTED` con `PROCESSING_FAILED`, sin efectos sobre la reserva ni aviso, y la cola MUST seguir procesando los comandos de las demás variantes. El error MUST registrarse.
+Si registrar el agotamiento de un comando también falla, el comando MUST quedar igual `REJECTED` con `PROCESSING_FAILED`, sin efectos sobre la reserva ni aviso, y la cola MUST seguir con las demás variantes. El error MUST registrarse. Es la excepción a «An exhausted reservation is recorded once» y a «Expiry generations are retried until they apply»: no se crea la fila del `RESERVE`, no se marca la venta fallida y el `EXPIRE` no avanza su generación.
 
 #### Scenario: Recording the exhaustion fails
 - **WHEN** un `RESERVE` agota sus reintentos y la transacción que lo registra en la reserva falla siempre (con un repositorio de prueba que lanza), y hay un ingreso pendiente de otra variante

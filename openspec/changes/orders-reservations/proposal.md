@@ -47,7 +47,7 @@ Hoy el negocio puede prometer el mismo par a dos clientas mientras confirma un p
 - «Reintentar» un pedido vencido: si un pedido vence sin pago, la persona crea uno nuevo.
 - El tablero de casos: aquí solo se guarda el motivo en el pedido y se publica `order.attention_required` (el tablero llega en el bloque 4).
 - Listado y búsqueda de pedidos y pantalla de clientas (bloque 4), y la lista de pedidos abiertos de una clienta para el agente (`sales-agent`, bloque 2).
-- Reenviar solo un aviso del pedido a inventario que quedó en revisión, y reintentar una venta agotada: en este bloque los resuelve una persona (ver los riesgos del design).
+- Reenviar de forma automática un aviso del pedido a inventario que quedó en revisión, y reintentar de forma automática una venta agotada: en este bloque los resuelve una persona (ver los riesgos del design).
 - Dirección de entrega, estados «preparado» y «entregado», devoluciones y reembolsos.
 - Guardar comprobantes de pago.
 - Cupones.
