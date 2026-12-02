@@ -1,3 +1,5 @@
+# Spec Delta
+
 ## MODIFIED Requirements
 
 ### Requirement: Stock changes are accepted as queued commands
@@ -35,7 +37,7 @@ Cada comando SHALL pasar solo del estado `PENDING` a `APPLIED` o a `REJECTED`, y
 - **THEN** el sistema no lo cambia ni genera otro movimiento
 
 ### Requirement: Failures are retried without double application
-Si el procesamiento de un comando falla por un error transitorio, el sistema SHALL reintentarlo hasta un máximo de intentos sin aplicar el cambio dos veces. Agotados los intentos el comando MUST quedar `REJECTED` con motivo `PROCESSING_FAILED` y registrarse para revisión. Un `RESERVE` o un `SELL` agotado MUST además quedar registrado en su reserva y publicar su aviso en la misma transacción. Un `RELEASE` o un `EXPIRE` agotado no publica nada.
+Si el procesamiento de un comando falla por un error transitorio, el sistema SHALL reintentarlo hasta un máximo de intentos sin aplicar el cambio dos veces. Agotados los intentos el comando MUST quedar `REJECTED` con motivo `PROCESSING_FAILED` y registrarse para revisión. Un `RESERVE` o un `SELL` agotado MUST además registrarse en su reserva y avisar como dice «An exhausted reservation is recorded once» (`stock-reservations`). Un `RELEASE` o un `EXPIRE` agotado no publica nada.
 
 #### Scenario: Transient failure
 - **WHEN** el procesamiento se interrumpe a mitad de un comando (caída del proceso o de la conexión)
@@ -52,6 +54,17 @@ Si el procesamiento de un comando falla por un error transitorio, el sistema SHA
 #### Scenario: Sale retries exhausted
 - **WHEN** un comando `SELL` falla en todos sus intentos (con un decisor de prueba que siempre falla)
 - **THEN** queda REJECTED con PROCESSING_FAILED, el stock no cambia, la reserva queda marcada con la venta fallida y se publica `reservation.sale_rejected` con ese motivo, de modo que el pedido, al conciliar, sale de `CONFIRMING`
+
+### Requirement: Commands are idempotent
+El cliente SHALL poder enviar una clave de idempotencia con cada comando de movimiento. Si llega otro comando de movimiento con la misma clave, el sistema MUST devolver el comando original sin crear uno nuevo ni aplicar el cambio dos veces. Dos comandos con la misma clave y contenido distinto MUST rechazarse como conflicto. Un comando de reserva con una clave que ya existe MUST NOT crear nada, sin comparar su contenido (ver «Reservation commands are idempotent by reservation»).
+
+#### Scenario: Retry after a timeout
+- **WHEN** el cliente repite un comando con la misma clave de idempotencia
+- **THEN** recibe el mismo id y estado que el primero y el stock no se aplica dos veces
+
+#### Scenario: Same key, different content
+- **WHEN** se reutiliza una clave con otra cantidad o variante
+- **THEN** el sistema responde conflicto
 
 ### Requirement: The outcome of a command can be consulted
 El sistema SHALL permitir consultar un comando de movimiento por su id y devolver su estado, motivo de rechazo si lo hay, fechas de aceptación y resolución y el movimiento resultante. Un comando inexistente o de reserva MUST responder no encontrado.
@@ -82,7 +95,7 @@ El sistema SHALL aceptar en cada comando de movimiento recibido por las rutas de
 ## ADDED Requirements
 
 ### Requirement: Reservation commands share the queue and its lanes
-La cola SHALL aceptar además los comandos `RESERVE`, `RELEASE`, `EXPIRE` y `SELL`, que encola el propio sistema y se guardan de forma duradera, con el mismo carril por variante, el mismo orden de llegada, el mismo reclamo y los mismos reintentos que los comandos de movimiento. El estado de la cola MUST contarlos entre los pendientes.
+La cola SHALL aceptar además los comandos `RESERVE`, `RELEASE`, `EXPIRE` y `SELL`, que encola el propio sistema y se guardan de forma duradera, con el mismo carril por variante, el mismo orden de llegada, el mismo reclamo y los mismos reintentos que los comandos de movimiento. El estado de la cola MUST contarlos entre los pendientes. De ellos, solo `SELL` MUST crear un movimiento en el historial.
 
 #### Scenario: Reservation command enqueued by the system
 - **WHEN** se crea un pedido de 1 par y se entrega su `order.placed` al suscriptor de inventario
@@ -104,18 +117,22 @@ El estado de la cola (`GET /inventory/queue`) SHALL incluir `overdueReservations
 - **THEN** las tres respuestas traen `overdueReservations` igual a 1
 
 ### Requirement: Reservation commands are idempotent by reservation
-El sistema SHALL dar a cada comando de reserva una clave de idempotencia derivada de la reserva: `RESERVE:<reserva>`, `RELEASE:<reserva>`, `SELL:<reserva>` y `EXPIRE:<reserva>:<vencimiento en epoch ms>`, más `:<n>` desde la generación 1. Pedir dos veces lo mismo MUST NOT crear un segundo comando. Un vencimiento movido por el congelamiento MUST poder encolarse de nuevo, aunque el vencimiento original ya tuviera un `EXPIRE`.
+El sistema SHALL dar a cada comando de reserva una clave de idempotencia derivada de la reserva: `RESERVE:<reserva>`, `RELEASE:<reserva>`, `SELL:<reserva>` y `EXPIRE:<reserva>:<vencimiento en epoch ms>`, más `:<n>` desde la generación 1. Pedir dos veces lo mismo MUST NOT crear un segundo comando, y una clave que ya existe no se compara con su contenido. Un vencimiento movido por el congelamiento MUST poder encolarse de nuevo, aunque el vencimiento original ya tuviera un `EXPIRE`.
 
 #### Scenario: Same reservation requested twice
 - **WHEN** se pide dos veces reservar la misma reserva
 - **THEN** existe un solo `RESERVE` y el par se aparta una sola vez
+
+#### Scenario: Reservation key repeated with other content
+- **WHEN** ya existe el `RESERVE` de una reserva y se encola otro `RESERVE` con la misma clave y otras unidades (con un repositorio de prueba)
+- **THEN** no se crea ningún comando, no se responde conflicto y el `RESERVE` original sigue igual
 
 #### Scenario: Key shapes
 - **WHEN** se encolan un `RESERVE`, un `RELEASE`, un `SELL` y las generaciones 0 y 1 de un `EXPIRE` de una reserva que vence en el epoch 1767225600000
 - **THEN** sus claves son `RESERVE:<id>`, `RELEASE:<id>`, `SELL:<id>`, `EXPIRE:<id>:1767225600000` y `EXPIRE:<id>:1767225600000:1`
 
 #### Scenario: Expiry after freezing
-- **WHEN** con relojes inyectados, el barrido encola el `EXPIRE` del vencimiento original de una reserva `ACTIVE` justo al vencer, y antes de que la cola lo procese una confirmación de pago con una hora un segundo anterior la congela; después la cola procesa ese `EXPIRE` y, al terminar el congelamiento, corre el barrido
+- **WHEN** con dos relojes inyectados, el del barrido un segundo por delante del de la confirmación, el barrido encola el `EXPIRE` del vencimiento original de una reserva `ACTIVE` justo al vencer, y antes de que la cola lo procese la confirmación de pago la congela con su hora; después la cola procesa ese `EXPIRE` y, al terminar el congelamiento, corre el barrido
 - **THEN** el primer `EXPIRE` queda `REJECTED` con `NOT_DUE`, y existe un segundo `EXPIRE` para esa reserva, de generación 0 y con una clave distinta, que la deja `EXPIRED`
 
 ### Requirement: Reservation commands stay internal

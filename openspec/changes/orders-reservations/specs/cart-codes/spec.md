@@ -18,7 +18,7 @@ El sistema SHALL recibir sin sesión las variantes y cantidades de un carrito y 
 - **THEN** el precio se descarta y al leer el código la línea muestra el precio real de la variante
 
 ### Requirement: An issued cart is validated
-El sistema MUST rechazar con 422 por campo, sin guardar nada, un carrito vacío o que supera el máximo de líneas o de unidades (10 y 10 por defecto, configurables) en `lines`, una variante que no existe o no está publicada (la variante activa, y su producto y su categoría activos) en `lines[i].variantId`, o un `ref` que no cumple `^[a-z0-9_-]{1,32}$` en `ref`. Un cuerpo con otra forma MUST responder 400.
+El sistema MUST rechazar con 422 por campo, sin guardar nada: en `lines`, un carrito vacío o que supera el máximo de líneas o de unidades en total (10 y 10 por defecto, configurables); en `lines[i].units`, menos de 1; en `lines[i].variantId`, una variante repetida, inexistente o no publicada (activa, con producto y categoría activos); en `ref`, uno que no cumple `^[a-z0-9_-]{1,32}$`. Otra forma de cuerpo MUST responder 400.
 
 #### Scenario: Cart body with the wrong shape
 - **WHEN** la tienda envía un carrito cuyo campo `lines` es un texto en lugar de una lista
@@ -45,8 +45,12 @@ El sistema MUST rechazar con 422 por campo, sin guardar nada, un carrito vacío 
 - **THEN** el sistema responde 422 con el error en `lines[0].variantId` y no emite código
 
 #### Scenario: Cart too large
-- **WHEN** el carrito tiene 11 líneas, y en otra prueba 11 unidades en total, con los máximos por defecto
+- **WHEN** el carrito tiene 11 líneas, y en otra prueba 11 unidades en total repartidas en 2 líneas, con los máximos por defecto
 - **THEN** en las dos el sistema responde 422 con el error en `lines` y no emite código
+
+#### Scenario: Zero units and repeated variant
+- **WHEN** el carrito llega, en dos pruebas, con una línea de 0 unidades y con la misma variante en sus líneas 0 y 1
+- **THEN** el sistema responde 422 con el error en `lines[0].units` y en `lines[1].variantId` respectivamente, y no emite código
 
 #### Scenario: Invalid ref
 - **WHEN** el carrito llega con el `ref` "Live Nov!"
@@ -64,23 +68,31 @@ Si el código generado ya existe, el sistema MUST generar otro, hasta 4 intentos
 - **THEN** el sistema responde 500 con `error` `CART_CODE_UNAVAILABLE` y el mensaje «Error interno», y no queda guardado ningún carrito
 
 ### Requirement: Cart issuing is rate limited per client IP
-El sistema MUST limitar los carritos que emite una misma IP de clienta (20 por 600 s por defecto, configurable) y responder 429 al pasarse. La IP MUST ser la de la clienta que reenvía en `X-Forwarded-For` un origen de confianza (por defecto, la misma máquina), no la del servidor de la tienda. Una cabecera `X-Forwarded-For` que llega desde un origen en el que no se confía MUST ignorarse, con un solo aviso en el registro de la API por proceso. El límite de inicio de sesión MUST NOT cambiar.
+El sistema MUST limitar los carritos que emite una misma IP de clienta (20 por 600 s por defecto, configurable) y responder 429 al pasarse. La IP MUST ser la de la clienta que reenvía en `X-Forwarded-For` un origen de confianza (por defecto, la misma máquina), no la del servidor de la tienda. Esa cabecera MUST ignorarse si llega de un origen no confiable, con un solo aviso por proceso en el registro. La IP MUST NOT guardarse. El límite de inicio de sesión MUST NOT cambiar ni compartir el cupo.
 
 #### Scenario: Limit reached
 - **WHEN** con un límite de 2 por ventana, la misma IP de clienta emite 3 carritos dentro de la ventana
 - **THEN** el tercero recibe 429 y no crea carrito, y otra IP sigue pudiendo emitir
 
 #### Scenario: Client IP behind the shop server
-- **WHEN** dos peticiones llegan desde la dirección de confianza con `X-Forwarded-For` de dos clientas distintas, en una prueba que simula la cabecera
-- **THEN** con un límite de 1 por ventana, cada clienta emite un carrito con 201, y una segunda emisión de la primera recibe 429
+- **WHEN** con un límite de 1 por ventana, llegan tres peticiones desde la dirección de confianza, en una prueba que simula la cabecera: una con `X-Forwarded-For` de la clienta A, otra de la clienta B y otra otra vez de la clienta A
+- **THEN** la primera y la segunda emiten un carrito con 201, y la tercera recibe 429
 
 #### Scenario: How TRUST_PROXY is read
-- **WHEN** la API arranca, una vez por valor, con `TRUST_PROXY` sin definir, en `1`, en `true`, en `false`, en `10.0.0.0/8`, en `127.0.0.1,10.0.0.5` y en `loopback`, y llega una petición con `X-Forwarded-For`
-- **THEN** sin definir vale `loopback` y se confía solo en la misma máquina; con `1` se toma la dirección de un salto; con `true` se confía en cualquier origen; con `false` se ignora la cabecera; con la subred y con la lista solo se confía en esas direcciones; y con `loopback`, en la misma máquina
+- **WHEN** la API arranca, una vez por valor, con `TRUST_PROXY` sin definir, en `loopback`, en `true` y en `false`, y llega desde 127.0.0.1 una petición con `X-Forwarded-For: 203.0.113.7`
+- **THEN** el límite cuenta la IP 203.0.113.7 sin definir (vale `loopback`), con `loopback` y con `true`, y cuenta 127.0.0.1 con `false`
+
+#### Scenario: TRUST_PROXY with hops, subnets and lists
+- **WHEN** la API arranca, una vez por valor, con `TRUST_PROXY` en `1`, en `10.0.0.0/8` y en `127.0.0.1,10.0.0.5`, y llega desde 127.0.0.1 una petición con `X-Forwarded-For: 203.0.113.7`
+- **THEN** el límite cuenta 203.0.113.7 con `1` (un salto) y con la lista (127.0.0.1 es de confianza), y cuenta 127.0.0.1 con la subred, que no la incluye
 
 #### Scenario: Untrusted forwarded header is warned once
 - **WHEN** llegan dos peticiones con `X-Forwarded-For` desde una dirección en la que no se confía
 - **THEN** la cabecera se ignora y el registro de la API tiene un solo aviso (capturado por un logger de prueba)
+
+#### Scenario: Login does not use the cart quota
+- **WHEN** con un límite de 2 carritos por ventana, la misma IP hace 5 intentos de inicio de sesión y después emite 2 carritos
+- **THEN** los 2 carritos se emiten con 201
 
 #### Scenario: Login limit unchanged
 - **WHEN** se agota el límite de emisión de carritos de una IP y después, desde esa IP, llegan 6 intentos de inicio de sesión con el mismo correo dentro de 15 minutos
@@ -167,8 +179,8 @@ Cada variable de configuración de los carritos MUST ser un entero dentro de sus
 - **THEN** en cada caso la API no arranca y el error nombra esa variable
 
 ### Requirement: TRUST_PROXY must be a valid value
-`TRUST_PROXY` MUST ser un número de saltos, `true`, `false` o una lista separada por comas de direcciones, subredes o nombres de Express, y vale `loopback` si no se define. Una lista vacía o con una entrada que no es dirección, subred ni nombre de Express MUST impedir el arranque con un error que nombra la variable.
+`TRUST_PROXY` MUST ser un número de saltos, `true`, `false` o una lista separada por comas de direcciones, subredes o nombres de Express, y vale `loopback` si no se define. Una lista vacía o con una entrada que no es dirección, subred válida ni nombre de Express MUST impedir el arranque con un error que nombra la variable.
 
 #### Scenario: Invalid TRUST_PROXY stops the start
-- **WHEN** la API arranca, una vez por valor, con `TRUST_PROXY` en `no-es-una-direccion` y en `,`
-- **THEN** en los dos casos la API no arranca y el error nombra `TRUST_PROXY`
+- **WHEN** la API arranca, una vez por valor, con `TRUST_PROXY` en `no-es-una-direccion`, en `,` y en `10.0.0.0/99`
+- **THEN** en los tres casos la API no arranca y el error nombra `TRUST_PROXY`

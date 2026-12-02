@@ -1,3 +1,5 @@
+# Spec Delta
+
 ## MODIFIED Requirements
 
 ### Requirement: Products and variants are edited, never deleted

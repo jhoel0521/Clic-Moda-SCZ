@@ -1,7 +1,9 @@
+# Spec Delta
+
 ## MODIFIED Requirements
 
 ### Requirement: The system ships with its own types
-El sistema SHALL incluir tres tipos de sistema, uno por clase, con los códigos `RECEIVE`, `WITHDRAW` y `ADJUST`, y los tipos sugeridos "Ingreso por compra", "Devolución de cliente", "Venta", "Merma o daño", "Regalo o muestra" y "Ajuste por conteo". Los tipos de sistema MUST NOT poder desactivarse ni cambiar de clase. El tipo sugerido "Venta" MUST tener el código `SALE` y la clase `WITHDRAW`, porque la venta de un par reservado lo usa por su código.
+El sistema SHALL incluir tres tipos de sistema, uno por clase, con los códigos `RECEIVE`, `WITHDRAW` y `ADJUST`, y los tipos sugeridos "Ingreso por compra", "Devolución de cliente", "Venta", "Merma o daño", "Regalo o muestra" y "Ajuste por conteo". Los tipos de sistema MUST NOT poder desactivarse ni cambiar de clase. El tipo sugerido "Venta" MUST tener el código `SALE` y la clase `WITHDRAW`, que la venta de un par reservado usa, sin sacarlo del nombre.
 
 #### Scenario: Existing data stays valid
 - **WHEN** el sistema se actualiza con comandos y movimientos anteriores a los tipos

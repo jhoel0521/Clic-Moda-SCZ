@@ -1,3 +1,5 @@
+# Spec Delta
+
 ## MODIFIED Requirements
 
 ### Requirement: Applying a command records an event in the same transaction
@@ -30,10 +32,6 @@ El sistema MUST NOT volver a entregar una entrega ya ejecutada y SHALL entregar 
 - **WHEN** una entrega ya ejecutada se vuelve a presentar al despachador
 - **THEN** no se entrega de nuevo, el efecto no se aplica otra vez y queda marcada como duplicada
 
-#### Scenario: Reservation fact delivered twice
-- **WHEN** el suscriptor de pedidos recibe dos entregas del mismo `reservation.activated` de la única línea de un pedido `RESERVING`
-- **THEN** se publica un solo `order.reserved` y `statusSince` del pedido no cambia con la segunda entrega
-
 ## ADDED Requirements
 
 ### Requirement: Subscribers are registered before requests are accepted
@@ -45,7 +43,7 @@ El sistema SHALL registrar a todos los suscriptores de eventos al arrancar, ante
 
 #### Scenario: Dispatcher off at start
 - **WHEN** la API arranca con el despachador apagado y se publica un evento
-- **THEN** sus entregas quedan creadas y se ejecutan cuando el despachador se enciende
+- **THEN** sus entregas quedan creadas, y la prueba las ejecuta después con una pasada del despachador
 
 #### Scenario: Unknown event type is ignored
 - **WHEN** el suscriptor de pedidos recibe una entrega de `stock.applied`
