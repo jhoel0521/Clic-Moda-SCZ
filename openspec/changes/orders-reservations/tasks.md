@@ -1187,7 +1187,7 @@ En las e2e de este grupo cada `it` tiene un plazo de 30 000 ms, y la app arranca
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-failures.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 12.5, 5.7.
 
-- [ ] 12.7 [infrastructure] e2e del pedido: avisos perdidos y conciliación periódica.
+- [x] 12.7 [infrastructure] e2e del pedido: avisos perdidos y conciliación periódica.
   - Archivos: crea `services/api/test/orders/order-lost-notices.e2e-spec.ts`.
   - Hace: `startApp({ overrides: [{ token: CLOCK, useValue: fakeClock }, { token: <suscriptor>, useValue: failingSubscriber(<nombre>) }], beforeInit })` con `exhaustDeliveries` para dejar la entrega en «necesita revisión»; un `describe` por suscriptor reemplazado. La conciliación periódica corre con `app.get(ReconcileOpenOrdersUseCase).execute(null)` y el barrido con `app.get(SweepDueReservationsUseCase).execute()`.
   - Pruebas: OL «Sales applied but the notice was lost»; OL «Reservation command never answered» (el reloj avanza 120 s; después, otro pedido `AGENT` de 2 pares de la misma clienta ya no recibe `PAIR_LIMIT_EXCEEDED`); OL «Sale never requested» (el reloj avanza 15 min y corren el barrido, la cola y la conciliación); OL «The notice content is not used» en Postgres.
