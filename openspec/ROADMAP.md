@@ -26,7 +26,7 @@ Actualizado el 2026-12-01.
 | Bloque | Estado |
 |---|---|
 | 0. Orden y specs | Hecho el 2026-12-01 (PR 7) |
-| 1. Reservas, pedidos, clientes y código del carrito | Change `orders-reservations` propuesto el 2026-12-01. Falta aplicarlo |
+| 1. Reservas, pedidos, clientes y código del carrito | Change `orders-reservations` aplicado el 2026-12-02; puerta de salida pasada. Falta archivarlo |
 | 2. Canal, agente y casos de prueba | Sin empezar |
 | 3. Tienda | Sin empezar |
 | 4. Panel y evaluación del agente | Sin empezar |
@@ -96,24 +96,24 @@ La clienta queda registrada con su teléfono cuando llega su primer mensaje.
 ### Código del carrito
 
 - Al tocar «Pedir por WhatsApp», la tienda envía a la API las variantes y cantidades del carrito. La API guarda ese carrito y devuelve un código corto, que no se puede adivinar y vale 24 horas.
-- El mensaje de WhatsApp lleva el código y el agente lo lee con su herramienta «leer pedido por código». Leerlo varias veces en la misma conversación no lo gasta: el código se consume cuando el agente aparta.
+- El mensaje de WhatsApp lleva el código y el agente lo lee con su herramienta «leer pedido por código». Leerlo varias veces en la misma conversación no lo gasta: el código se consume al crear el pedido, aunque luego el pedido quede `REJECTED`.
 - Precio y disponibilidad se recalculan siempre en el servidor al leerlo. Nada de lo que llega del navegador se da por bueno.
-- La emisión tiene un límite por dirección IP y un tamaño máximo de carrito, y los carritos vencidos se purgan.
+- La emisión tiene un límite por dirección IP y un tamaño máximo de carrito, y los carritos vencidos se purgan: hasta 100 al emitir cada carrito, sin temporizador propio.
 - Es distinto del `ref`. El `ref` identifica el enlace del Live para medir qué enlace vende; se guarda junto al carrito y pasa al pedido.
 - Si el código no existe, venció o ya se usó, el agente lo dice y ofrece armar el pedido en el chat.
-- En la demo, el botón abre el simulador del panel con el mismo mensaje que abriría WhatsApp.
+- En la demo, el botón abre el simulador del panel con el mismo mensaje que abriría WhatsApp. El botón queda fuera del change `orders-reservations`: llega con la tienda (bloque 3) y el simulador con el canal (bloque 2).
 
 ### Reservas
 
 - Una reserva es un par apartado para un pedido. Cada reserva se guarda con su vencimiento según el reloj del servidor.
 - Una reserva dura 30 minutos. Es un valor inicial y se cambia por configuración.
-- Solo una persona congela el vencimiento, al tomar el caso o al marcar «comprobante recibido». El congelamiento dura hasta que esa persona confirme o cancele, con un tope de 24 horas. Al cumplirse el tope, la reserva vence y el caso sigue abierto.
-- Un adjunto en un chat con un par apartado da una sola prórroga de 30 minutos y avisa al equipo.
-- Un mismo teléfono puede tener 2 pares apartados como máximo. Un carrito se aparta entero o no se aparta, y un pedido con más pares pasa a una persona.
-- Un pago sobre una reserva ya vencida abre un caso visible y nunca deja el disponible en negativo: si el par sigue libre el pedido vuelve a apartado y, si no, la persona ofrece una alternativa.
-- La cola de stock que existe solo admite ingreso, salida y ajuste, y sus tablas rechazan cualquier otro tipo de comando. La primera decisión del design de `orders-reservations` es si reservar se implementa como un comando nuevo de esa cola o como una escritura transaccional directa. En los dos casos quien llama debe saber en la misma petición si el par quedó apartado.
+- Solo una persona congela el vencimiento, al tomar el caso o al marcar «comprobante recibido». El congelamiento dura hasta que esa persona confirme o cancele, con un tope de 24 horas. Al cumplirse el tope, la reserva vence y el caso sigue abierto. Congelar a mano pasa a `admin-orders-crm` (bloque 4); `orders-reservations` solo congela por dentro, al confirmar el pago: «Confirmar pago» congela las reservas del pedido 15 minutos mientras se aplica la venta, para poner un límite corto al estado `CONFIRMING`.
+- Un adjunto en un chat con un par apartado da una sola prórroga de 30 minutos y avisa al equipo. La prórroga también pasa a `admin-orders-crm` (bloque 4).
+- Un mismo teléfono puede tener 2 pares apartados como máximo. Un carrito se aparta entero o no se aparta, y un pedido con más pares pasa a una persona. El tope de 2 pares vale solo para pedidos del agente: el personal no tiene tope, porque una persona tiene que poder apartar más.
+- Un pago sobre una reserva ya vencida abre un caso visible y nunca deja el disponible en negativo: si el par sigue libre el pedido vuelve a apartado y, si no, la persona ofrece una alternativa. El pago tardío aparta solo las líneas no vendidas y deja el aviso `PAYMENT_TO_CONFIRM`, para que una persona confirme el pago otra vez.
+- Reservar es un comando de la cola de stock, en el carril de la variante, con el mismo orden de llegada que los ingresos, salidas y ajustes. Quien llama recibe la respuesta en la misma petición: crear un pedido y confirmar el pago esperan hasta 5 segundos y, si la espera se agota, responden 202 con el pedido en tránsito.
 - Un barrido periódico vence las reservas. Corre con un periodo menor que 60 segundos y sigue el patrón del procesador de la cola de stock.
-- El pedido tiene cuatro estados: apartado, pago confirmado, cancelado y vencido. Las transiciones son: de apartado a pago confirmado, a cancelado o a vencido, y de vencido a apartado por un pago tardío con el par libre. Confirmar y cancelar se pueden repetir sin efecto. Confirmar el pago descuenta la existencia y libera la reserva una sola vez. «Preparado» y «entregado» llegan en el piloto.
+- El pedido tiene siete estados: `RESERVING`, `RESERVED`, `CONFIRMING`, `PAID`, `CANCELLED`, `EXPIRED` y `REJECTED`. Los cuatro del roadmap (apartado, pago confirmado, cancelado y vencido) son los estables, junto con `REJECTED` (no se pudo apartar); `RESERVING` y `CONFIRMING` son de tránsito, porque reservar y vender pasan por la cola y el pedido espera la respuesta del stock. Las transiciones son: de apartado a pago confirmado, a cancelado o a vencido, y de vencido a apartado por un pago tardío con el par libre. Se puede cancelar también un pedido `RESERVING` o `EXPIRED`. Un pedido `EXPIRED` puede llegar a `PAID` si todas sus líneas quedan vendidas, pero eso no ocurre por las rutas. Confirmar y cancelar se pueden repetir sin efecto. Confirmar el pago descuenta la existencia y libera la reserva una sola vez. «Preparado» y «entregado» llegan en el piloto.
 
 ### Reglas del agente
 

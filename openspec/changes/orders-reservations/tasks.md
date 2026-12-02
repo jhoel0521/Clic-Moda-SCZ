@@ -1402,7 +1402,7 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
   - Verifica: 1) `pnpm --dir services/api test:e2e test/docs/dbml.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 14.9.
 
-- [ ] 15.3 [documentación] `openspec/ROADMAP.md`: diferencias con el roadmap y avance del bloque 1.
+- [x] 15.3 [documentación] `openspec/ROADMAP.md`: diferencias con el roadmap y avance del bloque 1.
   - Archivos: modifica `openspec/ROADMAP.md`, secciones «### Reservas», «### Código del carrito» y la tabla de «## Avance».
   - Hace: aplica cada fila de la tabla «Diferencias con el roadmap» de `design.md` (doce filas):
     - En «Reservas»:
