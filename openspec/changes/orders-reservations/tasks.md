@@ -600,7 +600,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 5.12.
 
-- [ ] 5.14 [infrastructure] Sentencia de respaldo de `failed()` cuando su transacción también falla.
+- [x] 5.14 [infrastructure] Sentencia de respaldo de `failed()` cuando su transacción también falla.
   - Archivos: modifica `services/api/src/inventory/infrastructure/persistence/typeorm-stock-processing.adapter.ts` (`failed`), `services/api/src/inventory/testing/in-memory-stock-processing.ts`, `services/api/src/inventory/testing/in-memory-stock-store.ts`, `services/api/src/inventory/testing/stock-command-processing.contract.ts` y `services/api/test/inventory/typeorm-inventory.e2e-spec.ts`.
   - Hace (D2 «Si la transacción de `failed()` también falla»):
     - `exhaust` envuelve la transacción de la tarea 5.13 en `try/catch`. Si lanza, escribe `this.logger.error` con el comando y el error, y corre aparte, en autocommit, `UPDATE stock_commands SET status = 'REJECTED', reject_reason = 'PROCESSING_FAILED', resolved_at = $2 WHERE id = $1 AND status = 'PENDING'`, sin efectos sobre la reserva y sin publicar; después relee la fila y la devuelve. Así el comando sale de la cabeza de `CANDIDATES` y la cola sigue con las demás variantes.

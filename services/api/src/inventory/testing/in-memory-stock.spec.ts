@@ -144,6 +144,14 @@ const setLevelIn = (
 const copyReservation = (reservation: StockReservation) =>
   StockReservation.restore({ ...reservation.snapshot });
 
+// Rompe el registro de los agotados en el almacén; devuelve la función que lo arregla.
+const breakExhaustion = (store: InMemoryStockStore) => {
+  store.failExhaustionRecording = true;
+  return async () => {
+    store.failExhaustionRecording = false;
+  };
+};
+
 reservationProcessingContract('fake en memoria', () => {
   const store = new InMemoryStockStore();
   return {
@@ -162,6 +170,7 @@ reservationProcessingContract('fake en memoria', () => {
     deactivateType: async () => undefined,
     resolveCommand: async (commandId) =>
       store.reservationCommands.get(commandId)?.apply(null, new Date()),
+    breakExhaustionRecording: async () => breakExhaustion(store),
   };
 });
 

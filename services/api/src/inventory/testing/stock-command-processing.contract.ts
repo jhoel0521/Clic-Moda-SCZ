@@ -20,7 +20,7 @@ import {
   Quantity,
   Reason,
 } from '../domain/value-objects/stock-values.vo.js';
-import { alwaysThrows } from './test-deciders.js';
+import { alwaysThrows, throwsFor } from './test-deciders.js';
 
 export interface ProcessingWorld {
   commands: StockCommandsRepository;
@@ -350,6 +350,8 @@ export interface ReservationProcessingWorld extends ProcessingWorld {
   deactivateType(code: string): Promise<void>;
   // Deja el comando APPLIED con un UPDATE directo, como si otro proceso lo hubiera resuelto.
   resolveCommand(commandId: string): Promise<void>;
+  // Hace que registrar los efectos de un agotado falle siempre; devuelve la función que lo deshace.
+  breakExhaustionRecording(): Promise<() => Promise<void>>;
 }
 type ReservationFactory = () => Promise<ReservationProcessingWorld> | ReservationProcessingWorld;
 
@@ -1437,6 +1439,36 @@ function exhaustedCases(make: ReservationFactory): void {
   exhaustedChangedDueCases(make);
 }
 
+// Un RESERVE de A agotado con `throwsFor(A)` y un RECEIVE de B pendiente detrás.
+async function exhaustBesideReceive(world: ReservationProcessingWorld) {
+  const [a, b] = [await world.newVariant(), await world.newVariant()];
+  const reserve = reserveCommand(a);
+  await world.reservationCommands.enqueueAll([reserve]);
+  const receive = await enqueue(world, b, 'RECEIVE', 2);
+  let result = null;
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    result = await world.processing.processNext(throwsFor(a.value), later(attempt * 3_600_000));
+  }
+  return { reserve, receive, result };
+}
+
+function recordingFailsCases(make: ReservationFactory): void {
+  it('si registrar el agotamiento falla, el RESERVE queda REJECTED sin efectos y la cola sigue', async () => {
+    const world = await make();
+    const restore = await world.breakExhaustionRecording();
+    try {
+      const { reserve, receive, result } = await exhaustBesideReceive(world);
+      expect(outcomeOf(result)).toEqual(['RESERVATION', 'REJECTED', 'PROCESSING_FAILED']);
+      expect(await world.reservationOf(reserve.reservationId.value)).toBeNull();
+      expect(await world.eventsOfAggregate(reserve.reservationId.value)).toEqual([]);
+      const next = await world.processing.processNext(decide, later(6 * 3_600_000));
+      expect([next?.command.id.value, next?.command.status]).toEqual([receive.id.value, 'APPLIED']);
+    } finally {
+      await restore();
+    }
+  });
+}
+
 // Suite de contrato de los comandos de reserva sobre el puerto de procesamiento.
 export function reservationProcessingContract(label: string, make: ReservationFactory): void {
   describe(`StockCommandProcessingPort, comandos de reserva: ${label}`, () => {
@@ -1446,5 +1478,6 @@ export function reservationProcessingContract(label: string, make: ReservationFa
     expireCases(make);
     sellCases(make);
     exhaustedCases(make);
+    recordingFailsCases(make);
   });
 }

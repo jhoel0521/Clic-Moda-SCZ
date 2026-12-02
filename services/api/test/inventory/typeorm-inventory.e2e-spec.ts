@@ -3,6 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../../src/app.module.js';
 import {
+  type ProcessingDeciders,
   STOCK_COMMAND_PROCESSING,
   STOCK_QUERY,
   VARIANT_LOOKUP,
@@ -36,7 +37,7 @@ import {
   type VariantInfo,
 } from '../../src/inventory/testing/stock-query.contract.js';
 import { variantLookupContract } from '../../src/inventory/testing/variant-lookup.contract.js';
-import { alwaysThrows } from '../../src/inventory/testing/test-deciders.js';
+import { alwaysThrows, throwsFor } from '../../src/inventory/testing/test-deciders.js';
 import { truncateAll } from '../support/db.js';
 import {
   insertCommandRow,
@@ -240,6 +241,51 @@ const run = async (ctx: Ctx, sql: string, params: unknown[]): Promise<void> => {
 const RESOLVE_COMMAND =
   "UPDATE stock_commands SET status = 'APPLIED', resolved_at = now() WHERE id = $1";
 
+// Una función y un disparador que hacen fallar toda escritura en stock_reservations (como el caso
+// del disparador de domain_events de inventory-api.e2e-spec.ts); devuelve la función que los borra.
+async function breakReservations(ctx: Ctx): Promise<() => Promise<void>> {
+  await run(
+    ctx,
+    `CREATE FUNCTION fail_reservation() RETURNS trigger AS $$
+     BEGIN RAISE EXCEPTION 'reserva rechazada a propósito'; END; $$ LANGUAGE plpgsql`,
+    []
+  );
+  await run(
+    ctx,
+    `CREATE TRIGGER tr_fail_reservation BEFORE INSERT OR UPDATE ON stock_reservations
+     FOR EACH ROW EXECUTE FUNCTION fail_reservation()`,
+    []
+  );
+  return async () => {
+    await run(ctx, 'DROP TRIGGER tr_fail_reservation ON stock_reservations', []);
+    await run(ctx, 'DROP FUNCTION fail_reservation()', []);
+  };
+}
+
+function recordingFailsLog(ctx: Ctx): void {
+  it('si registrar el agotamiento falla, el error queda en el registro', async () => {
+    await truncateAll(ctx.db());
+    const variantId = await variantFor(ctx);
+    const reserve = ReservationCommand.reserve(
+      {
+        ...{ reservationId: ReservationId.generate(), variantId, units: 1 },
+        ...{ holderRef: HolderRef.of('pedido-1'), lineNo: 1 },
+      },
+      T0
+    );
+    await ctx.module().get(RESERVATION_COMMANDS_REPOSITORY).enqueueAll([reserve]);
+    const restore = await breakReservations(ctx);
+    const spy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      await exhaustAt(ctx, throwsFor(variantId.value));
+      expect(spy.mock.calls.some((call) => String(call[0]).includes(reserve.id.value))).toBe(true);
+    } finally {
+      spy.mockRestore();
+      await restore();
+    }
+  });
+}
+
 function reservationProcessingContracts(ctx: Ctx): void {
   reservationProcessingContract('TypeORM + Postgres', async () => {
     await truncateAll(ctx.db());
@@ -259,6 +305,7 @@ function reservationProcessingContracts(ctx: Ctx): void {
       deactivateType: (code) =>
         run(ctx, 'UPDATE movement_types SET active = false WHERE code = $1', [code]),
       resolveCommand: (commandId) => run(ctx, RESOLVE_COMMAND, [commandId]),
+      breakExhaustionRecording: () => breakReservations(ctx),
     };
   });
 }
@@ -280,16 +327,21 @@ async function queuedExpire(ctx: Ctx): Promise<StockReservation> {
   return row;
 }
 
+// Cinco pasadas, una por hora, con los decisores dados.
+async function exhaustAt(ctx: Ctx, deciders: ProcessingDeciders): Promise<void> {
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    const now = new Date(T0.getTime() + attempt * 3_600_000);
+    await ctx.module().get(STOCK_COMMAND_PROCESSING).processNext(deciders, now);
+  }
+}
+
 function exhaustedExpireLog(ctx: Ctx): void {
   it('un EXPIRE agotado registra un error con la reserva y la generación 2', async () => {
     await truncateAll(ctx.db());
     const row = await queuedExpire(ctx);
     const spy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     try {
-      for (let attempt = 1; attempt <= 5; attempt++) {
-        const now = new Date(T0.getTime() + attempt * 3_600_000);
-        await ctx.module().get(STOCK_COMMAND_PROCESSING).processNext(alwaysThrows, now);
-      }
+      await exhaustAt(ctx, alwaysThrows);
       const messages = spy.mock.calls.map((call) => String(call[0]));
       expect(messages.some((m) => m.includes(row.id.value) && m.includes('generación 2'))).toBe(
         true
@@ -380,6 +432,7 @@ describe('Inventario sobre Postgres (e2e)', () => {
   processingContracts(ctx);
   reservationProcessingContracts(ctx);
   exhaustedExpireLog(ctx);
+  recordingFailsLog(ctx);
   queryContract(ctx);
   typesContracts(ctx);
   typesGuards(ctx);

@@ -22,6 +22,8 @@ export class InMemoryStockStore {
     string,
     { sku: string; productName: string; size: string; color: string | null; active: boolean }
   >();
+  // Si vale true, registrar los efectos de un comando agotado lanza antes de cambiar nada.
+  failExhaustionRecording = false;
   private seq = 0;
 
   nextSeq(): number {

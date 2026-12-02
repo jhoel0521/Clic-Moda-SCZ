@@ -262,9 +262,28 @@ export class TypeOrmStockProcessingAdapter implements StockCommandProcessingPort
     return { ...toProcessed(await this.reread(this.dataSource.manager, id)), outcome: 'RETRY' };
   }
 
+  // Si registrar el agotamiento también falla (D2), el comando queda igual REJECTED con una sentencia
+  // aparte, sin efectos ni aviso: así sale de la cabeza de la cola y las demás variantes siguen.
+  private async exhaust(id: string, now: Date): Promise<ProcessedCommand> {
+    try {
+      return await this.exhaustInTransaction(id, now);
+    } catch (error) {
+      this.logger.error(`No se pudo registrar el agotamiento del comando ${id}`, error);
+      await this.dataSource.query(
+        `UPDATE stock_commands SET status = 'REJECTED', reject_reason = 'PROCESSING_FAILED', resolved_at = $2
+         WHERE id = $1 AND status = 'PENDING'`,
+        [id, now]
+      );
+      return {
+        ...toProcessed(await this.reread(this.dataSource.manager, id)),
+        outcome: 'REJECTED',
+      };
+    }
+  }
+
   // Agotado (D2 «Reintentos agotados»): el comando pasa a REJECTED y, solo si este UPDATE lo cambió,
   // se registran en la misma transacción los efectos de su tipo.
-  private exhaust(id: string, now: Date): Promise<ProcessedCommand> {
+  private exhaustInTransaction(id: string, now: Date): Promise<ProcessedCommand> {
     return this.dataSource.transaction(async (manager) => {
       const row = await this.markExhausted(manager, id, now);
       if (row) await this.recordExhausted(manager, row, now);

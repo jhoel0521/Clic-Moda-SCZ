@@ -284,11 +284,16 @@ export class InMemoryStockProcessing implements StockCommandProcessingPort {
   private exhaust(command: Queued, now: Date): ProcessedCommand {
     if (command.status !== 'PENDING') return this.unresolved(command, 'REJECTED');
     command.reject('PROCESSING_FAILED', now);
-    if (command instanceof ReservationCommand) this.recordExhausted(command, now);
+    try {
+      if (command instanceof ReservationCommand) this.recordExhausted(command, now);
+    } catch {
+      // Igual que el adaptador: el comando queda REJECTED sin efectos ni aviso.
+    }
     return this.unresolved(command, 'REJECTED');
   }
 
   private recordExhausted(command: ReservationCommand, now: Date): void {
+    if (this.store.failExhaustionRecording) throw new Error('registro del agotamiento roto');
     if (command.type === 'RESERVE') this.exhaustReserve(command, now);
     else if (command.type === 'SELL') this.exhaustSell(command, now);
     else if (command.type === 'EXPIRE')
