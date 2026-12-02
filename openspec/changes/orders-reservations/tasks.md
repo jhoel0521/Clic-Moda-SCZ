@@ -944,7 +944,7 @@ En este grupo, las pruebas de conciliación usan una ayuda de prueba `orderIn(st
 
 En este grupo, los casos de uso se prueban con los fakes de las tareas 9.x, `FakeClock` y, donde se espera, `ImmediateSettleWaiter`. Cada `execute` llama a una función privada por paso, de 25 líneas como máximo.
 
-- [ ] 10.1 [application] Validación de `PlaceOrder` y DTOs del pedido.
+- [x] 10.1 [application] Validación de `PlaceOrder` y DTOs del pedido.
   - Archivos: crea `services/api/src/orders/application/dtos/order.dtos.ts`, `services/api/src/orders/application/support/order-request.ts` y `services/api/src/orders/application/support/order-request.spec.ts`.
   - Hace (D8 «Crear es idempotente» y paso 1 de «Pasos de `PlaceOrder`»; D11 «400 o 422»):
     - `PlaceOrderCommand { source; customer: { phone; name }; cartCode: string | null; lines: { variantId; units }[] | null; deliveryMode; ref; recipientName; idempotencyKey: string | null; createdBy: string | null; maxWaitMs?: number }`.
