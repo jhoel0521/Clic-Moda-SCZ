@@ -1,12 +1,21 @@
+import { randomUUID } from 'node:crypto';
 import { FakeClock } from '../../shared/testing/fake-clock.js';
+import { FakeSleep } from '../../shared/testing/fake-sleep.js';
+import { catalogPricingContract, type PricingWorld } from './catalog-pricing.contract.js';
 import { customerDirectoryContract } from './customer-directory.contract.js';
+import { FakeCatalogPricing } from './fake-catalog-pricing.js';
 import { FakeCustomerDirectory } from './fake-customer-directory.js';
 import { FakeOrderReservations } from './fake-order-reservations.js';
+import { ImmediateSettleWaiter } from './immediate-settle-waiter.js';
+import { InMemoryCartsRepository } from './in-memory-carts.repository.js';
+import { InMemoryOrdersRepository } from './in-memory-orders.repository.js';
+import { InMemoryOrdersStore } from './in-memory-orders-store.js';
 import { snap } from './order-builders.js';
 import {
   orderReservationsContract,
   type ReservationsWorld,
 } from './order-reservations.contract.js';
+import { settleWaiterContract, type SettleWorld } from './settle-waiter.contract.js';
 
 function reservationsWorld(): ReservationsWorld {
   const fake = new FakeOrderReservations(new FakeClock());
@@ -17,8 +26,42 @@ function reservationsWorld(): ReservationsWorld {
   };
 }
 
+function pricingWorld(): PricingWorld {
+  const fake = new FakeCatalogPricing();
+  return {
+    pricing: fake,
+    addVariant: async (spec) => {
+      const variantId = randomUUID();
+      const { priceCents, onHand = 5, reserved = 0 } = spec;
+      const published = (spec.variantActive ?? true) && (spec.productPublished ?? true);
+      const names = { sku: `SKU-${variantId.slice(0, 8)}`, productName: 'Zapatilla', size: '38' };
+      const available = onHand - reserved;
+      fake.set({ ...names, variantId, color: 'Negro', priceCents, available, published });
+      return variantId;
+    },
+  };
+}
+
+function settleWorld(): SettleWorld {
+  const store = new InMemoryOrdersStore();
+  const orders = new InMemoryOrdersRepository(store);
+  const clock = new FakeClock();
+  return {
+    orders,
+    carts: new InMemoryCartsRepository(store),
+    newCustomer: async () => randomUUID(),
+    newVariant: async () => randomUUID(),
+    eventsOf: async () => [],
+    waiter: new ImmediateSettleWaiter(orders),
+    clock,
+    sleep: new FakeSleep(clock),
+  };
+}
+
 orderReservationsContract('fake en memoria', reservationsWorld);
 customerDirectoryContract('fake en memoria', () => new FakeCustomerDirectory());
+catalogPricingContract('fake en memoria', pricingWorld);
+settleWaiterContract('fake en memoria', settleWorld);
 
 describe('FakeOrderReservations', () => {
   it('reads registra cada lectura', async () => {

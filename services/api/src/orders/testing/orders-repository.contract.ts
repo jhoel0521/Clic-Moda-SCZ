@@ -39,7 +39,7 @@ let sequence = 0;
 const newKey = (): string => `pedido-${String(++sequence).padStart(6, '0')}`;
 const hashOf = (text: string): string => createHash('sha256').update(text).digest('hex');
 
-interface PlaceSpec {
+export interface PlaceSpec {
   customerId: string;
   units?: number;
   source?: OrderSource;
@@ -161,7 +161,7 @@ export function ordersCreateContract(label: string, make: Factory): void {
   });
 }
 
-type SeedStatus =
+export type SeedStatus =
   'RESERVING' | 'RESERVED' | 'CONFIRMING' | 'PAID' | 'EXPIRED' | 'CANCELLED' | 'REJECTED';
 
 const reservationOf = (order: Order): string =>
@@ -187,7 +187,11 @@ const MOVES: Partial<Record<SeedStatus, (order: Order, reservationId: string) =>
 };
 
 // Crea un pedido (sin tope ni código) y lo lleva a `status`.
-async function seeded(world: OrdersWorld, status: SeedStatus, spec: PlaceSpec): Promise<Order> {
+export async function seeded(
+  world: OrdersWorld,
+  status: SeedStatus,
+  spec: PlaceSpec
+): Promise<Order> {
   const order = await placed(world, spec);
   await createWith(world, order);
   const move = MOVES[status];

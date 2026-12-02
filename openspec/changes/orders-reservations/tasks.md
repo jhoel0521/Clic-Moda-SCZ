@@ -928,7 +928,7 @@ En este grupo, las pruebas de conciliación usan una ayuda de prueba `orderIn(st
   - Verifica: 1) `pnpm --dir services/api test src/orders/testing/fakes.spec.ts`; 2) el cierre.
   - Depende de: 7.2, 8.4, 1.3.
 
-- [ ] 9.6 [application] Puertos `CatalogPricingPort` y `SettleWaiterPort`, `ORDER_SETTINGS`, fakes y contratos.
+- [x] 9.6 [application] Puertos `CatalogPricingPort` y `SettleWaiterPort`, `ORDER_SETTINGS`, fakes y contratos.
   - Archivos: crea `services/api/src/orders/application/ports/catalog-pricing.port.ts`, `services/api/src/orders/application/ports/settle-waiter.port.ts`, `services/api/src/orders/application/ports/order-settings.ts`, `services/api/src/orders/testing/fake-catalog-pricing.ts`, `services/api/src/orders/testing/immediate-settle-waiter.ts`, `services/api/src/orders/testing/catalog-pricing.contract.ts` y `services/api/src/orders/testing/settle-waiter.contract.ts`. Amplía `services/api/src/orders/testing/fakes.spec.ts`.
   - Hace («Puertos nuevos y firmas»; D7; D12):
     - `CatalogPricingPort.price(variantIds: string[]): Promise<Map<string, VariantPricing>>`, con `VariantPricing = { variantId, sku, productName, size, color, priceCents, available, published }`; token `CATALOG_PRICING = Symbol('CatalogPricingPort')`.
