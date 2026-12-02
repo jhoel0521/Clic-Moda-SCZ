@@ -1335,7 +1335,7 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
   - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/confirm-twice.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 14.4.
 
-- [ ] 14.6 [infrastructure] Puerta: pago tardío con el par libre y sin él.
+- [x] 14.6 [infrastructure] Puerta: pago tardío con el par libre y sin él.
   - Archivos: crea `services/api/test/gate/late-payment.e2e-spec.ts`.
   - Hace: por HTTP, con `expireNow` y `drainAll`.
   - Pruebas:
