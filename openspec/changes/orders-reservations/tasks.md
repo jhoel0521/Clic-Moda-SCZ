@@ -995,7 +995,7 @@ En este grupo, los casos de uso se prueban con los fakes de las tareas 9.x, `Fak
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/confirm-payment.use-case.spec.ts`; 2) el cierre.
   - Depende de: 10.5, 8.9.
 
-- [ ] 10.7 [application] `ConfirmPaymentUseCase`: caídas y carreras entre el congelamiento y el segundo guardado.
+- [x] 10.7 [application] `ConfirmPaymentUseCase`: caídas y carreras entre el congelamiento y el segundo guardado.
   - Archivos: crea `services/api/src/orders/application/use-cases/confirm-payment-races.use-case.spec.ts`.
   - Hace (D6 «Confirmar pago, paso a paso», último párrafo; OL «A confirmation does not sell reservations it did not freeze»): solo pruebas sobre el caso de uso de la tarea 10.6, con `failModifyOnCall` de `InMemoryOrdersRepository` y `onFreeze` de `FakeOrderReservations`. Si una prueba falla por el caso de uso, la tarea lo corrige en `services/api/src/orders/application/use-cases/confirm-payment.use-case.ts` y lo nombra en el commit.
   - Pruebas: OL «Confirm again after a crash between freezing and saving» (con `failModifyOnCall(2)`: el pago queda anotado, la segunda confirmación encuentra las reservas congeladas, pasa a `CONFIRMING` y no toma el pago tardío); OL «Other reservations after freezing» (con `onFreeze`, que cambia el pedido a un intento nuevo `RESERVED`: sigue `RESERVED`, sin `order.payment_confirmed`); OL «Freezing fails because another confirmation finished» (con `onFreeze` que deja el pedido `CONFIRMING` y una reserva `SOLD`, y `freezeAll` que devuelve `false`: devuelve `CONFIRMING` o `PAID`, sin intento nuevo ni otro `order.placed`).
