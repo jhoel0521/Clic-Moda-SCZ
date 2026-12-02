@@ -1325,7 +1325,7 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
   - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/cart-code.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 14.3.
 
-- [ ] 14.5 [infrastructure] Puerta: confirmar dos veces deja un solo pago y descuenta una sola vez.
+- [x] 14.5 [infrastructure] Puerta: confirmar dos veces deja un solo pago y descuenta una sola vez.
   - Archivos: crea `services/api/test/gate/confirm-twice.e2e-spec.ts`.
   - Hace: por HTTP y con `drainAll`.
   - Pruebas: OL «Confirm twice», en dos variantes:
