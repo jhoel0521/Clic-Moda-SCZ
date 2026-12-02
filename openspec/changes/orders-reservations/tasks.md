@@ -250,7 +250,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
 
 ## 3. Registro de suscriptores al arrancar
 
-- [ ] 3.1 [shared] `EventDispatcher` registra los suscriptores en `onModuleInit`.
+- [x] 3.1 [shared] `EventDispatcher` registra los suscriptores en `onModuleInit`.
   - Archivos: modifica `services/api/src/shared/infrastructure/events/event-dispatcher.ts` (clase `EventDispatcher`) y `services/api/src/shared/infrastructure/events/event-dispatcher.spec.ts`. Crea `services/api/test/events/subscriber-registration.e2e-spec.ts`.
   - Hace (D7 «Registro de suscriptores al arrancar»):
     - La clase pasa a `implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown`, con `async onModuleInit(): Promise<void> { await this.deliveries.registerSubscribers(this.registry.names(), new Date()); }`. Nest lo espera antes de cualquier `onApplicationBootstrap` y antes de `listen`.
