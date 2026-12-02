@@ -449,10 +449,10 @@
     - El mundo del contrato suma `reservationCommands: ReservationCommandsRepository`, `reservations: StockReservationsRepository` y `eventsOfAggregate(id: string): Promise<{ type: string; payload: Record<string, unknown> }[]>` (en Postgres, `SELECT type, payload FROM domain_events WHERE aggregate_id = $1 ORDER BY seq`).
   - Pruebas: casos nuevos del contrato, que corren contra el fake y contra Postgres:
     - las siete filas `RESERVE` y `RELEASE` de la tabla de D2, con estado y motivo del comando, estado de la reserva (`statusOf`), nivel y evento;
-    - SR «Last pair under contention»: 50 `RESERVE` de 1 par encolados a la vez (`Promise.all` de 50 `enqueueAll`) sobre 1 disponible dejan, tras vaciar, 1 `ACTIVE`, 49 `REJECTED` con `INSUFFICIENT_STOCK` y `reserved = 1`;
+    - SR «Last pair under contention»: 50 `RESERVE` de 1 par encolados a la vez (`Promise.all` de 50 `enqueueAll`) sobre 1 disponible dejan, tras vaciar, 1 `ACTIVE`, 49 `REJECTED` con `INSUFFICIENT_STOCK` y `reserved = 1`; el `availableAfter` de cada evento de reserva publicado es 0 o más;
     - SR «Reservation behind a pending withdraw»;
     - SCQ «Mixed lane» (`RECEIVE`, `RESERVE` y `WITHDRAW` se procesan en ese orden y `queueStats` cuenta 3 antes);
-    - SR «Release that arrives before its reservation» (cierre previo);
+    - SR «Release that arrives before its reservation» (cierre previo: el `RELEASE` queda `APPLIED` sin publicar ningún evento);
     - «línea ocupada por una ACTIVE» (`LINE_ALREADY_HELD` y `reservation.rejected`);
     - SR «Release of a frozen reservation» (congela con `reservations.freezeAll`) y «Cancelled order releases its pair»;
     - SR «Reservation accepted» y «Reservation rejected»; SR «Release of a sold reservation» llega en la tarea 5.7, porque necesita `SELL`;
@@ -488,7 +488,7 @@
     - SR «Expiry over a final state or a missing row»;
     - SR «Sale over a released, rejected or missing reservation» (un `reservation.sale_rejected` por cada uno);
     - SR «Due reservation»;
-    - SR «Expiry that is not due» (procesa con un `now` anterior al vencimiento);
+    - SR «Expiry that is not due» (procesa con un `now` anterior al vencimiento, una vez con una `ACTIVE` y otra con una `FROZEN`);
     - SR «New reservation for a sold line»;
     - SE «Sale of a reserved pair» (un `stock.applied` con -1 y clase `WITHDRAW`, más un `reservation.sold`);
     - SCQ «Only movements and sales write the history»;
@@ -754,7 +754,7 @@
       - `RESERVED` con otro valor, y `EXPIRED`: pago tardío (abajo).
       - `CONFIRMING` y `PAID`: no cambian.
       - `CANCELLED` y `REJECTED`: lanzan `OrderTransitionConflictError` sin cambiar nada.
-    - Pago tardío (`startNewAttempt`, privado): anota el pago si no estaba; `attempt + 1`; limpia `expireReason`; un `reservationId` nuevo para cada línea no vendida, que queda `REQUESTED`; `status = 'RESERVING'`; y deja `order.placed` con esas líneas y `release` = las reservas del intento que deja cuyas líneas estaban `REQUESTED` o `ACTIVE`.
+    - Pago tardío (`startNewAttempt`, privado): anota el pago si no estaba; `attempt + 1`; limpia `expireReason`; un `reservationId` nuevo para cada línea no vendida, que vuelve a `REQUESTED` con `OrderLine.restartWith(reservationId)` (la única excepción a «solo avanza», D6 «Líneas»; una línea `SOLD` nunca retrocede); `status = 'RESERVING'`; y deja `order.placed` con esas líneas y `release` = las reservas del intento que deja cuyas líneas estaban `REQUESTED` o `ACTIVE`.
     - `cancel(now)`:
       - Desde `RESERVING`, `RESERVED` y `EXPIRED`: `CANCELLED` y `order.cancelled` con `release`. Si hay pago anotado (siempre lo hay si alguna línea está `SOLD`), cambia el motivo a `CANCELLED_WITH_PAYMENT` y deja `order.attention_required`; si no, limpia `attentionReason`. `expireReason` se conserva como historia.
       - `CANCELLED` no cambia. `CONFIRMING`, `PAID` y `REJECTED` lanzan `OrderTransitionConflictError`.
@@ -999,9 +999,9 @@
   - Pruebas:
     - OL «Confirm twice» (la segunda devuelve el pedido sin cambios y con el mismo `paymentClaimedAt`);
     - OL «Confirm a cancelled order» y OL «Confirm a rejected order» (conflicto);
-    - OL «Confirm an order whose lines are all sold» (sin llamar a `freezeAll`);
+    - OL «Confirm an order whose lines are all sold» (un `EXPIRED` con `SALE_AFTER_CLOSE` y un `RESERVED`, los dos con todas las líneas `SOLD`: `PAID` sin motivo de atención, sin llamar a `freezeAll`);
     - OL «Confirm while still reserving»;
-    - OL «Late payment is not capped» (2 pares `RESERVED` de la clienta y el pago tardío de su `EXPIRED` no lanza `PairLimitExceededError`);
+    - parte de aplicación de OL «Late payment is not capped» (2 pares `RESERVED` de la clienta y el pago tardío de su `EXPIRED` no lanza `PairLimitExceededError`; la e2e es la tarea 14.6);
     - parte de aplicación de OL «Reserved order whose reservation expired without being swept» (`freezeAll` da `false` y el pedido toma el pago tardío);
     - OL «Reason cleared by a confirmation»;
     - OL «Confirm again after a crash between freezing and saving»: con `failNextModify()`, la primera confirmación congela y falla al guardar; la segunda encuentra las reservas `FROZEN` (`freezeAll` da `true`), el pedido pasa a `CONFIRMING` y no toma el pago tardío;
@@ -1262,15 +1262,15 @@
   - Pruebas:
     - OL «Pairs reserved» y OL «Multi-variant cart with stock» (3 variantes con stock: tras `drainAll`, `RESERVED` con 3 reservas `ACTIVE`).
     - OL «Cancel a reserved order» (el par vuelve al disponible) y SR «Cancelled order releases its pair».
-    - OL «Sale applied»: confirmar y `drainAll` dejan `PAID`, con un movimiento `SALE` y `on_hand` uno menos.
+    - OL «Sale applied»: confirmar y `drainAll` dejan `PAID` sin motivo de atención, con `order.paid`, un movimiento `SALE` y `on_hand` uno menos.
     - SR «Release that arrives before its reservation», el cierre previo provocado:
       - se crea el pedido y se hace fallar una vez su entrega a `inventory.order-events` con `UPDATE event_deliveries SET available_at = now() + interval '1 hour' WHERE subscriber = 'inventory.order-events'`;
       - se cancela y `drainAll`: el `RELEASE` queda `APPLIED` y la reserva, `RELEASED` con 0 unidades;
       - se devuelve la entrega con `available_at = now()` y `drainAll`: el `RESERVE` queda `REJECTED` con `NOT_APPLICABLE` y `reserved` vale 0.
     - OL «Shape of order.placed and order.payment_confirmed»: un pedido de 2 líneas; `order.placed` en `domain_events` lleva en `lines` cada reserva con `reservationId`, `lineNo`, `variantId` y `units` y `release` vacío; tras confirmar, `order.payment_confirmed` lleva las 2 reservas y `confirmedBy` con el id de quien confirmó.
     - SR «Reasons and operators of a full cycle»: el `RESERVE` tiene `reason = 'Reserva'` y `operator = 'system:orders'`; el `SELL`, `Venta pedido <número>` y el id de quien confirmó; y el `EXPIRE` de otro pedido vencido con `expireNow`, `Vencimiento de reserva` y `system:sweeper`.
-    - OL «No phone in any order event» y CR «Order event»: después de crear, apartar, confirmar y pagar un pedido, ningún `payload::text` de `domain_events` con `type LIKE 'order.%'` contiene el teléfono ni el nombre de la clienta.
-    - OL «Reservation activated after cancelling»: con el `RESERVE` pendiente en la cola (se entrega `order.placed` con `dispatchOnce` sin procesar la cola), se cancela y `drainAll`: el pedido sigue `CANCELLED` y la reserva queda `RELEASED`.
+    - OL «No phone in any order event» y CR «Order event»: después de crear, apartar, confirmar y pagar un pedido, ningún `payload::text` de `domain_events` contiene el teléfono ni el nombre de la clienta ni el `recipientName` con que se creó el pedido.
+    - OL «Reservation activated after cancelling»: con el `RESERVE` pendiente en la cola (se entrega `order.placed` con `dispatchOnce` sin procesar la cola), se cancela; tras procesar el `RESERVE` y entregar su `reservation.activated`, la línea queda `ACTIVE`; tras `drainAll`, la línea queda `RELEASED`, el pedido sigue `CANCELLED` y la reserva queda `RELEASED`.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-flow.e2e-spec.ts`; 2) el hook.
   - Depende de: 12.1, 12.2, 6.5.
 
@@ -1281,17 +1281,17 @@
     - SR «Release before reserve in a late payment» y OL «Own reservation does not block the late payment»: el último par de una variante en un pedido `RESERVED`; su reserva se pasa por SQL a `expires_at = now() - interval '1 second'` sin barrer, así que no se puede congelar. Al confirmar y `drainAll`, el `RELEASE` viejo se procesa antes que el `RESERVE` nuevo y el pedido queda `RESERVED` con `PAYMENT_TO_CONFIRM`, no `EXPIRED`.
     - OL «Reserved order whose reservation expired without being swept»: el mismo camino; queda una reserva nueva.
     - OL «Reservation processing failed without payment»:
-      - un disparador `BEFORE UPDATE ON stock_levels` que lanza para una de las 3 variantes del pedido;
-      - el `RESERVE` de esa variante se agota llamando a `app.get(STOCK_COMMAND_PROCESSING).processNext({ stock: StockPolicy.decide, reservation: ReservationPolicy.decide }, futuro)` con un `futuro` que avanza 1 h por vuelta;
-      - tras `drainAll`, el pedido queda `REJECTED` con `PROCESSING_FAILED` y las otras dos reservas, `RELEASED`;
-      - el disparador se borra en un `finally`.
+      - un decisor de prueba que siempre falla para una de las 3 variantes del pedido y usa `ReservationPolicy.decide` para las demás;
+      - el `RESERVE` de esa variante se agota llamando a `app.get(STOCK_COMMAND_PROCESSING).processNext({ stock: StockPolicy.decide, reservation: decisorDePrueba }, futuro)` con un `futuro` que avanza 1 h por vuelta, hasta que devuelva `null`;
+      - tras `drainAll`, el pedido queda `REJECTED` con `PROCESSING_FAILED` y ninguna otra reserva del pedido queda `ACTIVE`.
     - OL «Sale never requested»: un pedido `CONFIRMING` cuya entrega de `order.payment_confirmed` pasa a `needs_review` (`UPDATE event_deliveries SET status = 'needs_review' WHERE subscriber = 'inventory.order-events' AND status = 'pending'`). `expireNow` sobre su reserva `FROZEN` lo deja `EXPIRED` con `SALE_NOT_APPLIED` y publica `order.attention_required`.
     - OL «Partial sale then late payment»:
       - un pedido de 2 líneas (variantes A y B) llega a `CONFIRMING` con `ConfirmPaymentUseCase`, sin `drainAll`;
       - `expireNow(app, [reserva de B])` encola el `EXPIRE` de B antes que su `SELL`, porque `order.payment_confirmed` aún no se entregó;
       - tras `drainAll`, la línea 1 queda `SOLD`, B queda `EXPIRED` y el pedido, `EXPIRED` con `SALE_NOT_APPLIED`;
-      - un pago tardío y `drainAll` dejan un `reservationId` nuevo solo en la línea 2, y la variante A tiene un solo movimiento `SALE`.
-    - OL «Reservation expires» (pedido de 2 líneas `RESERVED`: `expireNow` de una deja el pedido `EXPIRED`, `order.expired` con `reason: 'TTL'` y la otra reserva `RELEASED`).
+      - un pago tardío y `drainAll` dejan un `reservationId` nuevo solo en la línea 2 y el pedido `RESERVED`;
+      - confirmar de nuevo y `drainAll` lo dejan `PAID`, con un solo movimiento `SALE` en A y dos en total.
+    - OL «Reservation expires», en un `describe` propio con `startApp({ env: { RESERVATION_TTL_SECONDS: '1' } })`: un pedido de 2 líneas `RESERVED`; se lleva por SQL `expires_at` de la segunda reserva a una hora lejana, se espera 1,1 s, se corre `SweepDueReservationsUseCase.execute()` y `drainAll`. El pedido queda `EXPIRED` con `expireReason` `TTL`, `order.expired` lleva `reason: 'TTL'` y la otra reserva queda `RELEASED`.
     - OL «Reservation command never answered»: la entrega de `order.placed` pasa a `needs_review`, `status_since` se lleva 121 s atrás por SQL y `app.get(ReconcileTransitOrdersUseCase).execute()` lo deja `EXPIRED` con `RESERVING_TIMEOUT`.
     - OL «Sales applied but the fact was lost»: un pedido `CONFIRMING` cuyo `SELL` se procesa (`ProcessNextStockCommandUseCase` hasta `null`) y cuya entrega de `reservation.sold` pasa a `needs_review`; con `status_since` llevado 121 s atrás, `ReconcileTransitOrdersUseCase.execute()` lo deja `PAID` y publica `order.paid`.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-recovery.e2e-spec.ts`; 2) el hook.
@@ -1329,8 +1329,8 @@
     - CC «Empty cart», CC «Unpublished variant», CC «Unknown variant», CC «Cart too large» y CC «Invalid ref» (422 y `SELECT count(*) FROM carts` sin cambio).
     - CC «Purge on issue» (150 vencidos sin usar y uno consumido sembrados por SQL: tras emitir quedan 50 vencidos, el consumido y el nuevo).
     - CC «Limit reached», con `startApp({ env: { CART_ISSUE_LIMIT: '2' } })` en un `describe` propio: la misma `X-Forwarded-For` recibe 429 la tercera vez y otra IP sigue emitiendo.
-    - CC «Client IP behind the shop server»: dos `X-Forwarded-For` distintas tienen cada una su límite.
-    - CC «Login limit unchanged»: tras agotar los carritos de una IP, el inicio de sesión desde esa IP responde 200.
+    - CC «Client IP behind the shop server», en un `describe` con `CART_ISSUE_LIMIT: '1'`: dos `X-Forwarded-For` distintas emiten un carrito cada una con 201, y una segunda emisión de la primera recibe 429.
+    - CC «Login limit unchanged», en ese mismo `describe`: tras agotar los carritos de una IP, 6 intentos fallidos de inicio de sesión con el mismo correo desde esa IP dan 401 cinco veces y 429 la sexta, y un inicio de sesión correcto con otro correo responde 200.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/carts-issue-api.e2e-spec.ts`; 2) el hook.
   - Depende de: 13.1, 11.9, 1.2.
 
@@ -1341,7 +1341,7 @@
     - CC «Read twice before reserving» (dos `GET` y después `PlaceOrderUseCase` con el código: el pedido tiene esas líneas; la ruta `POST /orders` llega en la tarea 13.4).
     - CC «Unknown code» (200 `NOT_FOUND`).
     - CC «Consumed code tells its order».
-    - CC «Ambiguous letters» (en minúsculas y con `O`).
+    - CC «Ambiguous letters» (en minúsculas, con `O` en lugar de `0` y con `I` o `L` en lugar de `1`).
     - CC «Expired code» al leer (`expires_at` llevado al pasado por SQL: 200 con `EXPIRED`).
     - CC «Dispatch cannot read a code» (403).
     - CC «Altered price ignored» en la lectura (el precio es el de la variante).
@@ -1358,7 +1358,7 @@
     - Responde 201 si se creó (`replayed: false`) y está estable; 200 si es una repetición de la clave y está estable; 202 si sigue en tránsito (D7 «HTTP»). Nunca devuelve `PAIR_LIMIT_EXCEEDED`, porque el origen es `STAFF`.
     - El cuerpo es el resultado más `contact: { customerPhone, customerName, recipientName }`, de `GetOrderContactUseCase`.
   - Pruebas: `orders-create-api.e2e-spec.ts`, con la espera en 0 y los trabajadores apagados:
-    - OL «Order from lines» (202, `RESERVING`, número mayor que el anterior y precio de la variante).
+    - OL «Order from lines» (202, `RESERVING`, origen `STAFF`, intento 1, número mayor que el anterior y precio de la variante).
     - OL «Invalid phone» (422 con `issues[0].field` igual a `customer.phone`; sin pedido ni clienta).
     - OL «Unavailable variant in the lines» (422 en `lines[1].variantId`), OL «Invalid ref on create» (422) y OL «Direct ref without a cart» (`live-dic`).
     - OL «Invalid key format» (`Idempotency-Key: corta` responde 422 y no crea nada).
@@ -1366,13 +1366,12 @@
     - OL «Sequential retry after the cart code was consumed» (clave `pedido-0003`: la repetición devuelve el mismo id, sin `CART_CODE_CONSUMED`).
     - OL «Both cart code and lines» (422).
     - OL «No session» (401, nada creado).
-    - OL «Retry with the same key» (202 y luego 202 con el mismo id; tras `drainAll`, una tercera repetición responde 200; un pedido y una reserva).
+    - OL «Retry with the same key» (202 con clave `pedido-0001`; tras `drainAll` el pedido está `RESERVED` y la repetición responde 200 con el mismo pedido `RESERVED`; un solo pedido con una sola reserva por línea).
     - OL «Same key, different content» (409 `ORDER_IDEMPOTENCY_CONFLICT`).
     - OL «Same key at the same time with the same cart code» (`Promise.all`: el mismo id y ningún 409).
     - CC «Consumed code rejected», CC «Two orders with the same code at once» (un 202 y un 409 `CART_CODE_CONSUMED`), CC «Expired code» (`expires_at` llevado al pasado por SQL: 409 `CART_CODE_EXPIRED`) y CC «Unknown code on create» (409 `CART_CODE_NOT_FOUND`).
-    - CC «Code spent by a rejected order» (un carrito de una variante sin stock: tras `drainAll` el pedido queda `REJECTED`, y reusar el código da 409 `CART_CODE_CONSUMED`).
+    - CC «Code spent by a rejected order» (un carrito de una variante sin stock: tras `drainAll` el pedido queda `REJECTED`; `GET /carts/:code` responde `CONSUMED` con su id y reusar el código da 409 `CART_CODE_CONSUMED`).
     - OL «Both refs».
-    - OL «Staff order is not capped» (3 pares: tras `drainAll`, `RESERVED`).
     - OL «Customer kept when the order is refused» (código inexistente: 409 y la clienta existe en `customers`).
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-create-api.e2e-spec.ts`; 2) el hook.
   - Depende de: 13.3.
@@ -1381,11 +1380,10 @@
   - Archivos: amplía `orders.controller.ts` y crea `services/api/test/orders/orders-read-api.e2e-spec.ts`.
   - Hace (D11 y P5; D7 «Resultados sin datos personales»): roles `ATENCION`, `GERENTE` y `DESPACHO`. `paidOnly` vale `true` si el usuario no tiene `ATENCION` ni `GERENTE`. Responde 200 con el pedido y su `contact` (`GetOrderContactUseCase`), también para Despacho en un pedido `PAID`, porque coordina la entrega; si no, 404 `ORDER_NOT_FOUND`.
   - Pruebas:
-    - OL «Dispatch reads a paid order» (el pedido se paga con `ConfirmPaymentUseCase` y `drainAll`).
+    - OL «Dispatch reads a paid order» (el pedido se paga con `ConfirmPaymentUseCase` y `drainAll`; la respuesta trae líneas, estado, número y el `contact` con el teléfono y el nombre de la clienta y el nombre de quien recibe).
     - OL «Dispatch reads an unpaid order» (404 `ORDER_NOT_FOUND`, igual que con un id inexistente y con uno mal formado).
     - OL «Staff route shows the contact» (teléfono y nombre de la clienta y nombre de quien recibe).
     - OL «Frozen reservation on an active line»: un pedido `CONFIRMING` (confirmado sin `drainAll`) muestra la línea con `status: 'ACTIVE'` y `reservationStatus: 'FROZEN'` con su `frozenUntil`.
-    - OL «Wait runs out» (`POST /orders` da 202 con `RESERVING` y `GET /orders/:id` lo devuelve).
     - Sin sesión responde 401.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-read-api.e2e-spec.ts`; 2) el hook.
   - Depende de: 13.4.
@@ -1417,6 +1415,8 @@
     - Después de `seedTokens`, la app ya registró a sus dos suscriptores (tarea 0.1).
   - Pruebas:
     - OL «Pair reserved within the wait» (201 con `RESERVED` y el `expiresAt` de la reserva en la línea).
+    - OL «Staff order is not capped» (3 pares de una clienta: 201 con `RESERVED`, origen `STAFF` y 3 reservas `ACTIVE`).
+    - OL «Wait runs out», en un `describe` con los trabajadores encendidos y `ORDER_SETTLE_WAIT_MS: '0'`: `POST /orders` responde 202 con `RESERVING` y un `GET /orders/:id` inmediato devuelve ese pedido.
     - OL «Rejected order in the body» (201 con `REJECTED` e `INSUFFICIENT_STOCK`).
     - OL «Late payment answered in the body» (`expireNow` de su reserva y confirmar responde 200 con `RESERVED` y `PAYMENT_TO_CONFIRM`).
     - OL «Confirm a confirming order», en un `describe` propio con `startApp({ env: { ORDER_SETTLE_WAIT_MS: '5000' } })` y los trabajadores apagados: `ConfirmPaymentUseCase` con `maxWaitMs: 0` deja el pedido `CONFIRMING`; una segunda confirmación por HTTP, con `drainAll` lanzado 200 ms después, responde 200 con `PAID`, y hay un solo `SELL`.
@@ -1435,7 +1435,7 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
     - Entrega los `order.placed` con `dispatchOnce()` hasta que devuelva `false`.
     - Procesa la cola con 5 bucles concurrentes de `ProcessNextStockCommandUseCase.execute()` hasta `null`. Después de cada paso lee `SELECT on_hand - reserved AS available FROM stock_levels WHERE variant_id = $1` y guarda el mínimo.
     - Termina con `drainAll`.
-  - Pruebas: SR «Last pair under contention» y el punto de la puerta: exactamente 1 pedido `RESERVED` y 49 `REJECTED` con `rejectReason` `INSUFFICIENT_STOCK`; `reserved` vale 1; el mínimo de `available` observado es 0 o más.
+  - Pruebas: SR «Last pair under contention» y el punto de la puerta: exactamente 1 pedido `RESERVED` y 49 `REJECTED` con `rejectReason` `INSUFFICIENT_STOCK`; `reserved` vale 1; el mínimo de `available` observado es 0 o más, y el `availableAfter` de cada evento `reservation.*` en `domain_events` también.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/last-pair.e2e-spec.ts`; 2) el hook.
   - Depende de: 13.7.
 
@@ -1476,7 +1476,7 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
   - Archivos: crea `services/api/test/gate/confirm-twice.e2e-spec.ts`.
   - Hace: por HTTP y con `drainAll`.
   - Pruebas: OL «Confirm twice», en dos variantes:
-    - seguidas: confirmar, `drainAll`, confirmar y `drainAll`;
+    - seguidas: confirmar, `drainAll`, confirmar y `drainAll`; hay un solo `paidAt` y un solo `order.paid` del pedido en `domain_events`;
     - a la vez (OL «Confirm twice at the same time»): `Promise.all` de dos `POST /orders/:id/confirm-payment`, uno de Atención y otro de Gerente, y `drainAll`; además de lo de abajo, hay un solo `paidAt` y un solo `order.paid` del pedido en `domain_events`.
     - En las dos, el pedido queda `PAID` con un solo `paymentClaimedAt`, existe exactamente un movimiento con `type_code = 'SALE'` de esa variante, `on_hand` bajó en 1 y hay un solo `SELL` en `stock_commands`.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/confirm-twice.e2e-spec.ts`; 2) el hook.
@@ -1486,13 +1486,14 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
   - Archivos: crea `services/api/test/gate/late-payment.e2e-spec.ts`.
   - Hace: por HTTP, con `expireNow` y `drainAll`.
   - Pruebas:
-    - OL «Late payment with the pair free»: un pedido vencido con `expireNow`; confirmar y `drainAll` lo dejan `RESERVED` en el intento 2 con `PAYMENT_TO_CONFIRM`; confirmar otra vez y `drainAll` lo dejan `PAID`.
+    - OL «Late payment with the pair free»: un pedido vencido con `expireNow`; confirmar y `drainAll` lo dejan `RESERVED` en el intento 2 con `PAYMENT_TO_CONFIRM`, y en `domain_events` hay un `order.reserved` y un `order.attention_required` con `PAYMENT_TO_CONFIRM`; confirmar otra vez y `drainAll` lo dejan `PAID`.
+    - OL «Late payment is not capped»: una clienta con 2 pares en pedidos `RESERVED` y otro pedido suyo vencido con `expireNow`; confirmar el pago tardío y `drainAll` lo dejan `RESERVED` con una reserva `ACTIVE` nueva, y la clienta tiene 3 pares apartados.
     - OL «Late payment without stock»:
       - el pedido A vence con `expireNow`;
       - el pedido B toma el último par y se paga hasta `PAID`;
       - confirmar A y `drainAll` lo dejan `EXPIRED` con `LATE_PAYMENT_NO_STOCK`, y existe un `order.attention_required` de A con ese motivo en `domain_events`;
       - `on_hand - reserved` es 0 o más en todo momento: se lee después de cada paso.
-    - OL «Reservation expires with a claimed payment»: el pedido del primer caso queda `RESERVED` con `PAYMENT_TO_CONFIRM`; `expireNow` lo deja `EXPIRED` con `EXPIRED_WITH_PAYMENT`, y el `order.expired` lleva `reason: 'TTL'`.
+    - OL «Reservation expires with a claimed payment», en un `describe` con `startApp({ env: { RESERVATION_TTL_SECONDS: '1' } })`: un pedido llevado a `RESERVED` con `PAYMENT_TO_CONFIRM` por un pago tardío; tras esperar 1,1 s, `SweepDueReservationsUseCase.execute()` y `drainAll`, queda `EXPIRED` con `EXPIRED_WITH_PAYMENT` y el `order.expired` lleva `reason: 'TTL'`.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/late-payment.e2e-spec.ts`; 2) el hook.
   - Depende de: 14.5.
 
@@ -1794,8 +1795,8 @@ Una pieza que crece en varias tareas lista la que la crea primero y después las
 | OL «Multi-variant cart with stock» | 12.3, 14.3 |
 | OL «Third simultaneous pair from the same phone» | 14.3 (9.2, 11.3) |
 | OL «Cart over the limit by itself» | 14.3 (10.1) |
-| OL «Staff order is not capped» | 13.4 (10.1) |
-| OL «Late payment is not capped» | 10.3 |
+| OL «Staff order is not capped» | 13.7 (10.1) |
+| OL «Late payment is not capped» | 14.6 (10.3) |
 | OL «Confirm twice» | 13.6, 14.5 (10.3) |
 | OL «Confirm a cancelled order» | 13.6 (8.5) |
 | OL «Confirm a rejected order» | 13.6 (8.5) |
@@ -1829,7 +1830,7 @@ Una pieza que crece en varias tareas lista la que la crea primero y después las
 | OL «No phone in any order event» | 12.3 (8.2) |
 | OL «Cancel releases the attempt» | 8.5 |
 | OL «Pair reserved within the wait» | 13.7 |
-| OL «Wait runs out» | 13.5 (10.1) |
+| OL «Wait runs out» | 13.7 (10.1) |
 | OL «Rejected order in the body» | 13.7 |
 | OL «Latency threshold» | 14.8 |
 | OL «Late payment answered in the body» | 13.7 |
