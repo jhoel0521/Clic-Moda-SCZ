@@ -1291,7 +1291,7 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
   - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/last-pair.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 13.9, 12.3.
 
-- [ ] 14.2 [infrastructure] Puerta: una reserva vencida devuelve el par en 60 s o menos, con el barrido en su periodo máximo.
+- [x] 14.2 [infrastructure] Puerta: una reserva vencida devuelve el par en 60 s o menos, con el barrido en su periodo máximo.
   - Archivos: crea `services/api/test/gate/expiry-60s.e2e-spec.ts`.
   - Hace (D4 «Peor caso y pruebas de la puerta»): arranca con `startApp({ env: { STOCK_QUEUE_WORKER: 'on', EVENT_DISPATCHER: 'on', RESERVATION_SWEEPER: 'on', RESERVATION_SWEEP_MS: '30000', RESERVATION_TTL_SECONDS: '6', ORDER_RESERVING_TIMEOUT_SECONDS: '5', ORDER_SETTLE_WAIT_MS: '5000' } })`, con `beforeAll` de 30 000 ms y un plazo de 90 000 ms en el `it`. El `afterAll` cierra la app sin esperar la pausa del barrido (tarea 6.3).
     - Siembra `stockedVariant(app, 1)` y crea un pedido de 1 par con `POST /orders`, que responde 201 `RESERVED` con el `expiresAt` de su línea (con 6 s de TTL, la reserva queda `ACTIVE` mucho antes de vencer).
