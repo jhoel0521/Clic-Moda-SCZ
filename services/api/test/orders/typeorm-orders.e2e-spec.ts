@@ -14,6 +14,10 @@ import {
   type CatalogPricingPort,
 } from '../../src/orders/application/ports/catalog-pricing.port.js';
 import {
+  CUSTOMER_DIRECTORY,
+  type CustomerDirectoryPort,
+} from '../../src/orders/application/ports/customer-directory.port.js';
+import {
   ORDER_RESERVATIONS,
   type OrderReservationsPort,
 } from '../../src/orders/application/ports/order-reservations.port.js';
@@ -31,6 +35,7 @@ import {
   catalogPricingContract,
   type VariantSpec,
 } from '../../src/orders/testing/catalog-pricing.contract.js';
+import { customerDirectoryContract } from '../../src/orders/testing/customer-directory.contract.js';
 import { orderReservationsContract } from '../../src/orders/testing/order-reservations.contract.js';
 import {
   ordersCreateContract,
@@ -169,6 +174,14 @@ function orderReservations(): void {
   });
 }
 
+// El registro de clientas por los casos de uso de `customers`.
+function customerDirectory(): void {
+  customerDirectoryContract('clientas + Postgres', async () => {
+    await truncateAll(moduleRef.get(DataSource));
+    return moduleRef.get<CustomerDirectoryPort>(CUSTOMER_DIRECTORY);
+  });
+}
+
 describe('Infraestructura de pedidos (e2e)', () => {
   beforeAll(async () => {
     moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -183,4 +196,5 @@ describe('Infraestructura de pedidos (e2e)', () => {
   ordersModify();
   catalogPricing();
   orderReservations();
+  customerDirectory();
 });

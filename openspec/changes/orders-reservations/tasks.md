@@ -1105,7 +1105,7 @@ En este grupo, `módulo de pedidos` es `services/api/src/orders/orders.module.ts
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 11.1, 9.5, 6.7.
 
-- [ ] 11.7 [infrastructure] `CustomersDirectoryAdapter`.
+- [x] 11.7 [infrastructure] `CustomersDirectoryAdapter`.
   - Archivos: crea `services/api/src/orders/infrastructure/customers/customers-directory.adapter.ts`. Modifica `services/api/src/orders/orders.module.ts` (`imports: [CustomersModule]`, `CUSTOMER_DIRECTORY`) y amplía `services/api/test/orders/typeorm-orders.e2e-spec.ts`.
   - Hace (D10): `register` con `RegisterCustomerUseCase`, que traduce `InvalidPhoneNumberError` a `FieldValidationError` en `customer.phone` e `InvalidCustomerNameError` en `customer.name`; `find` con `FindCustomerUseCase`.
   - Pruebas: corre `customerDirectoryContract('clientas + Postgres', …)`.
