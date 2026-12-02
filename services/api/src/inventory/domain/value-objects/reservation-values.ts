@@ -16,6 +16,9 @@ export type ReservationStatus = (typeof RESERVATION_STATUSES)[number];
 export type ReservationRejectReason =
   'INSUFFICIENT_STOCK' | 'LINE_ALREADY_HELD' | 'PROCESSING_FAILED';
 
+// Espera entre un intento de vencimiento y el siguiente (D4 «Avanzar la generación»).
+export const EXPIRE_RETRY_SECONDS = 60;
+
 // Quién tiene la reserva (el pedido, por su referencia de titular). Cabe en `varchar(64)`.
 export class HolderRef extends ValueObject<{ value: string }> {
   static of(raw: string): HolderRef {

@@ -76,6 +76,12 @@ export class IllegalCommandTransitionError extends ConflictError {
   }
 }
 
+export class IllegalReservationTransitionError extends ConflictError {
+  constructor(from: string, to: string) {
+    super(`Una reserva ${from} no puede pasar a ${to}`);
+  }
+}
+
 export class IdempotencyConflictError extends ConflictError {
   constructor() {
     super('Esa clave de idempotencia ya se usó con un contenido distinto');

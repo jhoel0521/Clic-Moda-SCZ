@@ -276,7 +276,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
   - Verifica: 1) `pnpm --dir services/api test src/inventory/domain/value-objects/value-objects.spec.ts`; 2) el cierre.
   - Depende de: ninguna.
 
-- [ ] 4.2 [domain] Entidad `StockReservation`.
+- [x] 4.2 [domain] Entidad `StockReservation`.
   - Archivos: crea `services/api/src/inventory/domain/entities/stock-reservation.entity.ts` y `services/api/src/inventory/domain/entities/stock-reservation.entity.spec.ts`. Agrega `IllegalReservationTransitionError` (extiende `ConflictError`, como `IllegalCommandTransitionError`) a `services/api/src/inventory/domain/errors/inventory.errors.ts`. Agrega `export const EXPIRE_RETRY_SECONDS = 60` a `services/api/src/inventory/domain/value-objects/reservation-values.ts` (D4 «Avanzar la generación»: una constante del código, no una variable de entorno).
   - Hace (D2 «La fila de la reserva», D3, D4, D5):
     - Propiedades: `{ id: ReservationId; holderRef: HolderRef | null; lineNo: number | null; variantId: VariantId; units: number; status: ReservationStatus; rejectReason: ReservationRejectReason | null; saleFailed: boolean; expireAttempts: number; expireRetryAt: Date | null; expiresAt: Date | null; frozenUntil: Date | null; createdAt: Date; updatedAt: Date; resolvedAt: Date | null }`.
