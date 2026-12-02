@@ -213,12 +213,34 @@ export function reconcileOrderWithoutRead(
   return change;
 }
 
+const ENDED: readonly LineStatus[] = ['EXPIRED', 'RELEASED', 'REJECTED'];
+
+function reservedRules(change: Change, ctx: RuleContext): void {
+  if (allSold(change.props)) return toPaid(change, ctx.now);
+  if (firstUnsoldIn(change.props, ENDED)) endedRule(change, ctx);
+}
+
+// Una línea no vendida cuya reserva vigente tiene la venta fallida.
+function saleFailed(props: OrderProps, snapshots: readonly ReservationSnapshot[]): boolean {
+  return unsoldLines(props).some((line) =>
+    snapshots.some((row) => row.reservationId === line.reservationId && row.saleFailed)
+  );
+}
+
+function confirmingRules(change: Change, ctx: RuleContext): void {
+  const { props } = change;
+  if (allSold(props)) return toPaid(change, ctx.now);
+  if (firstUnsoldIn(props, ENDED) || saleFailed(props, ctx.snapshots)) {
+    toExpired(change, ctx, 'SALE_NOT_APPLIED', 'SALE_NOT_APPLIED');
+  }
+}
+
 const noRules: StateRules = () => undefined;
 
 const STATE_RULES: Record<OrderStatus, StateRules> = {
   RESERVING: reservingRules,
-  RESERVED: noRules,
-  CONFIRMING: noRules,
+  RESERVED: reservedRules,
+  CONFIRMING: confirmingRules,
   PAID: noRules,
   CANCELLED: noRules,
   EXPIRED: noRules,

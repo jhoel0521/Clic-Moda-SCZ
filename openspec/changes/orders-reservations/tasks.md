@@ -852,7 +852,7 @@ En este grupo, las pruebas de conciliación usan una ayuda de prueba `orderIn(st
   - Verifica: 1) `pnpm --dir services/api test src/orders/domain/entities`; 2) el cierre.
   - Depende de: 8.5.
 
-- [ ] 8.7 [domain] `Order.reconcile`: `RESERVED` y `CONFIRMING`.
+- [x] 8.7 [domain] `Order.reconcile`: `RESERVED` y `CONFIRMING`.
   - Archivos: modifica `services/api/src/orders/domain/entities/order-reconcile.ts` y crea `services/api/src/orders/domain/entities/order-reconcile-open.spec.ts`.
   - Hace (D6, tabla de conciliación, filas de `RESERVED` y `CONFIRMING`; «Situaciones que las rutas no alcanzan»): `RESERVED` regla 1 (todas `SOLD` a `PAID`) y regla 2 (alguna no vendida `EXPIRED`, `RELEASED` o `REJECTED` a `EXPIRED` con `TTL`; con pago, `EXPIRED_WITH_PAYMENT` y `order.attention_required`). `CONFIRMING` regla 1 (todas `SOLD` a `PAID`) y regla 2 (alguna no vendida `EXPIRED`, `RELEASED` o `REJECTED`, o cuya reserva vigente tiene `saleFailed`, a `EXPIRED` con `SALE_NOT_APPLIED`, `order.expired` y `order.attention_required`). Sin regla cumplida, nada cambia.
   - Pruebas: OL «Reserved, all lines sold»; OL «Reserved, a reservation expired without payment»; OL «Reserved, a reservation released or rejected»; OL «Reserved, a reservation expired with payment»; OL «Reserved, reservations alive»; OL «Confirming, all lines sold»; OL «Confirming, a reservation expired»; OL «Confirming, a reservation released or rejected»; OL «Confirming, a sale failed»; OL «Confirming, sales on their way»; OL «A sold line never goes back».
