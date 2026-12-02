@@ -1315,7 +1315,7 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
   - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/pair-limit-whole-cart.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 14.2.
 
-- [ ] 14.4 [infrastructure] Puerta: código consumido, dos lecturas y precio alterado.
+- [x] 14.4 [infrastructure] Puerta: código consumido, dos lecturas y precio alterado.
   - Archivos: crea `services/api/test/gate/cart-code.e2e-spec.ts`.
   - Hace: todo por HTTP: `POST /public/carts`, `GET /carts/:code` y `POST /orders`, más `drainAll`.
   - Pruebas:
