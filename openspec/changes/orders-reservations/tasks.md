@@ -1444,7 +1444,7 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
   - Verifica: 1) `grep -q "registrados al arrancar" openspec/specs/stock-events/spec.md && grep -q "decide también las reservas de pares" openspec/specs/stock-command-queue/spec.md`; 2) `openspec validate --all`; 3) el cierre.
   - Depende de: 14.9.
 
-- [ ] 15.7 [todo el repositorio] Cierre: `pnpm check:full` en la raíz.
+- [x] 15.7 [todo el repositorio] Cierre: `pnpm check:full` en la raíz.
   - Archivos: ninguno, salvo los que haga falta corregir. Una corrección va en su propio commit, con el mismo formato.
   - Hace: corre `pnpm check:full` (`pnpm check && pnpm test:e2e && pnpm test:flows`). Necesita:
     - Docker levantado con `pnpm docker:up` (Postgres en `localhost:10001` y SeaweedFS en `127.0.0.1:10002`). La base `clic_moda_test` se migra sola en el `globalSetup` de las e2e, y los flujos usan su propia base, `clic_moda_flows`.
