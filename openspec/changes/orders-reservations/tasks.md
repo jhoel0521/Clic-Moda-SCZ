@@ -1428,7 +1428,7 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
   - Verifica: 1) `grep -c "Todavía no existe: reservas" README.md` da 0; 2) `grep -q "código del carrito" README.md`; 3) el cierre.
   - Depende de: 14.9.
 
-- [ ] 15.5 [shared] `services/api/.env.example`: las variables nuevas.
+- [x] 15.5 [shared] `services/api/.env.example`: las variables nuevas.
   - Archivos: modifica `services/api/.env.example`. Agrega dos bloques después de «# --- Cola de stock ---»: «# --- Reservas y pedidos ---» y «# --- Carrito ---», más `TRUST_PROXY` con su comentario (D9: número de saltos, `true`/`false` o una lista; por defecto `loopback`).
   - Hace (D12, último párrafo): las 13 variables de D12 con su valor por defecto y un comentario de una línea cada una. Ningún secreto.
   - Pruebas: sin prueba de código: la comprueba el bucle de «Verifica».
