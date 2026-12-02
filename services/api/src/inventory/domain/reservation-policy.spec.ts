@@ -202,6 +202,19 @@ function sellRejectedCases(): void {
   });
 }
 
+function sellPreClosedCases(): void {
+  it('un SELL sobre un cierre previo no publica', () => {
+    const preClosed = StockReservation.preClosed(ids.reservationId, ids.variantId, NOW);
+    const d = decide(sellCmd(), preClosed);
+    expect([d.outcome, d.rejectReason, d.write, d.fact]).toEqual([
+      'REJECTED',
+      'NOT_APPLICABLE',
+      'NONE',
+      null,
+    ]);
+  });
+}
+
 function extraCases(): void {
   it('RESERVE fija el vencimiento con el TTL de settings', () => {
     const settings = { ttlSeconds: 6, confirmHoldSeconds: 900 };
@@ -249,6 +262,7 @@ describe('ReservationPolicy.decide: RELEASE sobre un final', releaseFinalCases);
 describe('ReservationPolicy.decide: EXPIRE', expireCases);
 describe('ReservationPolicy.decide: SELL', sellCases);
 describe('ReservationPolicy.decide: SELL rechazada', sellRejectedCases);
+describe('ReservationPolicy.decide: SELL sobre un cierre previo', sellPreClosedCases);
 describe('ReservationPolicy.decide: casos adicionales', extraCases);
 describe('ReservationPolicy.decide: vencimientos y unidades', expiryCases);
 describe('ReservationPolicy.decide: unidades de la fila', rowUnitsCases);

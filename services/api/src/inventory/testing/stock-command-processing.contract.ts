@@ -1191,6 +1191,27 @@ function sellWithoutRowCases(make: ReservationFactory): void {
   });
 }
 
+function sellPreClosedCases(make: ReservationFactory): void {
+  it('un SELL sobre el cierre previo de una reserva sin fila no publica y no se reintenta', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    await world.setLevel(variantId, 3, 1);
+    const reservationId = ReservationId.generate();
+    await processOne(world, releaseOf(variantId, reservationId));
+    const sell = ReservationCommand.sell(
+      { ...{ reservationId, variantId, units: 1 }, ...{ orderNumber: '7', confirmedBy: 'u-x' } },
+      T0
+    );
+    const result = await processOne(world, sell);
+
+    expect(outcomeOf(result)).toEqual(['RESERVATION', 'REJECTED', 'NOT_APPLICABLE']);
+    const row = await world.reservationOf(reservationId.value);
+    expect([row?.status, row?.units]).toEqual(['RELEASED', 0]);
+    expect(await world.levelOf(variantId)).toEqual({ onHand: 3, reserved: 1 });
+    expect(await world.eventsOfAggregate(reservationId.value)).toEqual([]);
+  });
+}
+
 function sellEventCases(make: ReservationFactory): void {
   it('la venta de un par reservado crea un solo stock.applied de −1 WITHDRAW y un reservation.sold', async () => {
     const world = await make();
@@ -1268,6 +1289,7 @@ function sellCases(make: ReservationFactory): void {
   sellDeactivatedCases(make);
   sellOverdueCases(make);
   sellWithoutRowCases(make);
+  sellPreClosedCases(make);
   sellEventCases(make);
   sellHistoryCases(make);
   sellOutOfStepCases(make);

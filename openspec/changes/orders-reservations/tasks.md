@@ -617,7 +617,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Verifica: 1) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` cinco veces seguidas (base levantada): las cinco terminan con código 0 y ninguna salida contiene «Unhandled»; 2) el cierre.
   - Depende de: ninguna.
 
-- [ ] 5.16 [domain] Un `SELL` sobre la fila de un cierre previo no publica.
+- [x] 5.16 [domain] Un `SELL` sobre la fila de un cierre previo no publica.
   - Archivos: modifica `services/api/src/inventory/domain/reservation-policy.ts` (la rama de `SELL`), `services/api/src/inventory/domain/reservation-policy.spec.ts` y `services/api/src/inventory/testing/stock-command-processing.contract.ts`.
   - Hace (D2, tabla de efectos, fila de `SELL` sobre `RELEASED`, `EXPIRED` o `REJECTED`): la fila de un cierre previo (`RELEASED` con 0 unidades) no tiene titular ni línea. Hasta esta tarea la política le pide `reservation.sale_rejected`, el manejador no puede armar el evento sin titular y lanza, y el comando gasta sus 5 intentos, con el carril de la variante esperando, hasta quedar `PROCESSING_FAILED`. En `ReservationPolicy.decide`, un `SELL` sobre una fila cerrada sin `holderRef` queda `REJECTED` con `NOT_APPLICABLE`, sin escritura y sin hecho, igual que la venta repetida y la venta sin fila. El manejador y el fake no cambian: los dos deciden con la política.
   - Pruebas:

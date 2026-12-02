@@ -142,7 +142,10 @@ function decideExpire(state: ReservationState, now: Date): ReservationDecision {
 function decideSell(state: ReservationState, now: Date): ReservationDecision {
   const row = state.reservation;
   if (!row || row.status === 'SOLD') return untouched(state, 'NOT_APPLICABLE');
-  if (!row.isLive) return untouched(state, 'NOT_APPLICABLE', RESERVATION_SALE_REJECTED);
+  if (!row.isLive) {
+    // La fila de un cierre previo no tiene titular: no hay a quién publicarle la venta rechazada.
+    return untouched(state, 'NOT_APPLICABLE', row.holderRef ? RESERVATION_SALE_REJECTED : null);
+  }
   const sold = closed(row, 'SOLD', now);
   const deltas = { reservedDelta: -row.units, onHandDelta: -row.units };
   return applied('UPDATE', sold, RESERVATION_SOLD, deltas);
