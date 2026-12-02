@@ -976,7 +976,7 @@ En este grupo, los casos de uso se prueban con los fakes de las tareas 9.x, `Fak
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/place-order.use-case.spec.ts`; 2) el cierre.
   - Depende de: 10.3.
 
-- [ ] 10.5 [application] `ReconcileOrderUseCase`.
+- [x] 10.5 [application] `ReconcileOrderUseCase`.
   - Archivos: crea `services/api/src/orders/application/use-cases/reconcile-order.use-case.ts` y `services/api/src/orders/application/use-cases/reconcile-order.use-case.spec.ts`.
   - Hace (D6 «Las reservas avisan; el pedido lee» y «Suscriptores»): recibe `{ orderId, reservationId }` (`orderId` es el `holderRef` del aviso, o nulo). Si `orderId` no es un uuid, no consulta con él; busca por `orderId` o, si no hay, con `findIdByReservationId`; si no hay pedido, devuelve `null`. Si hay: `readAt = clock.now()`, `listByHolder(orderId)` fuera de la transacción; si la lectura lanza, `modify(id, (o) => o.reconcileWithoutRead(now, reservingTimeoutSeconds), now)` y devuelve el error en `readError`; si no, `modify(id, (o) => o.reconcile(read, readAt, now, reservingTimeoutSeconds), now)`. Devuelve `{ order, readError, ignored }`. No registra nada.
   - Pruebas: OL «The notice content is not used»; OL «Repeated notice»; OL «Notice of a previous attempt»; parte de aplicación de OL «Notice without a holder» (busca por la reserva); parte de aplicación de OL «Notice without an order» (`null`, también con un `holderRef` que no es uuid); parte de aplicación de OL «Row of an unknown line» (`ignored`); parte de aplicación de OL «Read error on an overdue reserving order» (con `failFor`).
