@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
@@ -7,6 +8,7 @@ import type { App } from 'supertest/types.js';
 import { AppModule } from '../../src/app.module.js';
 import { Role } from '../../src/identity/domain/value-objects/role.vo.js';
 import { envSchema } from '../../src/shared/infrastructure/config/env.schema.js';
+import { configureHttp } from '../../src/shared/infrastructure/http/configure-http.js';
 import { reseedMovementTypes } from './db.js';
 import { registerSubscribersAgain } from './events.js';
 import { resetDatabase, seedStaff, STAFF_PASSWORD } from './identity.js';
@@ -36,6 +38,7 @@ export async function startApp(options: StartAppOptions = {}): Promise<INestAppl
   }
   const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication<INestApplication<App>>();
+  configureHttp(app as unknown as NestExpressApplication, app.get(ConfigService));
   await options.beforeInit?.(app);
   await app.init();
   return app;

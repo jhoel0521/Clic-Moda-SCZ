@@ -24,6 +24,7 @@ const KEYS = [
   'CART_TTL_SECONDS',
   'CART_ISSUE_LIMIT',
   'CART_ISSUE_WINDOW_SECONDS',
+  'TRUST_PROXY',
 ] as const;
 
 // Guarda las variables que toca la prueba y devuelve la función que las restaura.
@@ -122,10 +123,12 @@ const cartCases: Case[] = [
   ...each('CART_ISSUE_WINDOW_SECONDS', ['0', '86401']),
 ];
 
+const proxyCases: Case[] = each('TRUST_PROXY', ['no-es-una-direccion', ',', '10.0.0.0/99']);
+
 describe('Configuración (e2e): reservas, pedidos y carritos', () => {
   useValidEnv();
 
-  it.each([...reservationCases, ...orderCases, ...cartCases])(
+  it.each([...reservationCases, ...orderCases, ...cartCases, ...proxyCases])(
     'no arranca con %s',
     async (_name, env, mentions) => {
       Object.assign(process.env, env);

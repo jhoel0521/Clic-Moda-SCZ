@@ -121,7 +121,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
   - Verifica: 1) `pnpm --dir services/api test src/shared/infrastructure/config/env.schema.spec.ts`; 2) `pnpm --dir services/api test:e2e test/config.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: ninguna.
 
-- [ ] 1.2 [shared] `configureHttp` compartida entre `main.ts` y las pruebas, con `TRUST_PROXY`.
+- [x] 1.2 [shared] `configureHttp` compartida entre `main.ts` y las pruebas, con `TRUST_PROXY`.
   - Archivos: crea `services/api/src/shared/infrastructure/http/configure-http.ts`, `services/api/src/shared/infrastructure/http/configure-http.spec.ts` y `services/api/test/shared/configure-http.e2e-spec.ts`. Modifica `services/api/src/main.ts` (función `bootstrap`, líneas 7-12), `services/api/test/support/http.ts` (función `startApp`), `services/api/src/shared/infrastructure/config/env.schema.ts` (`TRUST_PROXY`), `services/api/src/shared/infrastructure/config/env.schema.spec.ts` y `services/api/test/config.e2e-spec.ts`.
   - Hace (D9 «IP de la clienta»; D12):
     - `parseTrustProxy(raw: string): boolean | number | string[]`: si es un entero (`/^\d+$/`), el número de saltos; `'true'` y `'false'`, el booleano; cualquier otro valor, la lista separada por comas y recortada. Lanza si la lista queda vacía o si una entrada no es una dirección IP (`net.isIP`), una subred `dirección/prefijo` con el prefijo entero de 0 a 32 para IPv4 o de 0 a 128 para IPv6 (`10.0.0.0/99` lanza), ni un nombre de Express (`loopback`, `linklocal`, `uniquelocal`). En `env.schema.ts`, `TRUST_PROXY` suma un `.refine` que usa `parseTrustProxy`, así un valor inválido impide arrancar.

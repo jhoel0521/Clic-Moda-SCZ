@@ -1,4 +1,14 @@
 import { z } from 'zod';
+import { parseTrustProxy } from '../http/configure-http.js';
+
+function isValidTrustProxy(raw: string): boolean {
+  try {
+    parseTrustProxy(raw);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const port = z.coerce.number().int().min(1).max(65535);
 
@@ -55,7 +65,9 @@ const baseSchema = z.object({
   // Ventana en segundos del límite de códigos de carrito.
   CART_ISSUE_WINDOW_SECONDS: z.coerce.number().int().min(1).max(86400).default(600),
   // Proxies de confianza para leer la IP de la clienta: saltos, true/false o lista de direcciones.
-  TRUST_PROXY: z.string().min(1).default('loopback'),
+  TRUST_PROXY: z.string().min(1).default('loopback').refine(isValidTrustProxy, {
+    message: 'TRUST_PROXY debe ser un número de saltos, true, false o una lista de direcciones',
+  }),
 });
 
 export const envSchema = baseSchema.superRefine((env, ctx) => {

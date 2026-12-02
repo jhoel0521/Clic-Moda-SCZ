@@ -78,6 +78,18 @@ describe('envSchema: autenticación', () => {
   });
 });
 
+describe('envSchema: TRUST_PROXY', () => {
+  it.each([
+    ['no-es-una-direccion', false],
+    [',', false],
+    ['10.0.0.0/99', false],
+    ['2', true],
+    ['loopback,10.0.0.0/8', true],
+  ])('TRUST_PROXY %s -> %s', (value, accepted) => {
+    expect(envSchema.safeParse({ ...base, TRUST_PROXY: value }).success).toBe(accepted);
+  });
+});
+
 describe('envSchema: reservas y pedidos', () => {
   const ok = (extra: Record<string, string>) => envSchema.safeParse({ ...base, ...extra }).success;
 
