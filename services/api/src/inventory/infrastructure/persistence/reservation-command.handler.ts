@@ -22,6 +22,7 @@ import {
 import type { ReservationDecision, ReservationState } from '../../domain/reservation-policy.js';
 import type { RejectReason } from '../../domain/value-objects/command-values.js';
 import { EventOutbox } from '../../../shared/infrastructure/events/event-outbox.js';
+import { advanceExpiryGeneration } from './expiry-generation.js';
 import {
   type LevelRow,
   type ReservationRow,
@@ -88,6 +89,8 @@ export class ReservationCommandHandler {
         return this.reserve(manager, command, { state, decision }, now);
       case 'RELEASE':
         return this.release(manager, command, { state, decision, decide }, now);
+      case 'EXPIRE':
+        return this.expire(manager, command, { state, decision }, now);
       default:
         throw new Error('pendiente: tareas 5.10 a 5.12');
     }
@@ -170,6 +173,19 @@ export class ReservationCommandHandler {
     const current = { ...state, reservation: toReservation(rows[0] as ReservationRow) };
     const redecided = decide(command, current, now, this.settings);
     return this.closeRow(manager, command, { state: current, decision: redecided }, now);
+  }
+
+  // Vencida: EXPIRED y devuelve sus unidades. Aún no vence (NOT_DUE): la reserva no cambia de estado
+  // y, si el vencimiento de la clave es el vigente, avanza la generación en la misma transacción (D4).
+  private async expire(
+    manager: EntityManager,
+    command: ReservationCommand,
+    decided: Decided,
+    now: Date
+  ): Promise<ProcessedCommand> {
+    if (decided.decision.rejectReason === 'NOT_DUE')
+      await advanceExpiryGeneration(manager, command.idempotencyKey.value, now);
+    return this.closeRow(manager, command, decided, now);
   }
 
   // Un comando sobre una fila existente: si se aplica, devuelve sus unidades y la cierra.

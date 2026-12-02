@@ -838,11 +838,155 @@ function releaseCases(make: ReservationFactory): void {
   releaseOutOfStepCases(make);
 }
 
+// El EXPIRE de la fila: su vencimiento vigente y su generación, salvo que se pidan otros.
+const expireOf = (
+  row: StockReservation,
+  options: { units?: number; dueAt?: Date; generation?: number } = {}
+) =>
+  ReservationCommand.expire(
+    {
+      ...{ reservationId: row.id, variantId: row.variantId, units: options.units ?? 1 },
+      dueAt: options.dueAt ?? row.dueAt() ?? T0,
+      generation: options.generation ?? row.expireAttempts,
+    },
+    T0
+  );
+
+// La hora en que ya vencieron las dos vivas sembradas (ACTIVE a 30 min y FROZEN a 15 min).
+const DUE_NOW = later(TTL_MS);
+
+function expireStateCases(make: ReservationFactory): void {
+  it('sin fila: sigue sin fila, NOT_APPLICABLE y sin evento', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    const missing = reservationIn(variantId, 'ACTIVE');
+    const result = await processOne(world, expireOf(missing), DUE_NOW);
+
+    expect(outcomeOf(result)).toEqual(['RESERVATION', 'REJECTED', 'NOT_APPLICABLE']);
+    expect(await world.reservationOf(missing.id.value)).toBeNull();
+    expect(await world.eventsOfAggregate(missing.id.value)).toEqual([]);
+  });
+
+  it.each(['ACTIVE', 'FROZEN'] as const)(
+    'una %s vencida queda EXPIRED y devuelve sus unidades',
+    async (status) => {
+      const world = await make();
+      const { variantId, row } = await seededIn(world, status);
+      const result = await processOne(world, expireOf(row), DUE_NOW);
+
+      expect(outcomeOf(result)).toEqual(['RESERVATION', 'APPLIED', null]);
+      expect((await world.reservationOf(row.id.value))?.status).toBe('EXPIRED');
+      expect(await world.levelOf(variantId)).toEqual({ onHand: 3, reserved: 0 });
+      expect(await typesOf(world, row.id.value)).toEqual(['reservation.expired']);
+    }
+  );
+}
+
+function expireNotDueCases(make: ReservationFactory): void {
+  it.each(['ACTIVE', 'FROZEN'] as const)(
+    'una %s que aún no vence no cambia: NOT_DUE, stock igual y sin evento',
+    async (status) => {
+      const world = await make();
+      const { variantId, row } = await seededIn(world, status);
+      const result = await processOne(world, expireOf(row), T0);
+
+      expect(outcomeOf(result)).toEqual(['RESERVATION', 'REJECTED', 'NOT_DUE']);
+      expect((await world.reservationOf(row.id.value))?.status).toBe(status);
+      expect(await world.levelOf(variantId)).toEqual({ onHand: 3, reserved: 1 });
+      expect(await world.eventsOfAggregate(row.id.value)).toEqual([]);
+    }
+  );
+}
+
+function expireClosedCases(make: ReservationFactory): void {
+  it.each(['SOLD', 'RELEASED', 'EXPIRED', 'REJECTED'] as const)(
+    'una %s no cambia: NOT_APPLICABLE y sin evento',
+    async (status) => {
+      const world = await make();
+      const { variantId, row } = await seededIn(world, status);
+      const result = await processOne(world, expireOf(row, { dueAt: T0 }), DUE_NOW);
+
+      expect(outcomeOf(result)).toEqual(['RESERVATION', 'REJECTED', 'NOT_APPLICABLE']);
+      expect((await world.reservationOf(row.id.value))?.status).toBe(status);
+      expect(await world.levelOf(variantId)).toEqual({ onHand: 3, reserved: 1 });
+      expect(await world.eventsOfAggregate(row.id.value)).toEqual([]);
+    }
+  );
+}
+
+function expireUnitsCases(make: ReservationFactory): void {
+  it('las unidades salen de la fila: un EXPIRE de 2 para una ACTIVE de 1 baja las reservadas en 1', async () => {
+    const world = await make();
+    const { variantId, row } = await seededIn(world, 'ACTIVE');
+    await processOne(world, expireOf(row, { units: 2 }), DUE_NOW);
+
+    expect(await world.levelOf(variantId)).toEqual({ onHand: 3, reserved: 0 });
+  });
+
+  it('con las reservadas incoherentes, el EXPIRE se agota sin tocar el stock ni la reserva', async () => {
+    const world = await make();
+    const { variantId, row } = await outOfStep(world);
+    const result = await exhaust(world, expireOf(row));
+
+    expect(outcomeOf(result)).toEqual(['RESERVATION', 'REJECTED', 'PROCESSING_FAILED']);
+    expect(await world.levelOf(variantId)).toEqual({ onHand: 3, reserved: 0 });
+    expect((await world.reservationOf(row.id.value))?.status).toBe('ACTIVE');
+  });
+}
+
+function expireGenerationCases(make: ReservationFactory): void {
+  it('un NOT_DUE del vencimiento vigente y la generación de la fila la avanza y espera 60 s', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    const base = reservationIn(variantId, 'ACTIVE');
+    const row = StockReservation.restore({ ...base.snapshot, expireAttempts: 2 });
+    await world.seedReservation(row);
+    await processOne(world, expireOf(row), T0);
+
+    const after = await world.reservationOf(row.id.value);
+    expect([after?.expireAttempts, after?.expireRetryAt?.getTime()]).toEqual([
+      3,
+      later(60_000).getTime(),
+    ]);
+  });
+}
+
+function expireChangedDueCases(make: ReservationFactory): void {
+  it('un NOT_DUE de un vencimiento que ya cambió no escribe nada', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    const active = reservationIn(variantId, 'ACTIVE');
+    const frozen = StockReservation.restore({
+      ...reservationIn(variantId, 'FROZEN').snapshot,
+      id: active.id,
+    });
+    await world.seedReservation(frozen);
+    await processOne(world, expireOf(active), T0);
+
+    const after = await world.reservationOf(active.id.value);
+    expect([after?.status, after?.expireAttempts, after?.expireRetryAt]).toEqual([
+      'FROZEN',
+      0,
+      null,
+    ]);
+  });
+}
+
+function expireCases(make: ReservationFactory): void {
+  expireStateCases(make);
+  expireNotDueCases(make);
+  expireClosedCases(make);
+  expireUnitsCases(make);
+  expireGenerationCases(make);
+  expireChangedDueCases(make);
+}
+
 // Suite de contrato de los comandos de reserva sobre el puerto de procesamiento.
 export function reservationProcessingContract(label: string, make: ReservationFactory): void {
   describe(`StockCommandProcessingPort, comandos de reserva: ${label}`, () => {
     reserveCases(make);
     laneCases(make);
     releaseCases(make);
+    expireCases(make);
   });
 }

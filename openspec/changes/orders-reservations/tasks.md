@@ -546,7 +546,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 5.9.
 
-- [ ] 5.11 [infrastructure] `ReservationCommandHandler`: `EXPIRE` y el auxiliar que avanza la generación.
+- [x] 5.11 [infrastructure] `ReservationCommandHandler`: `EXPIRE` y el auxiliar que avanza la generación.
   - Archivos: crea `services/api/src/inventory/infrastructure/persistence/expiry-generation.ts`. Modifica `services/api/src/inventory/infrastructure/persistence/reservation-command.handler.ts`, `services/api/src/inventory/testing/in-memory-stock-processing.ts` y `services/api/src/inventory/testing/stock-command-processing.contract.ts`.
   - Hace (D2, filas `EXPIRE`; D4 «Avanzar la generación»):
     - `advanceExpiryGeneration(manager: EntityManager, key: string, resolvedAt: Date): Promise<boolean>` en `expiry-generation.ts`, el único auxiliar que avanza la generación, que usarán el manejador (`NOT_DUE`) y `failed()` (tarea 5.13): lee la clave con `parseExpireKey` y corre `UPDATE stock_reservations SET expire_attempts = expire_attempts + 1, expire_retry_at = $4, updated_at = $5 WHERE id = $1 AND expire_attempts = $2 AND status IN ('ACTIVE','FROZEN') AND floor(extract(epoch FROM CASE status WHEN 'ACTIVE' THEN expires_at ELSE frozen_until END) * 1000) = $3`, con `$4 = resolvedAt + EXPIRE_RETRY_SECONDS`. Escribe solo si el vencimiento de la clave es el vigente de la fila y su generación es `expire_attempts`; si no, no escribe nada. Devuelve si actualizó.

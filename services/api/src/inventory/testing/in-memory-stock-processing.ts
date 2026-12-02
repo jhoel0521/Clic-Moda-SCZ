@@ -26,6 +26,7 @@ import type { ReservationDecision, ReservationState } from '../domain/reservatio
 import type { RejectReason } from '../domain/value-objects/command-values.js';
 import { StockMovement } from '../domain/entities/stock-movement.entity.js';
 import { RETRY_POLICY } from '../domain/value-objects/command-values.js';
+import { parseExpireKey } from '../domain/value-objects/expire-key.js';
 import { MovementId } from '../domain/value-objects/ids.vo.js';
 import { ReorderLevel } from '../domain/value-objects/stock-values.vo.js';
 import { copyCommand } from './in-memory-stock-commands.repository.js';
@@ -58,6 +59,22 @@ const copyReservation = (reservation: StockReservation): StockReservation =>
   StockReservation.restore({ ...reservation.snapshot });
 
 const LIVE_OR_SOLD = ['ACTIVE', 'FROZEN', 'SOLD'];
+
+// La misma regla que `advanceExpiryGeneration`: avanza solo si la clave es del vencimiento vigente
+// y de la generación de la fila (D4). Devuelve si avanzó.
+export function advanceExpiryInStore(
+  store: InMemoryStockStore,
+  key: string,
+  resolvedAt: Date
+): boolean {
+  const parsed = parseExpireKey(key);
+  const found = parsed && store.reservations.get(parsed.reservationId);
+  if (!parsed || !found) return false;
+  const row = copyReservation(found);
+  if (!row.advanceExpiry(parsed.dueAtMs, parsed.generation, resolvedAt)) return false;
+  store.reservations.set(row.id.value, row);
+  return true;
+}
 
 // RESERVE lleva titular y línea; los demás los toman de la fila de la reserva (D2).
 function holderOf(command: ReservationCommand, row: StockReservation | null = null) {
@@ -133,10 +150,11 @@ export class InMemoryStockProcessing implements StockCommandProcessingPort {
   ): ProcessedCommand {
     const state = this.reservationState(command);
     const decision = decide(copyReservationCommand(command), state, now, this.settings);
-    if (command.type === 'EXPIRE' || command.type === 'SELL')
-      throw new Error('pendiente: tareas 5.11 y 5.12');
+    if (command.type === 'SELL') throw new Error('pendiente: tarea 5.12');
     const level = this.levelAfter(state.level, decision);
     this.commitReservation(command, decision, level, now);
+    if (decision.rejectReason === 'NOT_DUE')
+      advanceExpiryInStore(this.store, command.idempotencyKey.value, now);
     if (decision.fact)
       this.publishReservation(
         decision,
