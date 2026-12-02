@@ -85,7 +85,7 @@ El sistema SHALL aceptar en cada comando de movimiento recibido por las rutas de
 La cola SHALL aceptar además los comandos `RESERVE`, `RELEASE`, `EXPIRE` y `SELL`, que encola el propio sistema y se guardan de forma duradera, con el mismo carril por variante, el mismo orden de llegada, el mismo reclamo y los mismos reintentos que los comandos de movimiento. El estado de la cola MUST contarlos entre los pendientes.
 
 #### Scenario: Reservation command enqueued by the system
-- **WHEN** se crea un pedido de 1 par
+- **WHEN** se crea un pedido de 1 par y se entrega su `order.placed` al suscriptor de inventario
 - **THEN** existe un comando `RESERVE` en estado PENDING para la variante del par, sin que nadie haya llamado a una ruta de inventario
 
 #### Scenario: Mixed lane

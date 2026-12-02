@@ -23,7 +23,7 @@ El sistema SHALL crear un pedido con la clienta (por su teléfono), sus líneas 
 
 #### Scenario: Customer kept when the order is refused
 - **WHEN** se intenta crear un pedido para un teléfono nuevo y el pedido se rechaza por el límite de pares o por el código del carrito
-- **THEN** no existe el pedido, y la clienta puede quedar registrada
+- **THEN** no existe el pedido, y la clienta queda registrada
 
 ### Requirement: Creating an order is idempotent with a key
 El sistema SHALL aceptar al crear un pedido una clave de idempotencia opcional (cabecera `Idempotency-Key`, con el formato `^[A-Za-z0-9._:-]{8,64}$`). Con una clave ya usada y el mismo contenido MUST devolver el pedido original en su estado actual, sin crear nada, sin contar para el límite de pares y sin tocar el código del carrito. Con una clave ya usada y otro contenido MUST responder 409 `ORDER_IDEMPOTENCY_CONFLICT`.
@@ -35,6 +35,10 @@ El sistema SHALL aceptar al crear un pedido una clave de idempotencia opcional (
 #### Scenario: Retry does not count twice for the cap
 - **WHEN** se llama al caso de uso de crear pedido con origen `AGENT`, 2 pares y la clave "agente-0001", y se repite la llamada con la misma clave y el mismo contenido
 - **THEN** la repetición devuelve el pedido original y no se rechaza con `PAIR_LIMIT_EXCEEDED`
+
+#### Scenario: Same key at the same time with the same cart code
+- **WHEN** llegan a la vez dos peticiones de crear pedido con la clave "pedido-0002", el mismo contenido y el mismo código de carrito
+- **THEN** existe un solo pedido, las dos peticiones reciben ese pedido y ninguna recibe `CART_CODE_CONSUMED`
 
 #### Scenario: Same key, different content
 - **WHEN** se repite la clave "pedido-0001" con otra variante en las líneas
@@ -76,6 +80,10 @@ Si alguna línea de un pedido no se puede apartar, el sistema SHALL dejar el ped
 - **WHEN** se crea un pedido de 3 variantes, una de ellas sin disponible, y la cola y los eventos terminan de procesarse
 - **THEN** el pedido queda `REJECTED` con `INSUFFICIENT_STOCK` y ninguna de las 3 variantes tiene unidades reservadas por ese pedido
 
+#### Scenario: Reservation processing failed without payment
+- **WHEN** el `RESERVE` de una línea de un pedido `RESERVING` sin pago anotado agota sus reintentos
+- **THEN** el pedido queda `REJECTED` con el motivo `PROCESSING_FAILED` y se liberan sus demás reservas
+
 #### Scenario: Multi-variant cart with stock
 - **WHEN** se crea un pedido de 3 variantes con disponible en todas
 - **THEN** el pedido queda `RESERVED` con las 3 reservas `ACTIVE`
@@ -114,6 +122,10 @@ Atención o Gerente SHALL poder confirmar el pago de un pedido `RESERVED`: sus r
 - **WHEN** se confirma el pago de un pedido `REJECTED`
 - **THEN** el sistema responde 409 `ORDER_TRANSITION_CONFLICT` y nada cambia
 
+#### Scenario: Confirm an order whose lines are all sold
+- **WHEN** se confirma el pago de un pedido `EXPIRED` cuyas líneas ya están todas `SOLD`
+- **THEN** el pedido queda `PAID` y se publica `order.paid`, sin encolar ninguna reserva ni venta
+
 #### Scenario: Confirm while still reserving
 - **WHEN** se confirma el pago de un pedido `RESERVING` (con un fake de reservas que todavía no responde) y después su reserva queda `ACTIVE`
 - **THEN** el pago queda anotado, y el pedido pasa a `RESERVED` con el motivo de atención `PAYMENT_TO_CONFIRM` para que una persona confirme otra vez
@@ -148,6 +160,10 @@ Una venta aplicada SHALL marcar su línea como vendida en cualquier estado del p
 - **WHEN** en un pago tardío el `RESERVE` nuevo de la línea 1 se rechaza con `LINE_ALREADY_HELD` porque la reserva anterior de esa línea se vendió y su `reservation.sold` todavía no llegó
 - **THEN** el pedido sigue `RESERVING` sin `LATE_PAYMENT_NO_STOCK`, y cuando llega el `reservation.sold` la línea 1 queda `SOLD` y el pedido vuelve a evaluar su apartado
 
+#### Scenario: Sale that arrives at a cancelled order
+- **WHEN** llega `reservation.sold` de una línea de un pedido `CANCELLED`
+- **THEN** la línea queda `SOLD`, el pedido sigue `CANCELLED` con `SALE_AFTER_CLOSE` y se publica `order.attention_required`
+
 #### Scenario: Sale that arrives after the sale rejection
 - **WHEN** en un pedido de 2 líneas `CONFIRMING` llega primero el rechazo de la venta de la línea 2 y después la venta aplicada de la línea 1
 - **THEN** el pedido queda `EXPIRED` con la línea 1 `SOLD`, el motivo `SALE_AFTER_CLOSE` y un `order.attention_required` publicado
@@ -167,6 +183,14 @@ Atención o Gerente SHALL poder cancelar un pedido `RESERVING`, `RESERVED` o `EX
 - **WHEN** se cancela un pedido `PAID`
 - **THEN** el sistema responde 409 `ORDER_TRANSITION_CONFLICT` y nada cambia
 
+#### Scenario: Cancel a confirming order
+- **WHEN** se cancela un pedido `CONFIRMING`
+- **THEN** el sistema responde 409 `ORDER_TRANSITION_CONFLICT` y nada cambia
+
+#### Scenario: Cancel a rejected order
+- **WHEN** se cancela un pedido `REJECTED`
+- **THEN** el sistema responde 409 `ORDER_TRANSITION_CONFLICT` y nada cambia
+
 #### Scenario: Cancel an order with a sold line
 - **WHEN** Atención cancela un pedido `EXPIRED` de 2 líneas cuya línea 1 está `SOLD`
 - **THEN** el pedido queda `CANCELLED` con `CANCELLED_WITH_PAYMENT`, se publica `order.attention_required`, y la existencia de la línea vendida no vuelve: la devolución es un ingreso manual
@@ -181,6 +205,10 @@ Cuando vence una reserva vigente de un pedido `RESERVING` o `RESERVED`, el siste
 #### Scenario: Reservation expires
 - **WHEN** vence una de las dos reservas de un pedido `RESERVED`
 - **THEN** el pedido queda `EXPIRED`, `order.expired` lleva el motivo `TTL` y la otra reserva se libera
+
+#### Scenario: Reservation expires while the order is still reserving
+- **WHEN** en un pedido `RESERVING` de 2 líneas vence la reserva ya `ACTIVE` de la línea 1 mientras la línea 2 sigue esperando
+- **THEN** el pedido queda `EXPIRED` con el motivo `TTL` y la reserva de la línea 2 se libera
 
 #### Scenario: Reservation expires with a claimed payment
 - **WHEN** un pedido queda `RESERVED` con `PAYMENT_TO_CONFIRM` tras un pago tardío y nadie lo confirma antes de que venza su reserva

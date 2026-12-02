@@ -110,8 +110,8 @@ Una reserva `ACTIVE` SHALL vencer cuando el reloj del servidor alcanza su vencim
 El sistema SHALL revisar las reservas vencidas con un periodo de 15 s por defecto, configurable y nunca mayor que 30 s, y MUST encolar un `EXPIRE` por cada una, en orden de vencimiento y sin repetir las que ya tienen uno pendiente. Si una pasada llena su lote de 100, la siguiente MUST correr sin esperar. El barrido MUST NOT cambiar estados por su cuenta y SHALL poder apagarse por configuración.
 
 #### Scenario: Expired reservation returns the pair
-- **WHEN** vence una reserva de 1 par con el barrido y la cola encendidos (en la prueba, `RESERVATION_TTL_SECONDS=1` y `RESERVATION_SWEEP_MS=500`)
-- **THEN** el par vuelve al disponible en un periodo de barrido más una pasada de la cola, y como el periodo nunca pasa de 30 s, en 60 s o menos desde su vencimiento
+- **WHEN** vence una reserva de 1 par con el barrido activo en su periodo máximo permitido y la cola encendida (en la prueba, `RESERVATION_SWEEP_MS=30000`, `RESERVATION_TTL_SECONDS=1` y un plazo propio de la prueba mayor que 60 s)
+- **THEN** el par vuelve al disponible en 60 s o menos, medidos desde el vencimiento
 
 #### Scenario: Many overdue reservations at once
 - **WHEN** vencen 250 reservas a la vez con el barrido y la cola encendidos y cada pasada toma como mucho 100
