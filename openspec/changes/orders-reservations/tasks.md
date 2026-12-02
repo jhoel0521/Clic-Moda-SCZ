@@ -1240,7 +1240,7 @@ En este grupo, `controlador de pedidos` es `services/api/src/orders/infrastructu
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/carts-read-api.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 13.3.
 
-- [ ] 13.5 [infrastructure] `POST /orders`: forma y errores por campo.
+- [x] 13.5 [infrastructure] `POST /orders`: forma y errores por campo.
   - Archivos: crea `services/api/src/orders/infrastructure/http/orders.dto.ts`, `services/api/src/orders/infrastructure/http/orders.controller.ts` y `services/api/test/orders/orders-create-validation-api.e2e-spec.ts`. Modifica `services/api/src/orders/orders.module.ts`.
   - Hace (D7 «HTTP»; D11 «400 o 422» y la forma de la respuesta): `ATENCION` y `GERENTE`; cabecera `Idempotency-Key` (sin ella, el caso de uso da 422); Zod solo forma (400); `source: 'STAFF'`, `createdBy` = id del usuario. El código sale del resultado: con `replayed: false`, 201 si el pedido está estable y 202 si sigue `RESERVING`; con `replayed: true`, 200 si está estable y 202 si sigue en tránsito (D7). El cuerpo es el `OrderResult` más `contact`, con lo que devuelve `GetOrderContactUseCase` (`{ customerPhone, customerName, recipientName }`; D7 «Quién corre y quién espera»).
   - Pruebas: OL «Field errors» (los diez casos por HTTP); OL «Body with the wrong shape»; OL «Missing key»; OL «Invalid key format»; OL «Repeated variant in the lines»; OL «Unavailable variant in the lines»; OL «Unknown variant in the lines»; OL «Invalid ref on create»; OL «Order from lines» (202, con la cola apagada); OL «Direct ref without a cart»; OL «Error bodies» en la parte de crear (0 unidades en la primera línea: 422 con `error` `FIELD_VALIDATION` e `issues` con un elemento cuyo `field` es `lines[0].units`).
