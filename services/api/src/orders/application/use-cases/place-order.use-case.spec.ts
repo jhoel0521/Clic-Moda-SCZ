@@ -1,12 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { FieldValidationError } from '../../../shared/domain/errors/domain.error.js';
 import { FakeClock } from '../../../shared/testing/fake-clock.js';
+import { Cart } from '../../domain/entities/cart.entity.js';
 import type { Order } from '../../domain/entities/order.entity.js';
 import {
+  CartCodeConsumedError,
+  CartCodeExpiredError,
+  CartCodeNotFoundError,
   OrderIdempotencyConflictError,
   PairLimitExceededError,
 } from '../../domain/errors/order.errors.js';
+import { CartCode } from '../../domain/value-objects/cart-code.vo.js';
 import type { OrderStatus } from '../../domain/value-objects/order-values.js';
+import { InMemoryCartsRepository } from '../../testing/in-memory-carts.repository.js';
 import { FakeCatalogPricing } from '../../testing/fake-catalog-pricing.js';
 import { FakeCustomerDirectory } from '../../testing/fake-customer-directory.js';
 import { FakeOrderReservations } from '../../testing/fake-order-reservations.js';
@@ -14,7 +20,8 @@ import { ImmediateSettleWaiter } from '../../testing/immediate-settle-waiter.js'
 import { InMemoryOrdersRepository } from '../../testing/in-memory-orders.repository.js';
 import { InMemoryOrdersStore } from '../../testing/in-memory-orders-store.js';
 import { snap, STAFF_ID } from '../../testing/order-builders.js';
-import type { PlaceOrderCommand } from '../dtos/order.dtos.js';
+import { Ref } from '../../domain/value-objects/ref.vo.js';
+import type { PlaceOrderCommand, PlaceOrderLine } from '../dtos/order.dtos.js';
 import type { OrderSettings } from '../ports/order-settings.js';
 import type { SettleWaiterPort } from '../ports/settle-waiter.port.js';
 import { PlaceOrderUseCase } from './place-order.use-case.js';
@@ -42,15 +49,16 @@ class SpyWaiter implements SettleWaiterPort {
 function setup(settings: OrderSettings = SETTINGS) {
   const store = new InMemoryOrdersStore();
   const orders = new InMemoryOrdersRepository(store);
+  const carts = new InMemoryCartsRepository(store);
   const directory = new FakeCustomerDirectory();
   const pricing = new FakeCatalogPricing();
   const reservations = new FakeOrderReservations(new FakeClock());
   const waiter = new SpyWaiter(new ImmediateSettleWaiter(orders));
   const clock = new FakeClock();
   const useCase = new PlaceOrderUseCase(
-    ...[orders, directory, pricing, reservations, waiter, clock, settings]
+    ...[orders, carts, directory, pricing, reservations, waiter, clock, settings]
   );
-  return { store, orders, directory, pricing, reservations, waiter, clock, useCase };
+  return { store, orders, carts, directory, pricing, reservations, waiter, clock, useCase };
 }
 type World = ReturnType<typeof setup>;
 
@@ -363,6 +371,135 @@ function orderingCases(): void {
   });
 }
 
+// Emite un carrito con las líneas dadas y devuelve su código.
+async function issueCart(world: World, lines: PlaceOrderLine[], ref: string | null = null) {
+  const limits = { maxLines: 10, maxUnits: 10, ttlSeconds: 86400 };
+  const code = CartCode.generate();
+  const refVo = ref === null ? null : Ref.of(ref);
+  await world.carts.insert(Cart.issue({ code, lines, ref: refVo }, world.clock.now(), limits));
+  return code;
+}
+
+// Un pedido con el código de un carrito de una línea.
+async function withCart(world: World, change: Partial<PlaceOrderCommand> = {}, ref?: string) {
+  const code = await issueCart(world, [lineOf(world, 1)], ref ?? null);
+  return { code, same: command(world, { cartCode: code.value, lines: null, ...change }) };
+}
+
+const cartOrderCount = (world: World): number => world.store.orders.size;
+
+function cartRetryCases(): void {
+  it('OL «Sequential retry after the cart code was consumed»: el reintento recibe su pedido', async () => {
+    const world = setup();
+    const { same } = await withCart(world);
+    const first = await world.useCase.execute(same);
+    const again = await world.useCase.execute(same);
+
+    expect([again.order.id, again.replayed]).toEqual([first.order.id, true]);
+  });
+
+  it('OL «Same key at the same time with the same cart code»: las dos reciben el mismo pedido', async () => {
+    const world = setup();
+    const { same } = await withCart(world);
+    const [one, two] = await Promise.all([
+      world.useCase.execute(same),
+      world.useCase.execute(same),
+    ]);
+
+    expect(two.order.id).toBe(one.order.id);
+    expect(cartOrderCount(world)).toBe(1);
+  });
+}
+
+function cartRefCases(): void {
+  it('OL «Both refs»: manda el ref del carrito', async () => {
+    const world = setup();
+    const { same } = await withCart(world, { ref: 'otro' }, 'live-nov');
+    const result = await world.useCase.execute(same);
+
+    expect(result.order.ref).toBe('live-nov');
+  });
+
+  it('OL «Ref from the cart»: el pedido conserva el ref de su carrito', async () => {
+    const world = setup();
+    const { same } = await withCart(world, {}, 'live-dic');
+    const result = await world.useCase.execute(same);
+
+    expect(result.order.ref).toBe('live-dic');
+  });
+
+  it('OL «Variant unpublished after the cart was issued»: 422 en cartLines[1].variantId sin gastar el código', async () => {
+    const world = setup();
+    const lines = [lineOf(world, 1), { variantId: variant(world, 35000, false), units: 1 }];
+    const code = await issueCart(world, lines);
+
+    const fields = await fieldsOfError(world, { cartCode: code.value, lines: null });
+    expect(fields).toEqual(['cartLines[1].variantId']);
+    expect((await world.carts.findByCode(code))?.consumedAt).toBeNull();
+    expect(cartOrderCount(world)).toBe(0);
+  });
+}
+
+// Una espera con el error que lanza `execute` con ese código.
+async function refusedWith(world: World, cartCode: string) {
+  const refused = world.useCase.execute(command(world, { cartCode, lines: null }));
+  return refused.catch((error: unknown) => error);
+}
+
+function cartRefusedCases(): void {
+  it('CC «Unknown code on create»: un código que no existe da CartCodeNotFoundError sin pedido', async () => {
+    const world = setup();
+
+    expect(await refusedWith(world, CartCode.generate().value)).toBeInstanceOf(
+      CartCodeNotFoundError
+    );
+    expect([cartOrderCount(world), world.directory.size]).toEqual([0, 0]);
+  });
+
+  it('CC «Malformed code on create»: ABC da CartCodeNotFoundError sin leer la base ni registrar', async () => {
+    const world = setup();
+    const read = vi.spyOn(world.carts, 'findByCode');
+
+    expect(await refusedWith(world, 'ABC')).toBeInstanceOf(CartCodeNotFoundError);
+    expect(read).not.toHaveBeenCalled();
+    expect([cartOrderCount(world), world.directory.size]).toEqual([0, 0]);
+  });
+
+  it('CC «Expired code (al crear)»: con 24 h exactas da CartCodeExpiredError', async () => {
+    const world = setup();
+    const { same } = await withCart(world);
+    world.clock.advance(24 * 60 * 60 * 1000);
+
+    await expect(world.useCase.execute(same)).rejects.toBeInstanceOf(CartCodeExpiredError);
+    expect(cartOrderCount(world)).toBe(0);
+  });
+}
+
+function cartConsumedCases(): void {
+  it('CC «Consumed code rejected» y OL «Customer not registered when the cart code is refused»', async () => {
+    const world = setup();
+    const { code, same } = await withCart(world);
+    await world.useCase.execute(same);
+    const other = command(world, { cartCode: code.value, lines: null });
+    const newPhone = { ...other, customer: { phone: '+59170000009', name: null } };
+
+    await expect(world.useCase.execute(newPhone)).rejects.toBeInstanceOf(CartCodeConsumedError);
+    expect([cartOrderCount(world), world.directory.size]).toEqual([1, 1]);
+  });
+
+  it('CC «Order refused by the pair limit»: el código sigue vigente', async () => {
+    const world = setup();
+    const code = await issueCart(world, [lineOf(world, 3)]);
+    const refused = world.useCase.execute(
+      command(world, { source: 'AGENT', createdBy: null, cartCode: code.value, lines: null })
+    );
+
+    await expect(refused).rejects.toBeInstanceOf(PairLimitExceededError);
+    expect((await world.carts.findByCode(code))?.consumedAt).toBeNull();
+    expect(cartOrderCount(world)).toBe(0);
+  });
+}
+
 describe('PlaceOrderUseCase, crear con líneas', () => {
   orderCases();
   resultCases();
@@ -376,4 +513,8 @@ describe('PlaceOrderUseCase, crear con líneas', () => {
   capRetryCases();
   conflictCases();
   orderingCases();
+  cartRetryCases();
+  cartRefCases();
+  cartRefusedCases();
+  cartConsumedCases();
 });
