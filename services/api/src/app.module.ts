@@ -2,6 +2,7 @@ import { Module, StandardSchemaValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_PIPE } from '@nestjs/core';
 import { CatalogModule } from './catalog/catalog.module.js';
+import { CustomersModule } from './customers/customers.module.js';
 import { MediaModule } from './media/media.module.js';
 import { SettingsModule } from './settings/settings.module.js';
 import { InventoryModule } from './inventory/inventory.module.js';
@@ -20,6 +21,7 @@ import { DomainErrorFilter } from './shared/infrastructure/http/domain-error.fil
     IdentityModule,
     CatalogModule,
     InventoryModule,
+    CustomersModule,
     MediaModule,
     SettingsModule,
     HealthModule,

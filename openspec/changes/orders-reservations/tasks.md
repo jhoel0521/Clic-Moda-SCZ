@@ -767,7 +767,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Verifica: 1) `pnpm --dir services/api test src/customers`; 2) el cierre.
   - Depende de: 7.1.
 
-- [ ] 7.3 [infrastructure] `TypeOrmCustomersRepository` y `CustomersModule`.
+- [x] 7.3 [infrastructure] `TypeOrmCustomersRepository` y `CustomersModule`.
   - Archivos: crea `services/api/src/customers/infrastructure/persistence/typeorm-customers.repository.ts`, `services/api/src/customers/customers.module.ts` y `services/api/test/customers/typeorm-customers.e2e-spec.ts`. Modifica `services/api/src/app.module.ts` (agrega `CustomersModule` a `imports`).
   - Hace (D10; D1 «Dependencias entre módulos»):
     - `register` en una sola escritura: `INSERT INTO customers (id, phone, name, created_at, updated_at) VALUES ($1, $2, $3, $4, $4) ON CONFLICT (phone) DO UPDATE SET name = COALESCE(customers.name, EXCLUDED.name) RETURNING id, phone, name, created_at, updated_at`.
