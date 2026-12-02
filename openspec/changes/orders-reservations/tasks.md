@@ -1435,7 +1435,7 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
   - Verifica: 1) `for v in RESERVATION_TTL_SECONDS RESERVATION_CONFIRM_HOLD_SECONDS RESERVATION_SWEEPER RESERVATION_SWEEP_MS ORDER_MAX_PAIRS_PER_CUSTOMER ORDER_SETTLE_WAIT_MS ORDER_RESERVING_TIMEOUT_SECONDS CART_MAX_LINES CART_MAX_UNITS CART_TTL_SECONDS CART_ISSUE_LIMIT CART_ISSUE_WINDOW_SECONDS TRUST_PROXY; do grep -q "^$v=" services/api/.env.example || { echo "falta $v"; exit 1; }; done`; 2) el cierre (secretlint revisa el archivo).
   - Depende de: 14.9.
 
-- [ ] 15.6 [documentación] Propósito de los specs vigentes `stock-events` y `stock-command-queue`.
+- [x] 15.6 [documentación] Propósito de los specs vigentes `stock-events` y `stock-command-queue`.
   - Archivos: modifica `openspec/specs/stock-events/spec.md` y `openspec/specs/stock-command-queue/spec.md`, solo el párrafo de `## Purpose` (design, Context «Propósito de los specs vigentes»: un delta no puede cambiarlo).
   - Hace:
     - En `stock-events`, agrega al final del párrafo de `## Purpose`: «También define los hechos de reservas y de pedidos que viajan por el mismo motor, y que todos los suscriptores quedan registrados al arrancar, antes de aceptar peticiones.»

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define los eventos de cambio de stock y sus entregas por suscriptor (guardadas en la misma transacción, con reintentos y revisión manual) para que otras partes del sistema puedan reaccionar a cada movimiento sin perder ni duplicar efectos.
+Define los eventos de cambio de stock y sus entregas por suscriptor (guardadas en la misma transacción, con reintentos y revisión manual) para que otras partes del sistema puedan reaccionar a cada movimiento sin perder ni duplicar efectos. También define los hechos de reservas y de pedidos que viajan por el mismo motor, y que todos los suscriptores quedan registrados al arrancar, antes de aceptar peticiones.
 
 ## Requirements
 

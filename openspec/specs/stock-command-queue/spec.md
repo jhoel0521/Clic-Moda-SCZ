@@ -1,7 +1,7 @@
 # stock-command-queue Specification
 
 ## Purpose
-Garantizar que ninguna solicitud sobre el stock se pierda ni se procese fuera de orden: todo cambio entra a una cola persistida y una máquina de estados lo resuelve, de modo que ante una o un millón de solicitudes simultáneas sobre la misma variante gane el primero que llegó y los demás reciban un rechazo claro.
+Garantizar que ninguna solicitud sobre el stock se pierda ni se procese fuera de orden: todo cambio entra a una cola persistida y una máquina de estados lo resuelve, de modo que ante una o un millón de solicitudes simultáneas sobre la misma variante gane el primero que llegó y los demás reciban un rechazo claro. La misma cola decide también las reservas de pares (reservar, liberar, vencer y vender un par reservado) en el carril de cada variante, con el mismo orden de llegada y los mismos reintentos.
 
 ## Requirements
 
