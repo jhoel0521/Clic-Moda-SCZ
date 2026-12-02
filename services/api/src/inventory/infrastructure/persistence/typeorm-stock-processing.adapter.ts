@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import type {
   ProcessedCommand,
@@ -11,6 +11,13 @@ import type { StockCommand } from '../../domain/entities/stock-command.entity.js
 import { EventOutbox } from '../../../shared/infrastructure/events/event-outbox.js';
 import { StockLevel } from '../../domain/entities/stock-level.entity.js';
 import { StockMovement } from '../../domain/entities/stock-movement.entity.js';
+import {
+  ReservationRejected,
+  ReservationSaleRejected,
+  type ReservationEvent,
+} from '../../domain/events/reservation-events.js';
+import { parseExpireKey } from '../../domain/value-objects/expire-key.js';
+import type { ReservationStatus } from '../../domain/value-objects/reservation-values.js';
 import {
   isReservationCommandType,
   RETRY_POLICY,
@@ -27,6 +34,7 @@ import {
   toLevel,
   toReservationCommand,
 } from './inventory.rows.js';
+import { advanceExpiryGeneration } from './expiry-generation.js';
 import { ReservationCommandHandler } from './reservation-command.handler.js';
 import { recordStockApplied, writeMovement } from './stock-writes.js';
 
@@ -61,8 +69,19 @@ const toProcessed = (row: CommandRow): Reread =>
     ? { kind: 'RESERVATION', command: toReservationCommand(row), reservation: null }
     : { kind: 'MOVEMENT', command: toCommand(row), movement: null };
 
+const FAILED = 'PROCESSING_FAILED' as const;
+
+// Reserva, variante y unidades del comando agotado, para su aviso.
+const exhaustedInput = (row: CommandRow) => ({
+  reservationId: row.reservation_id as string,
+  variantId: row.variant_id,
+  units: row.quantity,
+});
+
 @Injectable()
 export class TypeOrmStockProcessingAdapter implements StockCommandProcessingPort {
+  private readonly logger = new Logger(TypeOrmStockProcessingAdapter.name);
+
   constructor(
     private readonly dataSource: DataSource,
     private readonly outbox: EventOutbox,
@@ -236,24 +255,107 @@ export class TypeOrmStockProcessingAdapter implements StockCommandProcessingPort
     });
   }
 
-  // Fallo transitorio: reprograma con espera creciente; al agotar los intentos, REJECTED.
+  // Fallo transitorio: reprograma con espera creciente; al agotar los intentos, `exhaust`.
   private async failed(id: string, attempts: number, now: Date): Promise<ProcessedCommand> {
-    const exhausted = attempts >= RETRY_POLICY.maxAttempts;
-    if (exhausted) await this.markExhausted(id, now);
-    else await this.scheduleRetry(id, new Date(now.getTime() + RETRY_POLICY.backoffMs(attempts)));
-    const rows: CommandRow[] = await this.dataSource.query(
-      'SELECT * FROM stock_commands WHERE id = $1',
-      [id]
-    );
-    return { ...toProcessed(rows[0] as CommandRow), outcome: exhausted ? 'REJECTED' : 'RETRY' };
+    if (attempts >= RETRY_POLICY.maxAttempts) return this.exhaust(id, now);
+    await this.scheduleRetry(id, new Date(now.getTime() + RETRY_POLICY.backoffMs(attempts)));
+    return { ...toProcessed(await this.reread(this.dataSource.manager, id)), outcome: 'RETRY' };
   }
 
-  private async markExhausted(id: string, now: Date): Promise<void> {
-    await this.dataSource.query(
+  // Agotado (D2 «Reintentos agotados»): el comando pasa a REJECTED y, solo si este UPDATE lo cambió,
+  // se registran en la misma transacción los efectos de su tipo.
+  private exhaust(id: string, now: Date): Promise<ProcessedCommand> {
+    return this.dataSource.transaction(async (manager) => {
+      const row = await this.markExhausted(manager, id, now);
+      if (row) await this.recordExhausted(manager, row, now);
+      return { ...toProcessed(row ?? (await this.reread(manager, id))), outcome: 'REJECTED' };
+    });
+  }
+
+  private async reread(manager: EntityManager, id: string): Promise<CommandRow> {
+    const rows: CommandRow[] = await manager.query('SELECT * FROM stock_commands WHERE id = $1', [
+      id,
+    ]);
+    return rows[0] as CommandRow;
+  }
+
+  private async markExhausted(
+    manager: EntityManager,
+    id: string,
+    now: Date
+  ): Promise<CommandRow | null> {
+    const result: unknown = await manager.query(
       `UPDATE stock_commands SET status = 'REJECTED', reject_reason = 'PROCESSING_FAILED', resolved_at = $2
-       WHERE id = $1 AND status = 'PENDING'`,
+       WHERE id = $1 AND status = 'PENDING' RETURNING *`,
       [id, now]
     );
+    return rowsOf<CommandRow>(result)[0] ?? null;
+  }
+
+  private async recordExhausted(manager: EntityManager, row: CommandRow, now: Date): Promise<void> {
+    if (row.type === 'RESERVE') await this.exhaustReserve(manager, row, now);
+    else if (row.type === 'SELL') await this.exhaustSell(manager, row, now);
+    else if (row.type === 'EXPIRE') await this.exhaustExpire(manager, row, now);
+  }
+
+  // La fila REJECTED con PROCESSING_FAILED, solo si no existe (una de cierre previo no se toca).
+  private async exhaustReserve(manager: EntityManager, row: CommandRow, now: Date): Promise<void> {
+    await manager.query(
+      `INSERT INTO stock_reservations
+         (id, variant_id, holder_ref, line_no, units, status, reject_reason, created_at, updated_at, resolved_at)
+       VALUES ($1, $2, $3, $4, $5, 'REJECTED', 'PROCESSING_FAILED', $6, $6, $6)
+       ON CONFLICT (id) DO NOTHING`,
+      [row.reservation_id, row.variant_id, row.holder_ref, row.line_no, row.quantity, now]
+    );
+    const holder = { holderRef: row.holder_ref as string, lineNo: row.line_no as number };
+    const input = { ...exhaustedInput(row), ...holder, status: 'REJECTED' as const };
+    const available = await this.availableOf(manager, row.variant_id);
+    await this.publishExhausted(manager, ReservationRejected.of(input, available, now, FAILED));
+  }
+
+  // La venta fallida queda anotada en la reserva viva; sin ella, no se guarda ni publica nada.
+  private async exhaustSell(manager: EntityManager, row: CommandRow, now: Date): Promise<void> {
+    const marked = rowsOf<{ holder_ref: string; line_no: number; status: ReservationStatus }>(
+      await manager.query(
+        `UPDATE stock_reservations SET sale_failed = true, updated_at = $2
+         WHERE id = $1 AND status IN ('ACTIVE','FROZEN') RETURNING holder_ref, line_no, status`,
+        [row.reservation_id, now]
+      )
+    )[0];
+    if (!marked) return;
+    const input = {
+      ...exhaustedInput(row),
+      ...{ holderRef: marked.holder_ref, lineNo: marked.line_no, status: marked.status },
+    };
+    const available = await this.availableOf(manager, row.variant_id);
+    await this.publishExhausted(manager, ReservationSaleRejected.of(input, available, now, FAILED));
+  }
+
+  // Avanza la generación del vencimiento (D4) y registra el error con la reserva y su generación.
+  private async exhaustExpire(manager: EntityManager, row: CommandRow, now: Date): Promise<void> {
+    const key = row.idempotency_key as string;
+    await advanceExpiryGeneration(manager, key, now);
+    const generation = parseExpireKey(key)?.generation ?? 0;
+    this.logger.error(
+      `EXPIRE agotado: reserva ${row.reservation_id}, generación ${generation} (comando ${row.id})`
+    );
+  }
+
+  private async availableOf(manager: EntityManager, variantId: string): Promise<number> {
+    const rows: { available: number }[] = await manager.query(
+      'SELECT on_hand - reserved AS available FROM stock_levels WHERE variant_id = $1',
+      [variantId]
+    );
+    return rows[0]?.available ?? 0;
+  }
+
+  private async publishExhausted(manager: EntityManager, event: ReservationEvent): Promise<void> {
+    await this.outbox.publish(manager, {
+      type: event.type,
+      aggregateId: event.aggregateId,
+      payload: event.toPayload() as unknown as Record<string, unknown>,
+      occurredAt: event.occurredAt,
+    });
   }
 
   private async scheduleRetry(id: string, availableAt: Date): Promise<void> {

@@ -574,7 +574,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts`; 4) `pnpm --dir services/api test:e2e test/inventory/movement-types-api.e2e-spec.ts` (vuelve a correr MT «Deactivating a system type» y «The sale type»); 5) el cierre.
   - Depende de: 5.11.
 
-- [ ] 5.13 [infrastructure] `failed()` en una transacción, con los efectos de los agotados.
+- [x] 5.13 [infrastructure] `failed()` en una transacción, con los efectos de los agotados.
   - Archivos: modifica `services/api/src/inventory/infrastructure/persistence/typeorm-stock-processing.adapter.ts` (`failed`), `services/api/src/inventory/testing/in-memory-stock-processing.ts` (`failed`), `services/api/src/inventory/testing/stock-command-processing.contract.ts` y `services/api/test/inventory/typeorm-inventory.e2e-spec.ts`.
   - Hace (D2 «Reintentos agotados»; D4 «Avanzar la generación»):
     - `failed(id, attempts, now)`: si quedan intentos, `scheduleRetry` (tarea 5.6), sin cambio. Agotado, `exhaust(id, now)` corre `this.dataSource.transaction(async (manager) => …)` con funciones nuevas de 25 líneas como máximo: `markExhausted` (ahora con `manager`), `recordExhausted(manager, row, now)` y una por tipo: `exhaustReserve`, `exhaustSell` y `exhaustExpire`.

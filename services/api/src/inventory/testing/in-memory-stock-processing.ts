@@ -77,6 +77,13 @@ export function advanceExpiryInStore(
   return true;
 }
 
+// Reserva, variante y unidades del comando agotado, para su aviso.
+const exhaustedInput = (command: ReservationCommand) => ({
+  reservationId: command.reservationId.value,
+  variantId: command.variantId.value,
+  units: command.units.units,
+});
+
 // RESERVE lleva titular y línea; los demás los toman de la fila de la reserva (D2).
 function holderOf(command: ReservationCommand, row: StockReservation | null = null) {
   const holderRef = command.holderRef ?? row?.holderRef;
@@ -267,13 +274,55 @@ export class InMemoryStockProcessing implements StockCommandProcessingPort {
   }
 
   private failed(command: Queued, now: Date): ProcessedCommand {
-    if (command.attempts >= RETRY_POLICY.maxAttempts) {
-      command.reject('PROCESSING_FAILED', now);
-      return this.unresolved(command, 'REJECTED');
-    }
+    if (command.attempts >= RETRY_POLICY.maxAttempts) return this.exhaust(command, now);
     const retryAt = new Date(now.getTime() + RETRY_POLICY.backoffMs(command.attempts));
     command.scheduleRetry(command.attempts, retryAt);
     return this.unresolved(command, 'RETRY');
+  }
+
+  // Agotado: solo si el comando sigue PENDING pasa a REJECTED y registra los efectos de su tipo.
+  private exhaust(command: Queued, now: Date): ProcessedCommand {
+    if (command.status !== 'PENDING') return this.unresolved(command, 'REJECTED');
+    command.reject('PROCESSING_FAILED', now);
+    if (command instanceof ReservationCommand) this.recordExhausted(command, now);
+    return this.unresolved(command, 'REJECTED');
+  }
+
+  private recordExhausted(command: ReservationCommand, now: Date): void {
+    if (command.type === 'RESERVE') this.exhaustReserve(command, now);
+    else if (command.type === 'SELL') this.exhaustSell(command, now);
+    else if (command.type === 'EXPIRE')
+      advanceExpiryInStore(this.store, command.idempotencyKey.value, now);
+  }
+
+  // La fila REJECTED con PROCESSING_FAILED solo si no existe; el aviso se publica igual.
+  private exhaustReserve(command: ReservationCommand, now: Date): void {
+    const input = {
+      ...{ id: command.reservationId, variantId: command.variantId, units: command.units.units },
+      ...{ holderRef: command.holderRef!, lineNo: command.lineNo! },
+    };
+    const id = command.reservationId.value;
+    if (!this.store.reservations.has(id))
+      this.store.reservations.set(id, StockReservation.rejected(input, 'PROCESSING_FAILED', now));
+    const event = { ...exhaustedInput(command), ...holderOf(command), status: 'REJECTED' as const };
+    const available = this.availableOf(command);
+    this.store.published.push(ReservationRejected.of(event, available, now, 'PROCESSING_FAILED'));
+  }
+
+  private exhaustSell(command: ReservationCommand, now: Date): void {
+    const found = this.store.reservations.get(command.reservationId.value);
+    const row = found ? copyReservation(found) : null;
+    if (!row?.markSaleFailed(now)) return;
+    this.store.reservations.set(row.id.value, row);
+    const event = { ...exhaustedInput(command), ...holderOf(command, row), status: row.status };
+    const available = this.availableOf(command);
+    this.store.published.push(
+      ReservationSaleRejected.of(event, available, now, 'PROCESSING_FAILED')
+    );
+  }
+
+  private availableOf(command: ReservationCommand): number {
+    return this.store.levels.get(command.variantId.value)?.available ?? 0;
   }
 
   // El resultado de un fallo, según el tipo del comando: sin movimiento ni fila de reserva.

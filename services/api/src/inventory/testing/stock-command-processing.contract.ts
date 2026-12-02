@@ -348,6 +348,8 @@ export interface ReservationProcessingWorld extends ProcessingWorld {
   eventsOfAggregate(id: string): Promise<Events>;
   // Desactiva un tipo de movimiento (en el fake no hace nada: no valida tipos al vender).
   deactivateType(code: string): Promise<void>;
+  // Deja el comando APPLIED con un UPDATE directo, como si otro proceso lo hubiera resuelto.
+  resolveCommand(commandId: string): Promise<void>;
 }
 type ReservationFactory = () => Promise<ReservationProcessingWorld> | ReservationProcessingWorld;
 
@@ -805,11 +807,15 @@ function releaseMovementCases(make: ReservationFactory): void {
 }
 
 // Procesa el comando con el reloj avanzando una hora entre intentos, hasta agotarlos.
-async function exhaust(world: ReservationProcessingWorld, command: ReservationCommand) {
+async function exhaust(
+  world: ReservationProcessingWorld,
+  command: ReservationCommand,
+  deciders: ProcessingDeciders = decide
+) {
   await world.reservationCommands.enqueueAll([command]);
   let result = null;
   for (let attempt = 1; attempt <= 5; attempt++) {
-    result = await world.processing.processNext(decide, later(attempt * 3_600_000));
+    result = await world.processing.processNext(deciders, later(attempt * 3_600_000));
   }
   return result;
 }
@@ -1265,6 +1271,172 @@ function sellCases(make: ReservationFactory): void {
   sellOutOfStepCases(make);
 }
 
+// Agota el comando con el decisor que siempre lanza y devuelve el resultado del último intento.
+const exhaustFailing = (world: ReservationProcessingWorld, command: ReservationCommand) =>
+  exhaust(world, command, alwaysThrows);
+
+// Decisores que lanzan y, en el último intento, dejan el comando APPLIED como lo haría otro proceso.
+function resolvedByOther(world: ReservationProcessingWorld, pending: Promise<void>[]) {
+  let calls = 0;
+  const fail = (command: { id: CommandId }): never => {
+    calls += 1;
+    if (calls === 5) pending.push(world.resolveCommand(command.id.value));
+    throw new Error('fallo simulado');
+  };
+  return { stock: fail, reservation: fail } as ProcessingDeciders;
+}
+
+function exhaustedReserveCases(make: ReservationFactory): void {
+  it('un RESERVE agotado deja el comando y la reserva REJECTED con PROCESSING_FAILED y lo publica', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    const reserve = reserveCommand(variantId);
+    const result = await exhaustFailing(world, reserve);
+
+    expect(outcomeOf(result)).toEqual(['RESERVATION', 'REJECTED', 'PROCESSING_FAILED']);
+    const row = await world.reservationOf(reserve.reservationId.value);
+    expect([row?.status, row?.rejectReason]).toEqual(['REJECTED', 'PROCESSING_FAILED']);
+    const events = await world.eventsOfAggregate(reserve.reservationId.value);
+    expect(events.map((e) => [e.type, e.payload.reason])).toEqual([
+      ['reservation.rejected', 'PROCESSING_FAILED'],
+    ]);
+  });
+}
+
+function exhaustedPreClosedCases(make: ReservationFactory): void {
+  it('un RESERVE agotado con una fila de cierre previo no la toca y publica un solo rechazo', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    const reservationId = ReservationId.generate();
+    await world.seedReservation(StockReservation.preClosed(reservationId, variantId, T0));
+    const result = await exhaustFailing(world, reserveCommand(variantId, { reservationId }));
+
+    expect(outcomeOf(result)).toEqual(['RESERVATION', 'REJECTED', 'PROCESSING_FAILED']);
+    const row = await world.reservationOf(reservationId.value);
+    expect([row?.status, row?.units]).toEqual(['RELEASED', 0]);
+    expect(await typesOf(world, reservationId.value)).toEqual(['reservation.rejected']);
+  });
+}
+
+function exhaustedSellCases(make: ReservationFactory): void {
+  it('un SELL agotado de una FROZEN la marca con la venta fallida y publica un solo rechazo', async () => {
+    const world = await make();
+    const { variantId, row } = await seededIn(world, 'FROZEN');
+    const result = await exhaustFailing(world, sellOf(row));
+
+    expect(outcomeOf(result)).toEqual(['RESERVATION', 'REJECTED', 'PROCESSING_FAILED']);
+    const after = await world.reservationOf(row.id.value);
+    expect([after?.status, after?.saleFailed]).toEqual(['FROZEN', true]);
+    expect(await world.levelOf(variantId)).toEqual({ onHand: 3, reserved: 1 });
+    const events = await world.eventsOfAggregate(row.id.value);
+    expect(events.map((e) => [e.type, e.payload.reason])).toEqual([
+      ['reservation.sale_rejected', 'PROCESSING_FAILED'],
+    ]);
+  });
+
+  it('un SELL agotado sin fila no crea ninguna ni publica', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    const missing = reservationIn(variantId, 'ACTIVE');
+    const result = await exhaustFailing(world, sellOf(missing));
+
+    expect(outcomeOf(result)).toEqual(['RESERVATION', 'REJECTED', 'PROCESSING_FAILED']);
+    expect(await world.reservationOf(missing.id.value)).toBeNull();
+    expect(await world.eventsOfAggregate(missing.id.value)).toEqual([]);
+  });
+}
+
+function exhaustedResolvedCases(make: ReservationFactory): void {
+  it('un RESERVE agotado que otro proceso ya resolvió sigue APPLIED, sin fila ni evento', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    const reserve = reserveCommand(variantId);
+    const pending: Promise<void>[] = [];
+    const result = await exhaust(world, reserve, resolvedByOther(world, pending));
+    await Promise.all(pending);
+
+    expect(result?.command.status).toBe('APPLIED');
+    expect(await world.reservationOf(reserve.reservationId.value)).toBeNull();
+    expect(await world.eventsOfAggregate(reserve.reservationId.value)).toEqual([]);
+  });
+
+  it('un SELL agotado que otro proceso ya resolvió sigue APPLIED y la reserva no cambia', async () => {
+    const world = await make();
+    const { row } = await seededIn(world, 'FROZEN');
+    const pending: Promise<void>[] = [];
+    const result = await exhaust(world, sellOf(row), resolvedByOther(world, pending));
+    await Promise.all(pending);
+
+    expect(result?.command.status).toBe('APPLIED');
+    const after = await world.reservationOf(row.id.value);
+    expect([after?.status, after?.saleFailed]).toEqual(['FROZEN', false]);
+    expect(await world.eventsOfAggregate(row.id.value)).toEqual([]);
+  });
+}
+
+function exhaustedReleaseCases(make: ReservationFactory): void {
+  it('un RELEASE agotado no publica y la reserva sigue ACTIVE', async () => {
+    const world = await make();
+    const { variantId, row } = await seededIn(world, 'ACTIVE');
+    const result = await exhaustFailing(world, releaseOf(variantId, row.id));
+
+    expect(outcomeOf(result)).toEqual(['RESERVATION', 'REJECTED', 'PROCESSING_FAILED']);
+    expect((await world.reservationOf(row.id.value))?.status).toBe('ACTIVE');
+    expect(await world.eventsOfAggregate(row.id.value)).toEqual([]);
+  });
+}
+
+// La última pasada de `exhaust` resuelve el comando a esta hora.
+const LAST_TRY = later(5 * 3_600_000);
+
+function exhaustedExpireCases(make: ReservationFactory): void {
+  it('un EXPIRE de generación 2 agotado avanza a la 3, espera 60 s y no publica', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    await world.setLevel(variantId, 3, 1);
+    const base = reservationIn(variantId, 'ACTIVE');
+    const row = StockReservation.restore({ ...base.snapshot, expireAttempts: 2 });
+    await world.seedReservation(row);
+    await exhaustFailing(world, expireOf(row));
+
+    const after = await world.reservationOf(row.id.value);
+    expect([after?.status, after?.expireAttempts]).toEqual(['ACTIVE', 3]);
+    expect(after?.expireRetryAt?.getTime()).toBe(LAST_TRY.getTime() + 60_000);
+    expect(await world.eventsOfAggregate(row.id.value)).toEqual([]);
+  });
+}
+
+function exhaustedChangedDueCases(make: ReservationFactory): void {
+  it('un EXPIRE agotado de un vencimiento que ya cambió no escribe nada', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    const active = reservationIn(variantId, 'ACTIVE');
+    const frozen = StockReservation.restore({
+      ...reservationIn(variantId, 'FROZEN').snapshot,
+      id: active.id,
+    });
+    await world.seedReservation(frozen);
+    await exhaustFailing(world, expireOf(active));
+
+    const after = await world.reservationOf(active.id.value);
+    expect([after?.status, after?.expireAttempts, after?.expireRetryAt]).toEqual([
+      'FROZEN',
+      0,
+      null,
+    ]);
+  });
+}
+
+function exhaustedCases(make: ReservationFactory): void {
+  exhaustedReserveCases(make);
+  exhaustedPreClosedCases(make);
+  exhaustedSellCases(make);
+  exhaustedResolvedCases(make);
+  exhaustedReleaseCases(make);
+  exhaustedExpireCases(make);
+  exhaustedChangedDueCases(make);
+}
+
 // Suite de contrato de los comandos de reserva sobre el puerto de procesamiento.
 export function reservationProcessingContract(label: string, make: ReservationFactory): void {
   describe(`StockCommandProcessingPort, comandos de reserva: ${label}`, () => {
@@ -1273,5 +1445,6 @@ export function reservationProcessingContract(label: string, make: ReservationFa
     releaseCases(make);
     expireCases(make);
     sellCases(make);
+    exhaustedCases(make);
   });
 }

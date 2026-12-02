@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../../src/app.module.js';
@@ -7,6 +8,7 @@ import {
   VARIANT_LOOKUP,
 } from '../../src/inventory/application/ports/inventory.ports.js';
 import type { StockMovement } from '../../src/inventory/domain/entities/stock-movement.entity.js';
+import { StockReservation } from '../../src/inventory/domain/entities/stock-reservation.entity.js';
 import { ReservationCommand } from '../../src/inventory/domain/entities/reservation-command.entity.js';
 import { RESERVATION_COMMANDS_REPOSITORY } from '../../src/inventory/domain/reservation-commands.repository.port.js';
 import { STOCK_COMMANDS_REPOSITORY } from '../../src/inventory/domain/stock-commands.repository.port.js';
@@ -34,6 +36,7 @@ import {
   type VariantInfo,
 } from '../../src/inventory/testing/stock-query.contract.js';
 import { variantLookupContract } from '../../src/inventory/testing/variant-lookup.contract.js';
+import { alwaysThrows } from '../../src/inventory/testing/test-deciders.js';
 import { truncateAll } from '../support/db.js';
 import {
   insertCommandRow,
@@ -42,6 +45,8 @@ import {
   readEvents,
   readMovements,
 } from './inventory-sql.js';
+
+const T0 = new Date('2026-11-10T10:00:00Z');
 
 interface Ctx {
   module: () => TestingModule;
@@ -228,6 +233,13 @@ const eventsOfAggregate = (ctx: Ctx, id: string) =>
     .db()
     .query('SELECT type, payload FROM domain_events WHERE aggregate_id = $1 ORDER BY seq', [id]);
 
+const run = async (ctx: Ctx, sql: string, params: unknown[]): Promise<void> => {
+  await ctx.db().query(sql, params);
+};
+
+const RESOLVE_COMMAND =
+  "UPDATE stock_commands SET status = 'APPLIED', resolved_at = now() WHERE id = $1";
+
 function reservationProcessingContracts(ctx: Ctx): void {
   reservationProcessingContract('TypeORM + Postgres', async () => {
     await truncateAll(ctx.db());
@@ -244,10 +256,47 @@ function reservationProcessingContracts(ctx: Ctx): void {
       levelOf: (variantId) => levelRow(ctx, variantId),
       setLevel: (variantId, onHand, reserved) => upsertLevel(ctx, variantId, [onHand, reserved]),
       eventsOfAggregate: (id) => eventsOfAggregate(ctx, id),
-      deactivateType: async (code) => {
-        await ctx.db().query('UPDATE movement_types SET active = false WHERE code = $1', [code]);
-      },
+      deactivateType: (code) =>
+        run(ctx, 'UPDATE movement_types SET active = false WHERE code = $1', [code]),
+      resolveCommand: (commandId) => run(ctx, RESOLVE_COMMAND, [commandId]),
     };
+  });
+}
+
+// Un EXPIRE de generación 2 de una reserva ACTIVE ya sembrada, encolado.
+async function queuedExpire(ctx: Ctx): Promise<StockReservation> {
+  const variantId = await variantFor(ctx);
+  await upsertLevel(ctx, variantId, [3, 1]);
+  const row = StockReservation.restore({
+    ...{ id: ReservationId.generate(), holderRef: HolderRef.of('pedido-1'), lineNo: 1, variantId },
+    ...{ units: 1, status: 'ACTIVE', rejectReason: null, saleFailed: false, expireAttempts: 2 },
+    ...{ expireRetryAt: null, expiresAt: new Date('2026-11-10T10:30:00Z'), frozenUntil: null },
+    ...{ createdAt: T0, updatedAt: T0, resolvedAt: null },
+  });
+  await insertReservation(ctx.db(), row);
+  const target = { reservationId: row.id, variantId, units: 1, dueAt: row.expiresAt as Date };
+  const expire = ReservationCommand.expire({ ...target, generation: 2 }, T0);
+  await ctx.module().get(RESERVATION_COMMANDS_REPOSITORY).enqueueAll([expire]);
+  return row;
+}
+
+function exhaustedExpireLog(ctx: Ctx): void {
+  it('un EXPIRE agotado registra un error con la reserva y la generación 2', async () => {
+    await truncateAll(ctx.db());
+    const row = await queuedExpire(ctx);
+    const spy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      for (let attempt = 1; attempt <= 5; attempt++) {
+        const now = new Date(T0.getTime() + attempt * 3_600_000);
+        await ctx.module().get(STOCK_COMMAND_PROCESSING).processNext(alwaysThrows, now);
+      }
+      const messages = spy.mock.calls.map((call) => String(call[0]));
+      expect(messages.some((m) => m.includes(row.id.value) && m.includes('generación 2'))).toBe(
+        true
+      );
+    } finally {
+      spy.mockRestore();
+    }
   });
 }
 
@@ -330,6 +379,7 @@ describe('Inventario sobre Postgres (e2e)', () => {
   reservationTypeCodeGuard(ctx);
   processingContracts(ctx);
   reservationProcessingContracts(ctx);
+  exhaustedExpireLog(ctx);
   queryContract(ctx);
   typesContracts(ctx);
   typesGuards(ctx);
