@@ -55,7 +55,11 @@ export class InMemoryOrdersRepository implements OrdersRepository {
     return known ? this.findById(known.orderId) : null;
   }
 
-  async modify<T>(id: string, fn: (order: Order) => T): Promise<{ order: Order; result: T }> {
+  async modify<T>(
+    id: string,
+    fn: (order: Order) => T,
+    _now?: Date
+  ): Promise<{ order: Order; result: T }> {
     const failing = this.countsAsFailure();
     const stored = this.store.orders.get(id);
     if (!stored) throw new OrderNotFoundError();

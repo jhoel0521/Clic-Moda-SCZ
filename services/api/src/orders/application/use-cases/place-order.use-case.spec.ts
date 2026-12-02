@@ -1,0 +1,294 @@
+import { randomUUID } from 'node:crypto';
+import { FieldValidationError } from '../../../shared/domain/errors/domain.error.js';
+import { FakeClock } from '../../../shared/testing/fake-clock.js';
+import type { Order } from '../../domain/entities/order.entity.js';
+import { PairLimitExceededError } from '../../domain/errors/order.errors.js';
+import type { OrderStatus } from '../../domain/value-objects/order-values.js';
+import { FakeCatalogPricing } from '../../testing/fake-catalog-pricing.js';
+import { FakeCustomerDirectory } from '../../testing/fake-customer-directory.js';
+import { FakeOrderReservations } from '../../testing/fake-order-reservations.js';
+import { ImmediateSettleWaiter } from '../../testing/immediate-settle-waiter.js';
+import { InMemoryOrdersRepository } from '../../testing/in-memory-orders.repository.js';
+import { InMemoryOrdersStore } from '../../testing/in-memory-orders-store.js';
+import { snap, STAFF_ID } from '../../testing/order-builders.js';
+import type { PlaceOrderCommand } from '../dtos/order.dtos.js';
+import type { OrderSettings } from '../ports/order-settings.js';
+import type { SettleWaiterPort } from '../ports/settle-waiter.port.js';
+import { PlaceOrderUseCase } from './place-order.use-case.js';
+
+const SETTINGS: OrderSettings = {
+  ...{ maxPairsPerCustomer: 2, settleWaitMs: 5000, settlePollMs: 100 },
+  ...{ reservingTimeoutSeconds: 120, cartMaxLines: 10, cartMaxUnits: 10, cartTtlSeconds: 86400 },
+};
+const PHONE = '+59170000001';
+
+// Un waiter que anota cada espera y después lee el pedido como el fake.
+class SpyWaiter implements SettleWaiterPort {
+  readonly calls: { timeoutMs: number; settled: (status: OrderStatus) => boolean }[] = [];
+  onWait: (orderId: string) => void = () => undefined;
+
+  constructor(private readonly inner: SettleWaiterPort) {}
+
+  async waitUntil(orderId: string, settled: (status: OrderStatus) => boolean, timeoutMs: number) {
+    this.calls.push({ timeoutMs, settled });
+    this.onWait(orderId);
+    return this.inner.waitUntil(orderId, settled, timeoutMs);
+  }
+}
+
+function setup(settings: OrderSettings = SETTINGS) {
+  const store = new InMemoryOrdersStore();
+  const orders = new InMemoryOrdersRepository(store);
+  const directory = new FakeCustomerDirectory();
+  const pricing = new FakeCatalogPricing();
+  const reservations = new FakeOrderReservations(new FakeClock());
+  const waiter = new SpyWaiter(new ImmediateSettleWaiter(orders));
+  const clock = new FakeClock();
+  const useCase = new PlaceOrderUseCase(
+    ...[orders, directory, pricing, reservations, waiter, clock, settings]
+  );
+  return { store, orders, directory, pricing, reservations, waiter, clock, useCase };
+}
+type World = ReturnType<typeof setup>;
+
+// Da de alta una variante publicada (o no) con su precio y devuelve su id.
+function variant(world: World, priceCents = 35000, published = true): string {
+  const variantId = randomUUID();
+  const names = { sku: `SKU-${variantId.slice(0, 6)}`, productName: 'Zapatilla', size: '38' };
+  world.pricing.set({ ...names, variantId, color: null, priceCents, available: 9, published });
+  return variantId;
+}
+
+let sequence = 0;
+
+// Un pedido de líneas; cada caso cambia lo que prueba.
+function command(world: World, change: Partial<PlaceOrderCommand> = {}): PlaceOrderCommand {
+  return {
+    ...{ source: 'STAFF', customer: { phone: PHONE, name: 'Ana' }, cartCode: null },
+    ...{ lines: [{ variantId: variant(world), units: 1 }], deliveryMode: 'PICKUP', ref: null },
+    ...{ recipientName: null, createdBy: STAFF_ID },
+    ...{ idempotencyKey: `pedido-${String(++sequence).padStart(6, '0')}` },
+    ...change,
+  };
+}
+
+const lineOf = (world: World, units: number) => ({ variantId: variant(world), units });
+
+// Los campos con error de un 422 que lanza `execute`.
+async function fieldsOfError(world: World, change: Partial<PlaceOrderCommand>) {
+  const error = await world.useCase.execute(command(world, change)).catch((caught) => caught);
+  expect(error).toBeInstanceOf(FieldValidationError);
+  return (error as FieldValidationError).issues.map((item) => item.field);
+}
+
+function orderCases(): void {
+  it('OL «Order from lines»: nace RESERVING con su número, su clienta y el precio del servidor', async () => {
+    const world = setup();
+    const first = await world.useCase.execute(command(world, { lines: [lineOf(world, 2)] }));
+    const second = await world.useCase.execute(command(world));
+
+    expect(first.replayed).toBe(false);
+    expect(first.order).toMatchObject({ status: 'RESERVING', source: 'STAFF', attempt: 1 });
+    expect(first.order).toMatchObject({ createdBy: STAFF_ID, totalCents: 70000 });
+    expect(first.order.lines[0]).toMatchObject({ lineNo: 1, units: 2, priceCents: 35000 });
+    expect(second.order.number).toBeGreaterThan(first.order.number);
+    expect(world.directory.size).toBe(1);
+  });
+
+  it('OL «Agent order has no creator»: con origen AGENT createdBy es nulo', async () => {
+    const world = setup();
+    const result = await world.useCase.execute(
+      command(world, { source: 'AGENT', createdBy: null })
+    );
+
+    expect(result.order.createdBy).toBeNull();
+    expect((await world.orders.findById(result.order.id))?.createdBy).toBeNull();
+  });
+}
+
+function resultCases(): void {
+  it('el resultado trae el estado real de las reservas del titular', async () => {
+    const world = setup();
+    world.waiter.onWait = (orderId) => {
+      const line = world.store.orders.get(orderId)?.lines[0];
+      const expiresAt = new Date('2026-12-02T10:30:00.000Z');
+      world.reservations.set(orderId, [
+        snap(line?.reservationId ?? '', 1, 'ACTIVE', { expiresAt }),
+      ]);
+    };
+    const { order } = await world.useCase.execute(command(world));
+
+    expect(order.lines[0]).toMatchObject({ reservationStatus: 'ACTIVE', frozenUntil: null });
+    expect(order.lines[0]?.expiresAt?.toISOString()).toBe('2026-12-02T10:30:00.000Z');
+  });
+}
+
+function customerCases(): void {
+  it('OL «Field errors»: un teléfono inválido da error en customer.phone sin pedido ni clienta', async () => {
+    const world = setup();
+    const customer = { phone: '70000001', name: null };
+
+    expect(await fieldsOfError(world, { customer })).toEqual(['customer.phone']);
+    expect([world.store.orders.size, world.directory.size]).toEqual([0, 0]);
+  });
+
+  it('OL «Field errors»: un nombre de 81 caracteres o vacío da error en customer.name', async () => {
+    const world = setup();
+    const named = (name: string) => ({ customer: { phone: PHONE, name } });
+
+    expect(await fieldsOfError(world, named('a'.repeat(81)))).toEqual(['customer.name']);
+    expect(await fieldsOfError(world, named('   '))).toEqual(['customer.name']);
+    expect([world.store.orders.size, world.directory.size]).toEqual([0, 0]);
+  });
+}
+
+function variantCases(): void {
+  it('OL «Unavailable variant in the lines»: la segunda inactiva da error en lines[1].variantId', async () => {
+    const world = setup();
+    const lines = [lineOf(world, 1), { variantId: variant(world, 35000, false), units: 1 }];
+
+    expect(await fieldsOfError(world, { lines })).toEqual(['lines[1].variantId']);
+    expect(world.store.orders.size).toBe(0);
+  });
+
+  it('OL «Unknown variant in the lines»: un id desconocido da error en lines[0].variantId', async () => {
+    const world = setup();
+    const lines = [{ variantId: randomUUID(), units: 1 }];
+
+    expect(await fieldsOfError(world, { lines })).toEqual(['lines[0].variantId']);
+    expect(world.store.orders.size).toBe(0);
+  });
+
+  it('OL «Direct ref without a cart»: el pedido guarda el ref recibido', async () => {
+    const world = setup();
+    const result = await world.useCase.execute(command(world, { ref: 'live-dic' }));
+
+    expect(result.order.ref).toBe('live-dic');
+    expect((await world.orders.findById(result.order.id))?.ref?.value).toBe('live-dic');
+  });
+}
+
+type Move = (order: Order, reservationId: string, now: Date) => unknown;
+
+// Cómo lleva la prueba un pedido recién creado a cada estado.
+const MOVES: Partial<Record<OrderStatus, Move>> = {
+  RESERVED: (o, r, now) => o.reconcile([snap(r, 1, 'ACTIVE')], now, now, 120),
+  PAID: (o, r, now) => o.reconcile([snap(r, 1, 'SOLD')], now, now, 120),
+  EXPIRED: (o, r, now) => o.reconcile([snap(r, 1, 'EXPIRED')], now, now, 120),
+  CANCELLED: (o, _r, now) => o.cancel([], now),
+};
+
+// Deja un pedido STAFF de `units` pares de la clienta en el estado dado.
+async function staffOrder(world: World, units: number, status: OrderStatus): Promise<void> {
+  const { order } = await world.useCase.execute(command(world, { lines: [lineOf(world, units)] }));
+  const reservationId = world.store.orders.get(order.id)?.lines[0]?.reservationId ?? '';
+  const move = MOVES[status];
+  const now = world.clock.now();
+  if (move) await world.orders.modify(order.id, (o) => move(o, reservationId, now), now);
+}
+
+const agent = (world: World, units: number, change: Partial<PlaceOrderCommand> = {}) =>
+  command(world, { source: 'AGENT', createdBy: null, lines: [lineOf(world, units)], ...change });
+
+function capCases(): void {
+  it('OL «Cart over the limit by itself»: 3 pares del agente se rechazan sin crear nada', async () => {
+    const world = setup();
+
+    await expect(world.useCase.execute(agent(world, 3))).rejects.toBeInstanceOf(
+      PairLimitExceededError
+    );
+    expect(world.store.orders.size).toBe(0);
+  });
+
+  it('OL «Customer kept when the order is refused by the cap»: la clienta queda registrada', async () => {
+    const world = setup();
+    const refused = world.useCase.execute(
+      agent(world, 3, { customer: { phone: '+59170000009', name: null } })
+    );
+
+    await expect(refused).rejects.toBeInstanceOf(PairLimitExceededError);
+    expect([world.store.orders.size, world.directory.size]).toEqual([0, 1]);
+  });
+}
+
+function staffCases(): void {
+  it('OL «Staff order is not capped»: un pedido STAFF de 3 pares se crea', async () => {
+    const world = setup();
+    const result = await world.useCase.execute(command(world, { lines: [lineOf(world, 3)] }));
+
+    expect(result.order).toMatchObject({
+      status: 'RESERVING',
+      source: 'STAFF',
+      totalCents: 105000,
+    });
+  });
+
+  it('OL «Staff orders count for the cap»: un STAFF RESERVED de 2 pares cuenta para el agente', async () => {
+    const world = setup();
+    await staffOrder(world, 2, 'RESERVED');
+
+    await expect(world.useCase.execute(agent(world, 1))).rejects.toBeInstanceOf(
+      PairLimitExceededError
+    );
+  });
+
+  it('OL «Closed orders do not count»: PAID, EXPIRED y CANCELLED de 2 pares no cuentan', async () => {
+    const world = setup();
+    for (const status of ['PAID', 'EXPIRED', 'CANCELLED'] as const)
+      await staffOrder(world, 2, status);
+    const result = await world.useCase.execute(agent(world, 2));
+
+    expect(result.order.status).toBe('RESERVING');
+  });
+}
+
+function waitCases(): void {
+  it('OL «Wait runs out»: espera hasta salir de RESERVING y devuelve el pedido en tránsito', async () => {
+    const world = setup();
+    const result = await world.useCase.execute(command(world));
+
+    expect(result.order.status).toBe('RESERVING');
+    expect(world.waiter.calls).toHaveLength(1);
+    expect(world.waiter.calls[0]?.timeoutMs).toBe(5000);
+    expect(world.waiter.calls[0]?.settled('RESERVING')).toBe(false);
+    expect(world.waiter.calls[0]?.settled('REJECTED')).toBe(true);
+  });
+
+  it('OL «Shorter wait per call on create»: maxWaitMs 0 pide al waiter un plazo de 0', async () => {
+    const world = setup();
+    await world.useCase.execute(command(world, { maxWaitMs: 0 }));
+
+    expect(world.waiter.calls.map((call) => call.timeoutMs)).toEqual([0]);
+  });
+
+  it('OL «Longer wait per call is capped»: maxWaitMs 60000 queda en settleWaitMs', async () => {
+    const world = setup({ ...SETTINGS, settleWaitMs: 1000 });
+    await world.useCase.execute(command(world, { maxWaitMs: 60000 }));
+
+    expect(world.waiter.calls.map((call) => call.timeoutMs)).toEqual([1000]);
+  });
+}
+
+function simultaneousCases(): void {
+  it('OL «Third simultaneous pair from the same phone»: se crean dos y el tercero se rechaza', async () => {
+    const world = setup();
+    const attempts = [1, 2, 3].map(() => world.useCase.execute(agent(world, 1)));
+    const settled = await Promise.allSettled(attempts);
+
+    expect(settled.filter((entry) => entry.status === 'fulfilled')).toHaveLength(2);
+    const rejected = settled.filter((entry) => entry.status === 'rejected');
+    expect(rejected.map((entry) => entry.reason)).toEqual([expect.any(PairLimitExceededError)]);
+    expect(world.store.orders.size).toBe(2);
+  });
+}
+
+describe('PlaceOrderUseCase, crear con líneas', () => {
+  orderCases();
+  resultCases();
+  customerCases();
+  variantCases();
+  capCases();
+  staffCases();
+  waitCases();
+  simultaneousCases();
+});
