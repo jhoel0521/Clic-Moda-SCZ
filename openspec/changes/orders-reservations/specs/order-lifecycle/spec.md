@@ -25,6 +25,39 @@ El sistema SHALL crear un pedido con la clienta (por su teléfono), sus líneas 
 - **WHEN** se intenta crear un pedido para un teléfono nuevo y el pedido se rechaza por el límite de pares o por el código del carrito
 - **THEN** no existe el pedido, y la clienta puede quedar registrada
 
+### Requirement: Creating an order is idempotent with a key
+El sistema SHALL aceptar al crear un pedido una clave de idempotencia opcional (cabecera `Idempotency-Key`, con el formato `^[A-Za-z0-9._:-]{8,64}$`). Con una clave ya usada y el mismo contenido MUST devolver el pedido original en su estado actual, sin crear nada, sin contar para el límite de pares y sin tocar el código del carrito. Con una clave ya usada y otro contenido MUST responder 409 `ORDER_IDEMPOTENCY_CONFLICT`.
+
+#### Scenario: Retry with the same key
+- **WHEN** Atención crea un pedido con la clave "pedido-0001", recibe 202 y repite la misma petición con la misma clave
+- **THEN** recibe el mismo pedido en su estado actual y existe un solo pedido con un solo conjunto de reservas
+
+#### Scenario: Retry does not count twice for the cap
+- **WHEN** se llama al caso de uso de crear pedido con origen `AGENT`, 2 pares y la clave "agente-0001", y se repite la llamada con la misma clave y el mismo contenido
+- **THEN** la repetición devuelve el pedido original y no se rechaza con `PAIR_LIMIT_EXCEEDED`
+
+#### Scenario: Same key, different content
+- **WHEN** se repite la clave "pedido-0001" con otra variante en las líneas
+- **THEN** el sistema responde 409 `ORDER_IDEMPOTENCY_CONFLICT` y no crea nada
+
+### Requirement: Use case results carry no personal data
+Los resultados de crear, confirmar el pago, cancelar y consultar un pedido en la capa de aplicación SHALL llevar la clienta solo por su identificador y MUST NOT llevar su teléfono ni su nombre. Las rutas del personal MAY agregar el contacto en un paso aparte.
+
+#### Scenario: Whitelist of result keys
+- **WHEN** se crea, se confirma, se cancela y se consulta un pedido llamando a los casos de uso
+- **THEN** las claves de cada resultado están todas en una lista blanca que incluye el identificador de la clienta y no incluye teléfono ni nombre
+
+#### Scenario: Staff route shows the contact
+- **WHEN** Atención consulta un pedido por `GET /orders/:id`
+- **THEN** la respuesta incluye el teléfono y el nombre de la clienta
+
+### Requirement: Open orders of a customer can be listed
+El sistema SHALL listar, sin ruta HTTP en este bloque, los pedidos abiertos de una clienta: los que están `RESERVING`, `RESERVED` o `CONFIRMING`, el mismo conjunto que cuenta el límite de pares. El resultado MUST NOT llevar teléfono ni nombre.
+
+#### Scenario: Open orders only
+- **WHEN** una clienta tiene un pedido `RESERVED`, uno `PAID` y uno `EXPIRED`, y se listan sus pedidos abiertos
+- **THEN** el resultado tiene solo el pedido `RESERVED`
+
 ### Requirement: An order follows an explicit state machine
 El pedido SHALL estar en `RESERVING` (apartando), `RESERVED` (apartado), `CONFIRMING` (vendiendo), `PAID` (pago confirmado), `CANCELLED`, `EXPIRED` o `REJECTED`. `RESERVING` y `CONFIRMING` esperan la respuesta del stock; los demás son estables. `PAID`, `CANCELLED` y `REJECTED` MUST ser finales. Una acción sobre un estado que no la acepta MUST NOT cambiar nada.
 
@@ -111,12 +144,16 @@ Si se confirma el pago de un pedido `EXPIRED`, o de uno `RESERVED` cuyas reserva
 ### Requirement: A sale is never lost from the order
 Una venta aplicada SHALL marcar su línea como vendida en cualquier estado del pedido, sea o no la reserva vigente de esa línea, y una línea vendida MUST NOT volver a apartarse ni venderse. Si el pedido ya está `CANCELLED`, `EXPIRED` o `REJECTED`, MUST además guardar el motivo `SALE_AFTER_CLOSE` y publicar `order.attention_required`.
 
+#### Scenario: Line already held does not close the order
+- **WHEN** en un pago tardío el `RESERVE` nuevo de la línea 1 se rechaza con `LINE_ALREADY_HELD` porque la reserva anterior de esa línea se vendió y su `reservation.sold` todavía no llegó
+- **THEN** el pedido sigue `RESERVING` sin `LATE_PAYMENT_NO_STOCK`, y cuando llega el `reservation.sold` la línea 1 queda `SOLD` y el pedido vuelve a evaluar su apartado
+
 #### Scenario: Sale that arrives after the sale rejection
 - **WHEN** en un pedido de 2 líneas `CONFIRMING` llega primero el rechazo de la venta de la línea 2 y después la venta aplicada de la línea 1
 - **THEN** el pedido queda `EXPIRED` con la línea 1 `SOLD`, el motivo `SALE_AFTER_CLOSE` y un `order.attention_required` publicado
 
 ### Requirement: An order can be cancelled
-Atención o Gerente SHALL poder cancelar un pedido `RESERVING`, `RESERVED` o `EXPIRED`: queda `CANCELLED` y sus reservas se liberan. Cancelar uno `CANCELLED` MUST NOT cambiar nada. Cancelar uno `CONFIRMING`, `PAID` o `REJECTED` MUST responder 409 `ORDER_TRANSITION_CONFLICT`. Si el pedido tenía el pago anotado, MUST guardar `CANCELLED_WITH_PAYMENT` y publicar `order.attention_required`.
+Atención o Gerente SHALL poder cancelar un pedido `RESERVING`, `RESERVED` o `EXPIRED`, también con líneas vendidas: queda `CANCELLED` y sus reservas no vendidas se liberan. Cancelar uno `CANCELLED` MUST NOT cambiar nada. Cancelar uno `CONFIRMING`, `PAID` o `REJECTED` MUST responder 409 `ORDER_TRANSITION_CONFLICT`. Con el pago anotado MUST guardar `CANCELLED_WITH_PAYMENT` y publicar `order.attention_required`.
 
 #### Scenario: Cancel a reserved order
 - **WHEN** Atención cancela un pedido `RESERVED` de 1 par
@@ -130,26 +167,34 @@ Atención o Gerente SHALL poder cancelar un pedido `RESERVING`, `RESERVED` o `EX
 - **WHEN** se cancela un pedido `PAID`
 - **THEN** el sistema responde 409 `ORDER_TRANSITION_CONFLICT` y nada cambia
 
+#### Scenario: Cancel an order with a sold line
+- **WHEN** Atención cancela un pedido `EXPIRED` de 2 líneas cuya línea 1 está `SOLD`
+- **THEN** el pedido queda `CANCELLED` con `CANCELLED_WITH_PAYMENT`, se publica `order.attention_required`, y la existencia de la línea vendida no vuelve: la devolución es un ingreso manual
+
 #### Scenario: Cancel an order with a claimed payment
 - **WHEN** Atención cancela un pedido `RESERVED` con el pago anotado
 - **THEN** el pedido queda `CANCELLED` con `CANCELLED_WITH_PAYMENT` y se publica `order.attention_required`
 
 ### Requirement: An order expires with its reservation
-Cuando vence una reserva vigente de un pedido `RESERVING` o `RESERVED`, el sistema SHALL dejar el pedido `EXPIRED` con el motivo `TTL` y liberar sus demás reservas. Si el pedido está `CONFIRMING`, MUST quedar `EXPIRED` con `SALE_NOT_APPLIED`, liberar sus reservas no vendidas y publicar `order.attention_required`.
+Cuando vence una reserva vigente de un pedido `RESERVING` o `RESERVED`, el sistema SHALL dejar el pedido `EXPIRED` con el motivo `TTL` y liberar sus demás reservas; con el pago anotado MUST además guardar `EXPIRED_WITH_PAYMENT` y publicar `order.attention_required`. Si el pedido está `CONFIRMING`, MUST quedar `EXPIRED` con `SALE_NOT_APPLIED`, liberar sus reservas no vendidas y publicar `order.attention_required`.
 
 #### Scenario: Reservation expires
 - **WHEN** vence una de las dos reservas de un pedido `RESERVED`
 - **THEN** el pedido queda `EXPIRED`, `order.expired` lleva el motivo `TTL` y la otra reserva se libera
+
+#### Scenario: Reservation expires with a claimed payment
+- **WHEN** un pedido queda `RESERVED` con `PAYMENT_TO_CONFIRM` tras un pago tardío y nadie lo confirma antes de que venza su reserva
+- **THEN** el pedido queda `EXPIRED` con `EXPIRED_WITH_PAYMENT`, `order.expired` lleva el motivo `TTL` y se publica `order.attention_required`
 
 #### Scenario: Sale never requested
 - **WHEN** un pedido queda `CONFIRMING`, la entrega que pide la venta queda en «necesita revisión» y vence el congelamiento de su reserva (con un reloj inyectado)
 - **THEN** el pedido queda `EXPIRED` con `SALE_NOT_APPLIED` y se publica `order.attention_required`
 
 ### Requirement: An order stuck reserving expires
-El sistema SHALL revisar con el periodo del barrido los pedidos `RESERVING` y MUST dejar `EXPIRED`, con el motivo `RESERVING_TIMEOUT`, liberando sus reservas y publicando `order.attention_required`, los que llevan en ese estado más que la duración de una reserva desde que empezó su intento.
+El sistema SHALL revisar con el periodo del barrido los pedidos `RESERVING` y MUST dejar `EXPIRED`, con el motivo `RESERVING_TIMEOUT`, liberando sus reservas y publicando `order.attention_required`, los que llevan en ese estado más de 120 s (por defecto, configurable) desde que empezó su intento.
 
 #### Scenario: Reservation command never answered
-- **WHEN** la entrega de `order.placed` de un pedido queda en «necesita revisión» y pasa la duración de una reserva (con un reloj inyectado)
+- **WHEN** la entrega de `order.placed` de un pedido queda en «necesita revisión» y pasan 120 s desde que empezó su intento (con un reloj inyectado)
 - **THEN** el pedido queda `EXPIRED` con `RESERVING_TIMEOUT` y deja de contar para el límite de pares
 
 ### Requirement: Stale or repeated stock facts do not move an order
@@ -168,7 +213,7 @@ El pedido SHALL reaccionar solo a los hechos de las reservas vigentes de sus lí
 - **THEN** el pedido no cambia
 
 ### Requirement: Cases needing a person are flagged on the order
-Cuando un pedido necesita a una persona, el sistema SHALL guardar el motivo en el pedido y publicar `order.attention_required` con el pedido y el motivo: `PAYMENT_TO_CONFIRM`, `LATE_PAYMENT_NO_STOCK`, `SALE_NOT_APPLIED`, `STOCK_PROCESSING_FAILED`, `RESERVING_TIMEOUT`, `SALE_AFTER_CLOSE` o `CANCELLED_WITH_PAYMENT`. El motivo MUST limpiarse solo cuando una persona confirma o cancela con éxito, y el pago anotado MUST NOT borrarse.
+Cuando un pedido necesita a una persona, el sistema SHALL guardar el motivo en el pedido y publicar `order.attention_required` con el pedido y el motivo: `PAYMENT_TO_CONFIRM`, `LATE_PAYMENT_NO_STOCK`, `SALE_NOT_APPLIED`, `STOCK_PROCESSING_FAILED`, `RESERVING_TIMEOUT`, `EXPIRED_WITH_PAYMENT`, `SALE_AFTER_CLOSE` o `CANCELLED_WITH_PAYMENT`. El motivo MUST limpiarse solo cuando una persona confirma o cancela con éxito, y el pago anotado MUST NOT borrarse.
 
 #### Scenario: Sale not applied
 - **WHEN** la venta de un pedido `CONFIRMING` no se aplica porque su reserva ya había vencido
@@ -207,6 +252,10 @@ Crear un pedido y confirmar su pago SHALL esperar un tiempo acotado (5 s por def
 #### Scenario: Rejected order in the body
 - **WHEN** se crea un pedido de un par sin stock
 - **THEN** recibe 201 con el pedido `REJECTED` y el motivo `INSUFFICIENT_STOCK`
+
+#### Scenario: Latency threshold
+- **WHEN** se crean 20 pedidos seguidos por `POST /orders`, con stock y con la cola y el despachador encendidos
+- **THEN** los 20 responden 201 y el p95 de la duración de la petición es de 2000 ms o menos; si no, la prueba falla
 
 #### Scenario: Late payment answered in the body
 - **WHEN** Atención confirma el pago de un pedido `EXPIRED` cuyo par sigue libre

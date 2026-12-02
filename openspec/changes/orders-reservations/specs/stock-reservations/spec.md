@@ -107,23 +107,23 @@ Una reserva `ACTIVE` SHALL vencer cuando el reloj del servidor alcanza su vencim
 - **THEN** el barrido la vence y el par vuelve al disponible
 
 ### Requirement: A periodic sweep expires overdue reservations
-El sistema SHALL revisar las reservas vencidas con un periodo de 15 s por defecto, configurable y nunca mayor que 30 s, y MUST encolar un `EXPIRE` por cada una, en orden de vencimiento y sin repetir las que ya tienen uno pendiente. El barrido MUST NOT cambiar estados por su cuenta y SHALL poder apagarse por configuración.
+El sistema SHALL revisar las reservas vencidas con un periodo de 15 s por defecto, configurable y nunca mayor que 30 s, y MUST encolar un `EXPIRE` por cada una, en orden de vencimiento y sin repetir las que ya tienen uno pendiente. Si una pasada llena su lote de 100, la siguiente MUST correr sin esperar. El barrido MUST NOT cambiar estados por su cuenta y SHALL poder apagarse por configuración.
 
 #### Scenario: Expired reservation returns the pair
 - **WHEN** vence una reserva de 1 par con el barrido y la cola encendidos (en la prueba, `RESERVATION_TTL_SECONDS=1` y `RESERVATION_SWEEP_MS=500`)
 - **THEN** el par vuelve al disponible en un periodo de barrido más una pasada de la cola, y como el periodo nunca pasa de 30 s, en 60 s o menos desde su vencimiento
 
-#### Scenario: More than one pass of overdue reservations
-- **WHEN** hay 150 reservas vencidas a la vez y cada pasada toma como mucho 100
-- **THEN** dos pasadas del barrido encolan un `EXPIRE` por cada una de las 150, sin encolar dos veces la misma
+#### Scenario: Many overdue reservations at once
+- **WHEN** vencen 250 reservas a la vez con el barrido y la cola encendidos y cada pasada toma como mucho 100
+- **THEN** tres pasadas seguidas, sin esperar entre ellas, encolan un `EXPIRE` por cada una de las 250 sin repetir ninguna, y todos los pares vuelven al disponible en 60 s o menos desde su vencimiento
 
 #### Scenario: Sweep repeated
 - **WHEN** el barrido encuentra dos veces la misma reserva vencida antes de que la cola la procese
 - **THEN** existe un solo `EXPIRE` para ese vencimiento
 
-#### Scenario: Expiry that failed is retried
-- **WHEN** el `EXPIRE` de una reserva vencida quedó `REJECTED` con `PROCESSING_FAILED` y corre el barrido
-- **THEN** se encola un `EXPIRE` nuevo para esa reserva, como mucho 3 veces, y después solo se registra el error
+#### Scenario: Expiry that failed is retried until it applies
+- **WHEN** los `EXPIRE` de una reserva vencida quedan `REJECTED` con `PROCESSING_FAILED` una y otra vez, y después se corrige la causa (con un reloj inyectado)
+- **THEN** el barrido encola 3 generaciones seguidas y después una cada 10 minutos, registra un error por cada generación fallida, la reserva cuenta entre las retenidas mientras tanto, y la primera generación después de la corrección la deja `EXPIRED` sin intervenir la base a mano
 
 ### Requirement: Retained reservations are visible
 El estado de la cola SHALL informar como reservas retenidas las `ACTIVE` o `FROZEN` vencidas hace más de 60 s y las `ACTIVE` o `FROZEN` cuya liberación quedó `REJECTED` con `PROCESSING_FAILED`.
