@@ -1219,7 +1219,7 @@ En este grupo, `controlador de pedidos` es `services/api/src/orders/infrastructu
   - Verifica: 1) `pnpm --dir services/api test src/shared/infrastructure/http/throttling.spec.ts`; 2) `pnpm --dir services/api test:e2e test/shared/throttling.e2e-spec.ts` (base levantada); 3) `pnpm --dir services/api test:e2e test/identity/auth-login.e2e-spec.ts`; 4) el cierre.
   - Depende de: 1.1, 0.2.
 
-- [ ] 13.2 [infrastructure] `POST /public/carts`: emisión y validación.
+- [x] 13.2 [infrastructure] `POST /public/carts`: emisión y validación.
   - Archivos: crea `services/api/src/orders/infrastructure/http/carts.dto.ts`, `services/api/src/orders/infrastructure/http/public-carts.controller.ts` y `services/api/test/orders/carts-issue-api.e2e-spec.ts`. Modifica `services/api/src/orders/orders.module.ts`.
   - Hace (D9; D11 «400 o 422»): `@Public()`, `@UseGuards(CartIssueThrottlerGuard)`, 201 `{ code, expiresAt }`. El esquema Zod valida solo forma (`lines` lista de objetos con `variantId` texto y `units` entero; `ref` texto opcional) y descarta un `price`; un fallo de forma responde 400. Los 422 salen de `IssueCartUseCase`.
   - Pruebas: CC «Cart issued»; CC «Altered price ignored» en la emisión (el carrito guardado no tiene precio); CC «Empty cart»; CC «Unpublished variant»; CC «Variant of an inactive category»; CC «Inactive variant of a published product»; CC «Unknown variant»; CC «Cart too large»; CC «Zero units and repeated variant»; CC «Invalid ref» (422 y ningún carrito en cada uno); CC «Cart body with the wrong shape» (`lines` texto: 400 y ningún código); CC «Purge on issue».
