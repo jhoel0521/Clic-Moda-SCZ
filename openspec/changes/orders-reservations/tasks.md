@@ -1098,7 +1098,7 @@ En este grupo, `módulo de pedidos` es `services/api/src/orders/orders.module.ts
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 11.1, 9.6, 1.5.
 
-- [ ] 11.6 [infrastructure] `InventoryOrderReservationsAdapter`.
+- [x] 11.6 [infrastructure] `InventoryOrderReservationsAdapter`.
   - Archivos: crea `services/api/src/orders/infrastructure/inventory/inventory-order-reservations.adapter.ts`. Modifica `services/api/src/orders/orders.module.ts` (`imports: [InventoryModule]`, `ORDER_RESERVATIONS`) y amplía `services/api/test/orders/typeorm-orders.e2e-spec.ts`.
   - Hace (D3): `listByHolder` llama a `ListHolderReservationsUseCase` y convierte a `ReservationSnapshot`; `freezeAll(holderRef, ids, now)` llama a `FreezeHolderReservationsUseCase`. No usa el repositorio de inventario.
   - Pruebas: corre `orderReservationsContract('inventario + Postgres', …)` con reservas sembradas por `insertReservation`.

@@ -3,9 +3,21 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../../src/app.module.js';
 import {
+  RESERVATION_SETTINGS,
+  type ReservationSettings,
+} from '../../src/inventory/application/ports/inventory.ports.js';
+import { StockReservation } from '../../src/inventory/domain/entities/stock-reservation.entity.js';
+import { ReservationId, VariantId } from '../../src/inventory/domain/value-objects/ids.vo.js';
+import { HolderRef } from '../../src/inventory/domain/value-objects/reservation-values.js';
+import {
   CATALOG_PRICING,
   type CatalogPricingPort,
 } from '../../src/orders/application/ports/catalog-pricing.port.js';
+import {
+  ORDER_RESERVATIONS,
+  type OrderReservationsPort,
+} from '../../src/orders/application/ports/order-reservations.port.js';
+import type { ReservationSnapshot } from '../../src/orders/domain/reservation-snapshot.js';
 import {
   CARTS_REPOSITORY,
   type CartsRepository,
@@ -19,12 +31,14 @@ import {
   catalogPricingContract,
   type VariantSpec,
 } from '../../src/orders/testing/catalog-pricing.contract.js';
+import { orderReservationsContract } from '../../src/orders/testing/order-reservations.contract.js';
 import {
   ordersCreateContract,
   ordersGuardContract,
   ordersModifyContract,
   type OrdersWorld,
 } from '../../src/orders/testing/orders-repository.contract.js';
+import { insertReservation } from '../inventory/inventory-sql.js';
 import { truncateAll } from '../support/db.js';
 import { insertCustomer, insertOrderVariant } from './orders-sql.js';
 
@@ -127,6 +141,34 @@ function catalogPricing(): void {
   });
 }
 
+// La fila de `stock_reservations` de una reserva leída, sobre una variante real.
+async function seedReservation(db: DataSource, holderRef: string, row: ReservationSnapshot) {
+  const now = new Date();
+  const reservation = StockReservation.restore({
+    ...{ id: ReservationId.of(row.reservationId), holderRef: HolderRef.of(holderRef) },
+    ...{ lineNo: row.lineNo, variantId: VariantId.of(await insertOrderVariant(db)), units: 1 },
+    ...{ status: row.status, rejectReason: row.rejectReason, saleFailed: row.saleFailed },
+    ...{ expireAttempts: 0, expireRetryAt: null, expiresAt: row.expiresAt },
+    ...{ frozenUntil: row.frozenUntil, createdAt: now, updatedAt: now, resolvedAt: null },
+  });
+  await insertReservation(db, reservation);
+}
+
+// Las reservas del pedido por los casos de uso de inventario, con filas sembradas.
+function orderReservations(): void {
+  orderReservationsContract('inventario + Postgres', async () => {
+    const db = moduleRef.get(DataSource);
+    await truncateAll(db);
+    return {
+      port: moduleRef.get<OrderReservationsPort>(ORDER_RESERVATIONS),
+      holdSeconds: moduleRef.get<ReservationSettings>(RESERVATION_SETTINGS).confirmHoldSeconds,
+      seed: async (holderRef, rows) => {
+        for (const row of rows) await seedReservation(db, holderRef, row);
+      },
+    };
+  });
+}
+
 describe('Infraestructura de pedidos (e2e)', () => {
   beforeAll(async () => {
     moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -140,4 +182,5 @@ describe('Infraestructura de pedidos (e2e)', () => {
   ordersCreate();
   ordersModify();
   catalogPricing();
+  orderReservations();
 });
