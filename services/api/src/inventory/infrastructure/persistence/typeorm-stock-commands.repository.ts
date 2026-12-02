@@ -8,7 +8,8 @@ import type {
   StockCommandsRepository,
 } from '../../domain/stock-commands.repository.port.js';
 import type { CommandId } from '../../domain/value-objects/ids.vo.js';
-import { type CommandRow, NS_ENQUEUE, toCommand } from './inventory.rows.js';
+import { NS_ENQUEUE } from '../../../shared/infrastructure/database/advisory-locks.js';
+import { type CommandRow, toCommand } from './inventory.rows.js';
 
 const INSERT = `
   INSERT INTO stock_commands

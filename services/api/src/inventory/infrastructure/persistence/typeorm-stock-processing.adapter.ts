@@ -11,16 +11,10 @@ import { StockApplied } from '../../domain/events/stock-applied.event.js';
 import { StockLevel } from '../../domain/entities/stock-level.entity.js';
 import { StockMovement } from '../../domain/entities/stock-movement.entity.js';
 import { RETRY_POLICY, type RejectReason } from '../../domain/value-objects/command-values.js';
+import { NS_PROCESS } from '../../../shared/infrastructure/database/advisory-locks.js';
 import { MovementId } from '../../domain/value-objects/ids.vo.js';
 import { ReorderLevel } from '../../domain/value-objects/stock-values.vo.js';
-import {
-  type CommandRow,
-  type LevelRow,
-  NS_PROCESS,
-  rowsOf,
-  toCommand,
-  toLevel,
-} from './inventory.rows.js';
+import { type CommandRow, type LevelRow, rowsOf, toCommand, toLevel } from './inventory.rows.js';
 
 interface Candidate {
   id: string;

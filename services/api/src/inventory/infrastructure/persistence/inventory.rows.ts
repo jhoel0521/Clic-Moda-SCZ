@@ -103,11 +103,6 @@ export const toMovement = (row: MovementRow): StockMovement =>
     occurredAt: row.occurred_at,
   });
 
-// Espacios de claves de los bloqueos consultivos: el encolado y el procesamiento NO comparten clave,
-// para que encolar no espere a que termine el procesamiento de la misma variante.
-export const NS_ENQUEUE = 1;
-export const NS_PROCESS = 2;
-
 // TypeORM devuelve [filas, cantidad] en UPDATE ... RETURNING de PostgreSQL y solo las filas en SELECT e
 // INSERT. Esta función normaliza ambos casos para no confundir la cantidad con una fila.
 export function rowsOf<T>(result: unknown): T[] {
