@@ -1375,7 +1375,7 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
 
 ## 15. Documentación y cierre
 
-- [ ] 15.1 [documentación] `services/api/ARCHITECTURE.md`: patrón de reservas y pedidos y vuelta atrás.
+- [x] 15.1 [documentación] `services/api/ARCHITECTURE.md`: patrón de reservas y pedidos y vuelta atrás.
   - Archivos: modifica `services/api/ARCHITECTURE.md`. Agrega la sección «## 18. Patrón: reservas y pedidos (contextos `inventory`, `orders` y `customers`)». En §17, la viñeta «Suscriptores» cambia «En este change no hay ninguno en producción» por los dos suscriptores y el registro en `onModuleInit`. En §12, la viñeta «Estados» suma los motivos `NOT_APPLICABLE`, `NOT_DUE` y `LINE_ALREADY_HELD`.
   - Hace: la sección 18, en viñetas cortas como §17, una por cada punto:
     1. la cola que decide también reservas (D2);
