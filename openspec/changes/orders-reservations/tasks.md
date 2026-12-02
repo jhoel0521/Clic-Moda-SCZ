@@ -1349,7 +1349,7 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
   - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/late-payment.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 14.5.
 
-- [ ] 14.7 [infrastructure] Puerta: el 100 % de los pedidos creados desde un carrito con `ref` lo conservan.
+- [x] 14.7 [infrastructure] Puerta: el 100 % de los pedidos creados desde un carrito con `ref` lo conservan.
   - Archivos: crea `services/api/test/gate/ref-kept.e2e-spec.ts`.
   - Hace: emite 10 carritos con `POST /public/carts`, con `ref` `live-a` a `live-j`, y crea un pedido con cada código por `POST /orders`. La muestra son los 10 pedidos que pide OL «Ref from the cart».
   - Pruebas: OL «Ref from the cart»: `SELECT count(*) FROM orders o JOIN carts c ON c.order_id = o.id WHERE o.ref = c.ref` es 10, y cada respuesta lleva el `ref` de su carrito.
