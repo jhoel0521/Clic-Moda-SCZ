@@ -1356,7 +1356,7 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
   - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/ref-kept.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 14.6.
 
-- [ ] 14.8 [infrastructure] Latencia: 20 pedidos seguidos con un p95 de 2000 ms o menos.
+- [x] 14.8 [infrastructure] Latencia: 20 pedidos seguidos con un p95 de 2000 ms o menos.
   - Archivos: crea `services/api/test/gate/latency.e2e-spec.ts`.
   - Hace (D7 «Latencia con umbral»): arranca con `startApp({ env: { STOCK_QUEUE_WORKER: 'on', EVENT_DISPATCHER: 'on', ORDER_SETTLE_WAIT_MS: '5000' } })`, sin tocar `STOCK_QUEUE_POLL_MS` ni `EVENT_DISPATCH_POLL_MS` (variables que ya existen en `env.schema.ts`, con 200 y 500 por defecto), `beforeAll` de 30 000 ms y un plazo de 60 000 ms en el `it`. Siembra `stockedVariant(app, 20)` y hace 20 `POST /orders` de 1 par, uno tras otro, con 20 teléfonos, midiendo cada duración con `performance.now()`.
   - Pruebas: OL «Latency threshold»: los 20 responden 201. Con las duraciones ordenadas, `p95 = duraciones[Math.ceil(0.95 * 20) - 1]`, y `expect(p95).toBeLessThanOrEqual(2000)`. La prueba escribe el p95 con `console.info` para el informe.
