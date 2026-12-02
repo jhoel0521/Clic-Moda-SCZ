@@ -1363,7 +1363,7 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
   - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/latency.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 14.7.
 
-- [ ] 14.9 [infrastructure] Puerta: una prueba de contrato por puerto nuevo, en los dos lados.
+- [x] 14.9 [infrastructure] Puerta: una prueba de contrato por puerto nuevo, en los dos lados.
   - Archivos: ninguno. Si falta una suite, la tarea se para y lo informa con el nombre del contrato: la suite falta en la tarea que debía crearla.
   - Hace: comprueba que cada contrato de la tabla «Pruebas de contrato por puerto» corre contra su fake (en un `*.spec.ts`) y contra su implementación real (en un `*.e2e-spec.ts`). El reloj no toca Postgres y corre sus dos lados en `services/api/src/shared/testing/clock.spec.ts`.
   - Pruebas: OL «Contract suites run on both sides», menos `pnpm check:full`, que lo corre la tarea 15.7.
