@@ -50,3 +50,8 @@ export function createStatusCode(result: PlaceOrderResult): 200 | 201 | 202 {
   if (IN_TRANSIT.has(result.order.status)) return 202;
   return result.replayed ? 200 : 201;
 }
+
+// Confirmar: 200 con el pedido estable (también `EXPIRED`); 202 si la espera se agotó con el pedido
+// `RESERVING` o `CONFIRMING` (D7).
+export const confirmStatusCode = (order: OrderResult): 200 | 202 =>
+  IN_TRANSIT.has(order.status) ? 202 : 200;

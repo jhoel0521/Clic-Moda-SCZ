@@ -1,14 +1,17 @@
 import { CurrentUser } from '@nestjs/authentication';
-import { Body, Controller, Get, Headers, Param, Post, Res } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, Post, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import type { User } from '../../../identity/domain/entities/user.entity.js';
 import { Roles } from '../../../identity/infrastructure/http/roles.decorator.js';
+import { CancelOrderUseCase } from '../../application/use-cases/cancel-order.use-case.js';
+import { ConfirmPaymentUseCase } from '../../application/use-cases/confirm-payment.use-case.js';
 import { GetOrderContactUseCase } from '../../application/use-cases/get-order-contact.use-case.js';
 import { GetOrderUseCase } from '../../application/use-cases/get-order.use-case.js';
 import { PlaceOrderUseCase } from '../../application/use-cases/place-order.use-case.js';
 import {
   type CreateOrderDto,
   createOrderSchema,
+  confirmStatusCode,
   createStatusCode,
   type OrderResponseDto,
   toOrderResponse,
@@ -26,6 +29,8 @@ export class OrdersController {
   constructor(
     private readonly placeOrder: PlaceOrderUseCase,
     private readonly getOrder: GetOrderUseCase,
+    private readonly confirmPayment: ConfirmPaymentUseCase,
+    private readonly cancelOrder: CancelOrderUseCase,
     private readonly orderContact: GetOrderContactUseCase
   ) {}
 
@@ -48,6 +53,26 @@ export class OrdersController {
   @Get(':id')
   async read(@Param('id') id: string, @CurrentUser() user: User): Promise<OrderResponseDto> {
     const order = await this.getOrder.execute({ orderId: id, onlyPaid: !seesAllOrders(user) });
+    return toOrderResponse(order, await this.orderContact.execute(order.id));
+  }
+
+  @Roles('ATENCION', 'GERENTE')
+  @Post(':id/confirm-payment')
+  async confirm(
+    @Param('id') id: string,
+    @CurrentUser() user: User,
+    @Res({ passthrough: true }) res: Response
+  ): Promise<OrderResponseDto> {
+    const order = await this.confirmPayment.execute({ orderId: id, confirmedBy: user.id.value });
+    res.status(confirmStatusCode(order));
+    return toOrderResponse(order, await this.orderContact.execute(order.id));
+  }
+
+  @Roles('ATENCION', 'GERENTE')
+  @HttpCode(200)
+  @Post(':id/cancel')
+  async cancel(@Param('id') id: string): Promise<OrderResponseDto> {
+    const order = await this.cancelOrder.execute({ orderId: id });
     return toOrderResponse(order, await this.orderContact.execute(order.id));
   }
 }
