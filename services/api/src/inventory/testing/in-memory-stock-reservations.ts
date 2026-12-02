@@ -44,16 +44,41 @@ export class InMemoryStockReservations implements StockReservationsRepository {
       }));
   }
 
-  async findDue(_now: Date, _limit: number): Promise<DueReservation[]> {
-    throw new Error('no implementado: tarea 5.4');
+  // Vencidas sin EXPIRE pendiente y sin espera por delante, por hora de vencimiento (D4, paso 1).
+  async findDue(now: Date, limit: number): Promise<DueReservation[]> {
+    return [...this.store.reservations.values()]
+      .filter((reservation) => reservation.isDue(now) && this.mayEnqueue(reservation, now))
+      .sort((a, b) => (a.dueAt() as Date).getTime() - (b.dueAt() as Date).getTime())
+      .slice(0, limit)
+      .map((reservation) => ({
+        reservationId: reservation.id.value,
+        variantId: reservation.variantId.value,
+        units: reservation.units,
+        dueAt: reservation.dueAt() as Date,
+        generation: reservation.expireAttempts,
+      }));
   }
 
-  async deferExpiry(_reservationId: string, _until: Date): Promise<void> {
-    throw new Error('no implementado: tarea 5.4');
+  async deferExpiry(reservationId: string, until: Date): Promise<void> {
+    const found = this.store.reservations.get(reservationId);
+    if (!found) return;
+    const props = { ...found.snapshot, expireRetryAt: until, updatedAt: new Date() };
+    this.store.reservations.set(reservationId, StockReservation.restore(props));
   }
 
   async overdueCount(_now: Date): Promise<number> {
     throw new Error('no implementado: tarea 5.5');
+  }
+
+  private mayEnqueue(reservation: StockReservation, now: Date): boolean {
+    const retryAt = reservation.expireRetryAt;
+    if (retryAt && retryAt.getTime() > now.getTime()) return false;
+    return ![...this.store.reservationCommands.values()].some(
+      (command) =>
+        command.type === 'EXPIRE' &&
+        command.status === 'PENDING' &&
+        command.reservationId.equals(reservation.id)
+    );
   }
 
   // Una copia de la reserva si existe y es de ese titular.

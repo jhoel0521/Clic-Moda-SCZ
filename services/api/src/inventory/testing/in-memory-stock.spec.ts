@@ -90,6 +90,11 @@ stockReservationsRepositoryContract('fake en memoria', () => {
       const found = store.reservations.get(id);
       return found ? copy(found) : null;
     },
+    setExpiryState: async (id, expireAttempts, expireRetryAt) => {
+      const found = store.reservations.get(id) as StockReservation;
+      const props = { ...found.snapshot, expireAttempts, expireRetryAt };
+      store.reservations.set(id, StockReservation.restore(props));
+    },
   };
 });
 

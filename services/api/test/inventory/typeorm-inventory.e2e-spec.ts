@@ -101,6 +101,14 @@ function reservationsContracts(ctx: Ctx): void {
       newVariant: () => variantFor(ctx),
       seed: (reservation) => insertReservation(ctx.db(), reservation),
       rowOf: (id) => reservationRow(ctx, id),
+      setExpiryState: async (id, attempts, retryAt) => {
+        await ctx
+          .db()
+          .query(
+            'UPDATE stock_reservations SET expire_attempts = $2, expire_retry_at = $3 WHERE id = $1',
+            [id, attempts, retryAt]
+          );
+      },
     };
   });
 }

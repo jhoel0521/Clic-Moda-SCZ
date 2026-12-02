@@ -15,6 +15,8 @@ export interface ReservationsWorld {
   // Guarda la reserva tal como está, con todas sus columnas.
   seed(reservation: StockReservation): Promise<void>;
   rowOf(id: string): Promise<StockReservation | null>;
+  // Fija `expire_attempts` y `expire_retry_at` de la fila.
+  setExpiryState(reservationId: string, attempts: number, retryAt: Date | null): Promise<void>;
 }
 type Factory = () => Promise<ReservationsWorld> | ReservationsWorld;
 
@@ -218,10 +220,114 @@ function holderCases(make: Factory): void {
   });
 }
 
+// Vencidas: `count` reservas ACTIVE que vencieron hace 1, 2, ... segundos, sembradas de la más nueva a
+// la más vieja para que el orden no salga del orden de inserción.
+async function seedOverdue(world: ReservationsWorld, count: number, change = {}) {
+  const variantId = await world.newVariant();
+  const list = Array.from({ length: count }, (_, i) =>
+    reservation(variantId, { expiresAt: at(-(i + 1)), ...change })
+  );
+  await seedAll(world, list);
+  return list.reverse();
+}
+
+const dueIds = async (world: ReservationsWorld, now: Date = NOW, limit = 100) =>
+  (await world.reservations.findDue(now, limit)).map((due) => due.reservationId);
+
+function dueOrderCases(make: Factory): void {
+  it('de 150 vencidas devuelve las 100 que vencieron primero, en ese orden', async () => {
+    const world = await make();
+    const overdue = await seedOverdue(world, 150);
+
+    expect(await dueIds(world)).toEqual(overdue.slice(0, 100).map((r) => r.id.value));
+  });
+
+  it('salta las que tienen un EXPIRE pendiente', async () => {
+    const world = await make();
+    const [first, second] = await seedOverdue(world, 2);
+    const expire = ReservationCommand.expire(
+      {
+        ...{ reservationId: first!.id, variantId: first!.variantId },
+        ...{ units: 1, dueAt: first!.expiresAt as Date, generation: 0 },
+      },
+      NOW
+    );
+    await world.commands.enqueueAll([expire]);
+
+    expect(await dueIds(world)).toEqual([second!.id.value]);
+  });
+}
+
+function dueRowCases(make: Factory): void {
+  it('una FROZEN vence por frozen_until', async () => {
+    const world = await make();
+    const frozen = reservation(await world.newVariant(), {
+      ...{ status: 'FROZEN', expiresAt: at(1800), frozenUntil: at(-5) },
+    });
+    await world.seed(frozen);
+
+    const [due] = await world.reservations.findDue(NOW, 100);
+    expect([due?.reservationId, due?.dueAt.getTime()]).toEqual([frozen.id.value, at(-5).getTime()]);
+  });
+
+  it('devuelve la reserva con su variante, unidades y generation = expire_attempts', async () => {
+    const world = await make();
+    const [overdue] = await seedOverdue(world, 1, { units: 3 });
+    await world.setExpiryState(overdue!.id.value, 3, null);
+
+    expect(await world.reservations.findDue(NOW, 100)).toEqual([
+      {
+        ...{ reservationId: overdue!.id.value, variantId: overdue!.variantId.value },
+        ...{ units: 3, dueAt: at(-1), generation: 3 },
+      },
+    ]);
+  });
+}
+
+function dueWaitCases(make: Factory): void {
+  it('la espera de un minuto es exacta', async () => {
+    const world = await make();
+    const [overdue] = await seedOverdue(world, 1);
+    await world.setExpiryState(overdue!.id.value, 5, at(60));
+
+    expect(await dueIds(world, at(59))).toEqual([]);
+    const [due] = await world.reservations.findDue(at(60), 100);
+    expect([due?.reservationId, due?.generation]).toEqual([overdue!.id.value, 5]);
+  });
+
+  it('deferExpiry la aparta hasta esa hora', async () => {
+    const world = await make();
+    const [overdue] = await seedOverdue(world, 1);
+    await world.reservations.deferExpiry(overdue!.id.value, at(60));
+
+    expect(await dueIds(world)).toEqual([]);
+    expect(await dueIds(world, at(60))).toEqual([overdue!.id.value]);
+  });
+}
+
+function dueWaitingCases(make: Factory): void {
+  it('las que esperan tras un fallo no tapan a una vencida nueva', async () => {
+    const world = await make();
+    await seedOverdue(world, 100, { expireRetryAt: at(60) });
+    const fresh = reservation(await world.newVariant(), { expiresAt: NOW });
+    await world.seed(fresh);
+
+    expect(await dueIds(world)).toEqual([fresh.id.value]);
+  });
+}
+
+function dueCases(make: Factory): void {
+  dueOrderCases(make);
+  dueRowCases(make);
+  dueWaitCases(make);
+  dueWaitingCases(make);
+}
+
 // Suite de contrato: toda implementación del puerto (fake en memoria y TypeORM) debe pasarla.
 export function stockReservationsRepositoryContract(label: string, make: Factory): void {
   describe(`StockReservationsRepository: ${label}`, () => {
     freezeCases(make);
     holderCases(make);
+    dueCases(make);
   });
 }

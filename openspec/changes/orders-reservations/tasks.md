@@ -452,7 +452,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 5.1, 4.2.
 
-- [ ] 5.4 [infrastructure] `StockReservationsRepository`: vencidas (`findDue` y `deferExpiry`).
+- [x] 5.4 [infrastructure] `StockReservationsRepository`: vencidas (`findDue` y `deferExpiry`).
   - Archivos: modifica `services/api/src/inventory/infrastructure/persistence/typeorm-stock-reservations.repository.ts`, `services/api/src/inventory/testing/in-memory-stock-reservations.ts`, `services/api/src/inventory/testing/stock-reservations-repository.contract.ts`, `services/api/src/inventory/testing/in-memory-stock.spec.ts` y `services/api/test/inventory/typeorm-inventory.e2e-spec.ts`.
   - Hace (D4 «Generaciones», «Estado del vencimiento en la fila» y paso 1; «Puertos nuevos y firmas»):
     - `findDue(now, limit)`: `SELECT id, variant_id, units, CASE status WHEN 'ACTIVE' THEN expires_at ELSE frozen_until END AS due_at, expire_attempts AS generation FROM stock_reservations r WHERE ((status = 'ACTIVE' AND expires_at <= $1) OR (status = 'FROZEN' AND frozen_until <= $1)) AND (expire_retry_at IS NULL OR expire_retry_at <= $1) AND NOT EXISTS (SELECT 1 FROM stock_commands c WHERE c.reservation_id = r.id AND c.type = 'EXPIRE' AND c.status = 'PENDING') ORDER BY due_at LIMIT $2`. No lee claves.

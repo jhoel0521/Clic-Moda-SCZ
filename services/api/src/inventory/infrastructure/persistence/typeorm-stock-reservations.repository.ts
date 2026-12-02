@@ -37,6 +37,26 @@ const FREEZE_ACTIVE = `
   SET status = 'FROZEN', frozen_until = $2, expire_attempts = 0, expire_retry_at = NULL, updated_at = $3
   WHERE id = ANY($1::uuid[]) AND status = 'ACTIVE'`;
 
+// Vencidas sin EXPIRE pendiente y sin espera por delante, por hora de vencimiento (D4, paso 1).
+const DUE = `
+  SELECT id, variant_id, units,
+         CASE status WHEN 'ACTIVE' THEN expires_at ELSE frozen_until END AS due_at,
+         expire_attempts AS generation
+  FROM stock_reservations r
+  WHERE ((status = 'ACTIVE' AND expires_at <= $1) OR (status = 'FROZEN' AND frozen_until <= $1))
+    AND (expire_retry_at IS NULL OR expire_retry_at <= $1)
+    AND NOT EXISTS (SELECT 1 FROM stock_commands c
+                    WHERE c.reservation_id = r.id AND c.type = 'EXPIRE' AND c.status = 'PENDING')
+  ORDER BY due_at LIMIT $2`;
+
+interface DueRow {
+  id: string;
+  variant_id: string;
+  units: number;
+  due_at: Date;
+  generation: number;
+}
+
 const BY_HOLDER = `
   SELECT id, line_no, status, reject_reason, expires_at, frozen_until, sale_failed
   FROM stock_reservations WHERE holder_ref = $1 ORDER BY line_no, created_at`;
@@ -82,12 +102,23 @@ export class TypeOrmStockReservationsRepository implements StockReservationsRepo
     }));
   }
 
-  async findDue(_now: Date, _limit: number): Promise<DueReservation[]> {
-    throw new Error('no implementado: tarea 5.4');
+  async findDue(now: Date, limit: number): Promise<DueReservation[]> {
+    const rows: DueRow[] = await this.dataSource.query(DUE, [now, limit]);
+    return rows.map((row) => ({
+      reservationId: row.id,
+      variantId: row.variant_id,
+      units: row.units,
+      dueAt: row.due_at,
+      generation: row.generation,
+    }));
   }
 
-  async deferExpiry(_reservationId: string, _until: Date): Promise<void> {
-    throw new Error('no implementado: tarea 5.4');
+  // Aparta la reserva del barrido hasta `until` tras un encolado fallido (D4).
+  async deferExpiry(reservationId: string, until: Date): Promise<void> {
+    await this.dataSource.query(
+      'UPDATE stock_reservations SET expire_retry_at = $2, updated_at = now() WHERE id = $1',
+      [reservationId, until]
+    );
   }
 
   async overdueCount(_now: Date): Promise<number> {
