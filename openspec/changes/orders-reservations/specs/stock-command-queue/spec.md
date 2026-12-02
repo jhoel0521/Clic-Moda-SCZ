@@ -12,8 +12,8 @@ El sistema SHALL recibir todo cambio de stock pedido por las rutas de inventario
 - **THEN** esos comandos se procesan después del reinicio, sin perderse ni duplicarse
 
 #### Scenario: Invalid command is not queued
-- **WHEN** se envía un comando con formato inválido (cantidad cero, motivo ausente, variante inexistente)
-- **THEN** el sistema lo rechaza de inmediato como inválido o no encontrado y no crea ningún comando
+- **WHEN** se envía un comando con formato inválido, en tres pruebas: con cantidad cero, sin motivo y con una variante inexistente
+- **THEN** el de cantidad cero y el que no tiene motivo se rechazan de inmediato como inválidos, el de la variante inexistente como no encontrado, y ninguno crea un comando
 
 ### Requirement: Commands follow an explicit state machine
 Cada comando SHALL pasar solo del estado `PENDING` a `APPLIED` o a `REJECTED`, y cada resolución MUST ocurrir de forma atómica junto con su efecto (si queda APPLIED, su efecto ya ocurrió: stock y movimiento, o la reserva según su tipo; si queda REJECTED, el stock no cambió). Los estados `APPLIED` y `REJECTED` MUST ser finales e inmutables. Un `REJECTED` MUST llevar un motivo (por ejemplo `INSUFFICIENT_STOCK`). Un comando MUST aplicarse a lo sumo una vez.

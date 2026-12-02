@@ -30,7 +30,7 @@ El sistema MUST rechazar con 422 por campo, sin guardar nada, un carrito vacío 
 
 #### Scenario: Variant of an inactive category
 - **WHEN** el carrito incluye una variante activa cuyo producto está activo pero cuya categoría está inactiva
-- **THEN** el sistema responde 422 y no emite código
+- **THEN** el sistema responde 422 con el error en `lines[0].variantId` y no emite código
 
 #### Scenario: Inactive variant of a published product
 - **WHEN** el carrito incluye una variante inactiva de un producto activo que tiene otra variante activa
@@ -38,7 +38,7 @@ El sistema MUST rechazar con 422 por campo, sin guardar nada, un carrito vacío 
 
 #### Scenario: Unknown variant
 - **WHEN** el carrito incluye un id de variante que no existe
-- **THEN** el sistema responde 422 y no emite código
+- **THEN** el sistema responde 422 con el error en `lines[0].variantId` y no emite código
 
 #### Scenario: Cart too large
 - **WHEN** el carrito tiene 11 líneas, y en otra prueba 11 unidades en total, con los máximos por defecto

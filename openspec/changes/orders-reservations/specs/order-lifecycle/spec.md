@@ -338,7 +338,7 @@ Atención o Gerente SHALL poder confirmar el pago de un pedido `RESERVED`: el si
 - **THEN** el sistema responde 409 `ORDER_TRANSITION_CONFLICT` y nada cambia
 
 #### Scenario: Confirm an expired order whose lines are all sold
-- **WHEN** se confirma el pago de un pedido `EXPIRED` de 1 línea cuya reserva ya está `SOLD`, aunque el pedido todavía no lo sabía (con su aviso en «necesita revisión»)
+- **WHEN** se confirma el pago de un pedido `EXPIRED` de 1 línea cuya reserva ya está `SOLD`, aunque el pedido todavía no lo sabía porque su aviso `reservation.sold` se perdió (la entrega queda en «necesita revisión» porque un suscriptor de prueba que reemplaza al de pedidos falla en sus 5 intentos, con un reloj inyectado que salta las esperas)
 - **THEN** la conciliación de la confirmación deja el pedido `PAID` sin motivo de atención y se publica `order.paid`, sin encolar ninguna reserva ni venta
 
 #### Scenario: Confirm while still reserving
@@ -354,7 +354,7 @@ Atención o Gerente SHALL poder confirmar el pago de un pedido `RESERVED`: el si
 - **THEN** el pedido queda `EXPIRED` con `expireReason` `TTL` y `EXPIRED_WITH_PAYMENT`, y se publica `order.attention_required`
 
 #### Scenario: Reserved order with an expired line is reconciled before paying late
-- **WHEN** Atención confirma el pago de un pedido `RESERVED` sin pago anotado cuya reserva ya está `EXPIRED` y cuyo aviso no llegó, y el par sigue libre
+- **WHEN** Atención confirma el pago de un pedido `RESERVED` sin pago anotado cuya reserva ya está `EXPIRED` y cuyo aviso `reservation.expired` se perdió (la entrega queda en «necesita revisión» porque un suscriptor de prueba que reemplaza al de pedidos falla en sus 5 intentos, con un reloj inyectado que salta las esperas), y el par sigue libre
 - **THEN** el pedido no publica `EXPIRED_WITH_PAYMENT`: pasa a `EXPIRED` con `TTL`, anota el pago y empieza el intento 2, y termina `RESERVED` con `PAYMENT_TO_CONFIRM`
 
 ### Requirement: A late payment reserves again or opens a case
@@ -384,7 +384,7 @@ Si se confirma el pago de un pedido `EXPIRED`, o de uno `RESERVED` cuyas reserva
 Una venta aplicada SHALL marcar su línea como vendida en cualquier estado del pedido, sea o no la reserva vigente, también si su aviso se perdió, y una línea vendida MUST NOT volver a apartarse ni venderse. Un rechazo por línea ocupada MUST NOT cerrar el pedido como «sin stock» cuando la línea está ocupada por una reserva vendida.
 
 #### Scenario: Line already held by a sold reservation
-- **WHEN** en un pago tardío, con el pago anotado, el `RESERVE` nuevo de la línea 1 se rechaza con `LINE_ALREADY_HELD` porque la reserva anterior de esa línea se vendió y su aviso `reservation.sold` quedó en «necesita revisión», y el `RESERVE` de la línea 2 queda `ACTIVE`
+- **WHEN** en un pago tardío, con el pago anotado, el `RESERVE` nuevo de la línea 1 se rechaza con `LINE_ALREADY_HELD` porque la reserva anterior de esa línea se vendió y su aviso `reservation.sold` se perdió (la entrega queda en «necesita revisión» porque un suscriptor de prueba que reemplaza al de pedidos falla en sus 5 intentos, con un reloj inyectado que salta las esperas), y el `RESERVE` de la línea 2 queda `ACTIVE`
 - **THEN** el pedido queda `RESERVED` con `PAYMENT_TO_CONFIRM`, la línea 1 `SOLD` con la reserva anterior y sin `LATE_PAYMENT_NO_STOCK`, y existe un solo movimiento `SALE` para la línea 1
 
 #### Scenario: Sale that arrives after the sale rejection
