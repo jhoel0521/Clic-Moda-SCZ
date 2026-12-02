@@ -1,6 +1,12 @@
+import type { ReservationCommand } from '../../domain/entities/reservation-command.entity.js';
 import type { StockCommand } from '../../domain/entities/stock-command.entity.js';
 import type { StockLevel } from '../../domain/entities/stock-level.entity.js';
 import type { StockMovement } from '../../domain/entities/stock-movement.entity.js';
+import type {
+  ReservationDecision,
+  ReservationSettings,
+  ReservationState,
+} from '../../domain/reservation-policy.js';
 import type { StockDecision } from '../../domain/stock-policy.js';
 import type { VariantId } from '../../domain/value-objects/ids.vo.js';
 import type {
@@ -20,6 +26,17 @@ export interface VariantLookupPort {
 export const VARIANT_LOOKUP = Symbol('VariantLookupPort');
 
 export type StockDecider = (command: StockCommand, level: StockLevel) => StockDecision;
+
+// Los tipos de la decisión viven en el dominio (`ReservationPolicy` los usa); aquí quedan el alias del
+// decisor y el token de la configuración, que la infraestructura arma desde `ConfigService`.
+export type { ReservationSettings };
+export type ReservationDecider = (
+  command: ReservationCommand,
+  state: ReservationState,
+  now: Date,
+  settings: ReservationSettings
+) => ReservationDecision;
+export const RESERVATION_SETTINGS = Symbol('ReservationSettings');
 
 export type ProcessOutcome = 'APPLIED' | 'REJECTED' | 'RETRY';
 

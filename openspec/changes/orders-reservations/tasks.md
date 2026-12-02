@@ -370,7 +370,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
   - Verifica: 1) `pnpm --dir services/api exec tsc --noEmit -p tsconfig.json`; 2) el cierre.
   - Depende de: 4.3.
 
-- [ ] 4.7 [application] `ReservationDecider` y `RESERVATION_SETTINGS`.
+- [x] 4.7 [application] `ReservationDecider` y `RESERVATION_SETTINGS`.
   - Archivos: modifica `services/api/src/inventory/application/ports/inventory.ports.ts` y `services/api/src/inventory/inventory.module.ts` (arreglo `providers`). Crea `services/api/src/inventory/application/ports/inventory.ports.spec.ts` y `services/api/test/inventory/inventory-wiring.e2e-spec.ts`.
   - Hace (D2 «Firmas»; D12 «La aplicación no puede leer `ConfigService`»):
     - `inventory.ports.ts`: `export type ReservationDecider = (command: ReservationCommand, state: ReservationState, now: Date, settings: ReservationSettings) => ReservationDecision`; reexporta `ReservationSettings`; `export const RESERVATION_SETTINGS = Symbol('ReservationSettings')`. Los tipos viven en el dominio (tarea 4.5) porque `ReservationPolicy` los usa y el dominio no importa la aplicación.
