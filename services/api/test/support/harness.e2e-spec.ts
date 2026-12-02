@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
@@ -6,7 +7,9 @@ import { EnqueueStockCommand } from '../../src/inventory/application/dtos/stock.
 import { EnqueueStockCommandUseCase } from '../../src/inventory/application/use-cases/enqueue-stock-command.use-case.js';
 import { StockCommandProcessor } from '../../src/inventory/infrastructure/queue/stock-command-processor.js';
 import { EventSubscriberRegistry } from '../../src/shared/application/events/event-subscriber.registry.js';
+import { EventOutbox } from '../../src/shared/infrastructure/events/event-outbox.js';
 import { EventDispatcher } from '../../src/shared/infrastructure/events/event-dispatcher.js';
+import { delayDeliveries, exhaustDeliveries, failingSubscriber } from './events.js';
 import { resetCatalog, startApp } from './http.js';
 import { resetDatabase } from './identity.js';
 import { drainAll, stockedVariant } from './work.js';
@@ -105,5 +108,38 @@ describe('Ayudas de trabajo', () => {
     expect(received).toContain('stock.applied');
     const open = "SELECT count(*)::int AS n FROM event_deliveries WHERE status = 'pending'";
     expect((await queryOne(open)).n).toBe(0);
+  });
+});
+
+async function startWithFailing(subscriber: ReturnType<typeof failingSubscriber>): Promise<void> {
+  const beforeInit = (a: INestApplication<App>) =>
+    a.get(EventSubscriberRegistry).register(subscriber);
+  app = await startApp({ beforeInit });
+  await resetCatalog(app);
+  const event = {
+    type: 'prueba.evento',
+    aggregateId: randomUUID(),
+    payload: {},
+    occurredAt: new Date(),
+  };
+  await app.get(DataSource).transaction((manager) => app.get(EventOutbox).publish(manager, event));
+}
+
+describe('Suscriptor que falla', () => {
+  it('exhaustDeliveries deja la entrega en necesita revisión tras 5 intentos', async () => {
+    const subscriber = failingSubscriber('prueba.falla');
+    await startWithFailing(subscriber);
+    await exhaustDeliveries(app, 'prueba.falla');
+    const sql = "SELECT status, attempts FROM event_deliveries WHERE subscriber = 'prueba.falla'";
+    const row = await queryOne(sql);
+    expect([row.status, row.attempts, subscriber.calls]).toEqual(['needs_review', 5, 5]);
+  });
+
+  it('delayDeliveries corre available_at y drainAll ya no la entrega', async () => {
+    const subscriber = failingSubscriber('prueba.falla');
+    await startWithFailing(subscriber);
+    await delayDeliveries(app, 'prueba.falla', 3_600_000);
+    await drainAll(app);
+    expect(subscriber.calls).toBe(0);
   });
 });

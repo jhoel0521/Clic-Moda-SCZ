@@ -83,7 +83,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
   - Verifica: 1) `pnpm --dir services/api test:e2e test/support/harness.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 0.2.
 
-- [ ] 0.4 [infrastructure] Suscriptor de prueba que falla y ayudas para mover entregas.
+- [x] 0.4 [infrastructure] Suscriptor de prueba que falla y ayudas para mover entregas.
   - Archivos: amplía `services/api/test/support/events.ts` y `services/api/test/support/harness.e2e-spec.ts`.
   - Hace (design, Context «Soporte de pruebas»):
     - `failingSubscriber(name: string): EventSubscriber & { calls: number }`: un suscriptor con el nombre dado que lanza siempre. Con `startApp({ overrides: [{ token: <clase del suscriptor real>, useValue: failingSubscriber('<su nombre>') }], beforeInit: (app) => app.get(EventSubscriberRegistry).register(<ese objeto>) })` reemplaza al real, cuyo constructor ya no corre; así su entrega llega a «necesita revisión» tras 5 intentos.
