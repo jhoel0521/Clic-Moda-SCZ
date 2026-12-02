@@ -164,6 +164,10 @@ Cada pedido de los escenarios de este requisito se crea con una clave de idempot
 - **WHEN** se crea un pedido con un código que no existe
 - **THEN** el sistema responde 409 `CART_CODE_NOT_FOUND` y no crea pedido
 
+#### Scenario: Malformed code on create
+- **WHEN** se crea un pedido con un código que no tiene la forma de un código de carrito (por ejemplo, `ABC`)
+- **THEN** el sistema responde 409 `CART_CODE_NOT_FOUND`, no crea pedido y no registra a la clienta
+
 ### Requirement: Expired carts are purged
 El sistema SHALL borrar, cada vez que emite un carrito, hasta 100 carritos vencidos y no consumidos, sin un temporizador propio. Los carritos consumidos MUST conservarse, porque guardan el pedido que los usó.
 
