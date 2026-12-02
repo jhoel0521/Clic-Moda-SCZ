@@ -1,5 +1,7 @@
 import {
   InvalidCommandTypeError,
+  InvalidHolderRefError,
+  InvalidLineNoError,
   InvalidIdempotencyKeyError,
   InvalidInventoryIdError,
   InvalidLocationError,
@@ -8,8 +10,9 @@ import {
   InvalidReasonError,
   InvalidReorderLevelError,
 } from '../errors/inventory.errors.js';
-import { parseCommandType, RETRY_POLICY } from './command-values.js';
-import { CommandId, MovementId, VariantId } from './ids.vo.js';
+import { isReservationCommandType, parseCommandType, RETRY_POLICY } from './command-values.js';
+import { CommandId, MovementId, ReservationId, VariantId } from './ids.vo.js';
+import { assertLineNo, HolderRef } from './reservation-values.js';
 import {
   IdempotencyKey,
   Location,
@@ -90,5 +93,34 @@ describe('Tipos, identificadores y reintentos', () => {
   it('la espera entre reintentos crece de forma exponencial hasta 5 intentos', () => {
     expect(RETRY_POLICY.maxAttempts).toBe(5);
     expect([1, 2, 3].map(RETRY_POLICY.backoffMs)).toEqual([500, 1000, 2000]);
+  });
+});
+
+describe('Valores de la reserva', () => {
+  it('ReservationId valida el UUID', () => {
+    expect(() => ReservationId.of('x')).toThrow(InvalidInventoryIdError);
+    const value = ReservationId.generate().value;
+    expect(ReservationId.of(value.toUpperCase()).value).toBe(value);
+  });
+
+  it('HolderRef recorta y exige de 1 a 64 caracteres', () => {
+    expect(HolderRef.of(' ord-1 ').value).toBe('ord-1');
+    expect(HolderRef.of('x'.repeat(64)).value).toHaveLength(64);
+    for (const raw of ['', '   ', 'x'.repeat(65)]) {
+      expect(() => HolderRef.of(raw)).toThrow(InvalidHolderRefError);
+    }
+  });
+
+  it('assertLineNo exige un entero de 1 a 32767', () => {
+    expect([assertLineNo(1), assertLineNo(32767)]).toEqual([1, 32767]);
+    for (const n of [0, 1.5, 32768, Number.NaN]) {
+      expect(() => assertLineNo(n)).toThrow(InvalidLineNoError);
+    }
+  });
+
+  it('isReservationCommandType distingue los comandos de reserva y parseCommandType no los acepta', () => {
+    expect(isReservationCommandType('RESERVE')).toBe(true);
+    expect(isReservationCommandType('RECEIVE')).toBe(false);
+    expect(() => parseCommandType('RESERVE')).toThrow(InvalidCommandTypeError);
   });
 });

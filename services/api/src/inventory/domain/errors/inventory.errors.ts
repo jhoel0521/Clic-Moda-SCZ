@@ -52,6 +52,18 @@ export class InvalidCommandTypeError extends ValidationError {
   }
 }
 
+export class InvalidHolderRefError extends ValidationError {
+  constructor() {
+    super('El titular de la reserva debe tener entre 1 y 64 caracteres');
+  }
+}
+
+export class InvalidLineNoError extends ValidationError {
+  constructor() {
+    super('El número de línea debe ser un entero entre 1 y 32767');
+  }
+}
+
 export class StockInvariantError extends ValidationError {
   constructor(detail: string) {
     super(`El stock no puede quedar así: ${detail}`);

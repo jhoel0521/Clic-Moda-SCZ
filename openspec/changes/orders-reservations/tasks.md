@@ -265,7 +265,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
 
 ## 4. Dominio de la reserva
 
-- [ ] 4.1 [domain] Tipos de comando de reserva, estados, motivos e identificadores.
+- [x] 4.1 [domain] Tipos de comando de reserva, estados, motivos e identificadores.
   - Archivos: modifica `services/api/src/inventory/domain/value-objects/command-values.ts`, `services/api/src/inventory/domain/value-objects/ids.vo.ts` y `services/api/src/inventory/domain/errors/inventory.errors.ts`. Crea `services/api/src/inventory/domain/value-objects/reservation-values.ts`. Amplía `services/api/src/inventory/domain/value-objects/value-objects.spec.ts`.
   - Hace (D2 «`CommandType` no se amplía»; Ubicación, `inventory` *domain*):
     - En `command-values.ts`: `RESERVATION_COMMAND_TYPES = ['RESERVE', 'RELEASE', 'EXPIRE', 'SELL'] as const`, `type ReservationCommandType` e `isReservationCommandType(raw: string): raw is ReservationCommandType`. `REJECT_REASONS` suma `'NOT_APPLICABLE'`, `'NOT_DUE'` y `'LINE_ALREADY_HELD'`. `COMMAND_TYPES`, `CommandType` y `parseCommandType` no cambian.

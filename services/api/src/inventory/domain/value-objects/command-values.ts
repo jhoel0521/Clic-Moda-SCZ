@@ -4,6 +4,14 @@ import { InvalidCommandTypeError } from '../errors/inventory.errors.js';
 export const COMMAND_TYPES = ['RECEIVE', 'WITHDRAW', 'ADJUST'] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
 
+// Comandos de reserva: una unión aparte, porque `CommandType` es la clase de los movimientos del personal.
+export const RESERVATION_COMMAND_TYPES = ['RESERVE', 'RELEASE', 'EXPIRE', 'SELL'] as const;
+export type ReservationCommandType = (typeof RESERVATION_COMMAND_TYPES)[number];
+
+export function isReservationCommandType(raw: string): raw is ReservationCommandType {
+  return RESERVATION_COMMAND_TYPES.some((type) => type === raw);
+}
+
 export function parseCommandType(raw: string): CommandType {
   const found = COMMAND_TYPES.find((type) => type === raw.trim().toUpperCase());
   if (!found) throw new InvalidCommandTypeError(raw);
@@ -20,6 +28,9 @@ export const REJECT_REASONS = [
   'BELOW_RESERVED',
   'NO_CHANGE',
   'PROCESSING_FAILED',
+  'NOT_APPLICABLE',
+  'NOT_DUE',
+  'LINE_ALREADY_HELD',
 ] as const;
 export type RejectReason = (typeof REJECT_REASONS)[number];
 

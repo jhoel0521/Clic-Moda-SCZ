@@ -37,3 +37,15 @@ export class MovementId extends UuidValueObject {
     return new MovementId({ value });
   }
 }
+
+export class ReservationId extends UuidValueObject {
+  static generate(): ReservationId {
+    return new ReservationId({ value: UuidValueObject.fresh() });
+  }
+
+  static of(raw: string): ReservationId {
+    const value = UuidValueObject.parse(raw);
+    if (!value) throw new InvalidInventoryIdError('reserva', raw);
+    return new ReservationId({ value });
+  }
+}
