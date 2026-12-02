@@ -1254,7 +1254,7 @@ En este grupo, `controlador de pedidos` es `services/api/src/orders/infrastructu
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-create-api.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 13.5.
 
-- [ ] 13.7 [infrastructure] `GET /orders/:id`.
+- [x] 13.7 [infrastructure] `GET /orders/:id`.
   - Archivos: amplía `services/api/src/orders/infrastructure/http/orders.controller.ts` y crea `services/api/test/orders/orders-read-api.e2e-spec.ts`.
   - Hace (D11): `ATENCION`, `GERENTE` y `DESPACHO`; si quien consulta no tiene `ATENCION` ni `GERENTE`, `GetOrderUseCase` con `onlyPaid: true`. 200 con el pedido y `contact`; 404 `ORDER_NOT_FOUND`.
   - Pruebas: OL «Dispatch reads a paid order»; OL «Dispatch reads an unpaid order»; OL «Staff route shows the contact»; OL «Frozen reservation on an active line»; OL «Shape of a reserved order» (todos los campos de D11, con `createdBy`, las dos líneas `ACTIVE` con su reserva `ACTIVE` y su vencimiento, el total, intento 1 y los seis campos de pago y motivos nulos); OL «Error bodies» en la parte de consultar (404 con `error` `ORDER_NOT_FOUND`).

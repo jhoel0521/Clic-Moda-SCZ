@@ -1,9 +1,10 @@
 import { CurrentUser } from '@nestjs/authentication';
-import { Body, Controller, Headers, Post, Res } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, Post, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import type { User } from '../../../identity/domain/entities/user.entity.js';
 import { Roles } from '../../../identity/infrastructure/http/roles.decorator.js';
 import { GetOrderContactUseCase } from '../../application/use-cases/get-order-contact.use-case.js';
+import { GetOrderUseCase } from '../../application/use-cases/get-order.use-case.js';
 import { PlaceOrderUseCase } from '../../application/use-cases/place-order.use-case.js';
 import {
   type CreateOrderDto,
@@ -14,12 +15,17 @@ import {
   toPlaceOrderCommand,
 } from './orders.dto.js';
 
+// Quien no es de Atención ni Gerente (Despacho) solo ve pedidos pagados (D11).
+const seesAllOrders = (user: User): boolean =>
+  user.roles.some((role) => role.value === 'ATENCION' || role.value === 'GERENTE');
+
 // Rutas de pedidos del personal (D11). Solo valida la forma, llama al caso de uso y traduce el
 // resultado al código HTTP; el contacto lo suma `GetOrderContactUseCase` (D7).
 @Controller('orders')
 export class OrdersController {
   constructor(
     private readonly placeOrder: PlaceOrderUseCase,
+    private readonly getOrder: GetOrderUseCase,
     private readonly orderContact: GetOrderContactUseCase
   ) {}
 
@@ -36,5 +42,12 @@ export class OrdersController {
     );
     res.status(createStatusCode(result));
     return toOrderResponse(result.order, await this.orderContact.execute(result.order.id));
+  }
+
+  @Roles('ATENCION', 'GERENTE', 'DESPACHO')
+  @Get(':id')
+  async read(@Param('id') id: string, @CurrentUser() user: User): Promise<OrderResponseDto> {
+    const order = await this.getOrder.execute({ orderId: id, onlyPaid: !seesAllOrders(user) });
+    return toOrderResponse(order, await this.orderContact.execute(order.id));
   }
 }
