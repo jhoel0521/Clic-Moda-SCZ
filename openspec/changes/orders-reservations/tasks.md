@@ -754,7 +754,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Verifica: 1) `pnpm --dir services/api test src/customers/domain/value-objects/value-objects.spec.ts`; 2) el cierre.
   - Depende de: ninguna.
 
-- [ ] 7.2 [application] `RegisterCustomerUseCase`, `FindCustomerUseCase`, su fake y su contrato.
+- [x] 7.2 [application] `RegisterCustomerUseCase`, `FindCustomerUseCase`, su fake y su contrato.
   - Archivos: crea `services/api/src/customers/application/dtos/customer.dtos.ts`, `services/api/src/customers/application/use-cases/register-customer.use-case.ts`, `services/api/src/customers/application/use-cases/find-customer.use-case.ts`, `services/api/src/customers/application/use-cases/register-customer.use-case.spec.ts`, `services/api/src/customers/testing/in-memory-customers.repository.ts`, `services/api/src/customers/testing/customers-repository.contract.ts` (`customersRepositoryContract`) y `services/api/src/customers/testing/in-memory-customers.repository.spec.ts`.
   - Hace (D10):
     - `RegisterCustomerCommand { phone: string; name: string | null }` y `RegisterCustomerResult { customerId: string; phone: string; name: string | null }`.
