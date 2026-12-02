@@ -1091,7 +1091,7 @@ En este grupo, `módulo de pedidos` es `services/api/src/orders/orders.module.ts
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 11.3, 9.3, 1.4.
 
-- [ ] 11.5 [infrastructure] `SqlCatalogPricing`.
+- [x] 11.5 [infrastructure] `SqlCatalogPricing`.
   - Archivos: crea `services/api/src/orders/infrastructure/persistence/sql-catalog-pricing.ts`. Modifica `services/api/src/orders/orders.module.ts` (`CATALOG_PRICING`) y amplía `services/api/test/orders/typeorm-orders.e2e-spec.ts`.
   - Hace (D9): una consulta: `SELECT v.id, v.sku, p.name AS product_name, v.size, v.color, v.price_cents, COALESCE(s.on_hand - s.reserved, 0) AS available, (v.active AND ${PUBLISHED}) AS published FROM product_variants v JOIN products p ON p.id = v.product_id JOIN categories c ON c.id = p.category_id LEFT JOIN stock_levels s ON s.variant_id = v.id WHERE v.id = ANY($1::uuid[])`, con `PUBLISHED` de `services/api/src/catalog/infrastructure/persistence/published.sql.ts` y la variante pedida activa. Los ids que no son uuid se descartan antes.
   - Pruebas: corre `catalogPricingContract('SQL + Postgres', …)`; «una consulta por llamada» con `vi.spyOn(dataSource, 'query')` para 1 y 5 variantes.
