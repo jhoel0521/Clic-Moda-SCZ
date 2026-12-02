@@ -325,7 +325,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
   - Verifica: 1) `pnpm --dir services/api test src/inventory/domain/events/reservation-events.spec.ts`; 2) el cierre.
   - Depende de: 4.1.
 
-- [ ] 4.5 [domain] `ReservationPolicy.decide`, la tabla de efectos de D2.
+- [x] 4.5 [domain] `ReservationPolicy.decide`, la tabla de efectos de D2.
   - Archivos: crea `services/api/src/inventory/domain/reservation-policy.ts` y `services/api/src/inventory/domain/reservation-policy.spec.ts`.
   - Hace (D2 «Firmas», «Decisión pura y sentencias» y «Efecto de cada comando»):
     - Tipos:
