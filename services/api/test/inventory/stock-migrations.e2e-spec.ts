@@ -1,4 +1,5 @@
 import type { DataSource } from 'typeorm';
+import { truncateAll } from '../support/db.js';
 import { insertVariant } from './inventory-sql.js';
 import {
   legacyPair,
@@ -12,6 +13,7 @@ let db: DataSource;
 
 beforeAll(async () => {
   db = await newDataSource();
+  await truncateAll(db);
 });
 
 afterAll(async () => {

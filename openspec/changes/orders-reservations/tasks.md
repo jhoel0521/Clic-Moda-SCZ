@@ -174,7 +174,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
 
 ## 2. Migraciones
 
-- [ ] 2.1 [infrastructure] Migración `1794900000001-AddStockReservations` y su prueba.
+- [x] 2.1 [infrastructure] Migración `1794900000001-AddStockReservations` y su prueba.
   - Archivos: crea `services/api/src/shared/infrastructure/database/migrations/1794900000001-AddStockReservations.ts` (clase `AddStockReservations1794900000001`) y `services/api/test/inventory/reservation-migrations.e2e-spec.ts`. Modifica `services/api/test/inventory/stock-migrations.e2e-spec.ts` (`beforeAll`, línea 13).
   - Hace (D2 «Esquema», D12 punto 1). La primera línea es `import type { MigrationInterface, QueryRunner } from 'typeorm'` (ARCHITECTURE.md §8). Las sentencias van en arreglos `UP` y `DOWN`, como en `1794800000002-AddTypeCodeToStock.ts`.
     - `stock_commands`:
