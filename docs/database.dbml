@@ -110,8 +110,8 @@ Table stock_commands {
   id uuid [pk]
   seq bigint [unique, not null, note: 'orden de llegada (identidad de PostgreSQL)']
   variant_id uuid [not null]
-  type varchar(10) [not null, note: 'la clase: RECEIVE | WITHDRAW | ADJUST (decide cómo cambia el stock)']
-  type_code varchar(30) [not null, note: 'el tipo (motivo) de movement_types; los comandos anteriores quedaron con el de sistema de su clase']
+  type varchar(10) [not null, note: 'la clase: RECEIVE | WITHDRAW | ADJUST (decide cómo cambia el stock) o, en los comandos de reserva, RESERVE | RELEASE | EXPIRE | SELL']
+  type_code varchar(30) [note: 'el tipo (motivo) de movement_types; los comandos anteriores quedaron con el de sistema de su clase. Nulo exactamente en RESERVE, RELEASE y EXPIRE (no son movimientos del kardex); SELL usa SALE']
   quantity integer [not null]
   reason varchar(200) [not null]
   operator text [not null]
@@ -124,7 +124,10 @@ Table stock_commands {
   accepted_at timestamptz [not null]
   resolved_at timestamptz [note: 'nulo si y solo si está PENDING']
   movement_id uuid
-  Note: 'Cola de comandos de stock; se resuelve en una transacción por comando'
+  reservation_id uuid [note: 'no nulo exactamente en RESERVE, RELEASE, EXPIRE y SELL; sin clave foránea: lo genera orders']
+  holder_ref varchar(64) [note: 'el titular (el id del pedido); no nulo solo en RESERVE']
+  line_no smallint [note: 'la línea del titular; no nulo solo en RESERVE']
+  Note: 'Cola de comandos de stock; se resuelve en una transacción por comando. Los comandos de reserva comparten la tabla y el carril de cada variante'
 }
 
 Table stock_movements {
@@ -262,6 +265,106 @@ Table product_photos {
 
 Ref: media_assets.id < media_variants.asset_id [delete: cascade]
 Ref: products.id < product_photos.product_id [delete: cascade]
+
+// ==========================================
+// RESERVAS, CLIENTAS, PEDIDOS Y CARRITOS
+// (implementado: migraciones 1794900000001, 1794900000002 y 1794900000003)
+// ==========================================
+
+Table stock_reservations {
+  id uuid [pk, note: 'el id de la reserva que genera orders']
+  variant_id uuid [not null]
+  holder_ref varchar(64) [note: 'el titular (el id del pedido); nulo solo en la fila de cierre previo']
+  line_no smallint [note: 'la línea del titular; nulo solo en la fila de cierre previo']
+  units integer [not null, note: 'CHECK >= 0; 0 en la fila de cierre previo']
+  status varchar(10) [not null, note: 'ACTIVE | FROZEN | SOLD | RELEASED | EXPIRED | REJECTED']
+  reject_reason varchar(20) [note: 'INSUFFICIENT_STOCK | LINE_ALREADY_HELD | PROCESSING_FAILED; no nulo si y solo si está REJECTED']
+  sale_failed boolean [not null, default: false, note: 'un SELL de esta reserva agotó sus reintentos']
+  expire_attempts integer [not null, default: 0, note: 'la generación del próximo EXPIRE de su vencimiento actual; CHECK entre 0 y 999999']
+  expire_retry_at timestamptz [note: 'desde cuándo puede encolarse el próximo EXPIRE; nulo si ya puede']
+  expires_at timestamptz [note: 'obligatorio en ACTIVE']
+  frozen_until timestamptz [note: 'obligatorio en FROZEN']
+  resolved_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  Indexes {
+    expires_at [note: 'parcial: solo ACTIVE; lo usa el barrido']
+    frozen_until [note: 'parcial: solo FROZEN; lo usa el barrido']
+    holder_ref
+    (holder_ref, line_no) [unique, note: 'parcial: solo ACTIVE, FROZEN y SOLD; una línea no se aparta ni se vende dos veces']
+  }
+  Note: 'Una fila por reserva. Se escribe al procesar RESERVE (o el RELEASE de un cierre previo). Los estados REJECTED, SOLD, RELEASED y EXPIRED son finales'
+}
+
+Table customers {
+  id uuid [pk]
+  phone varchar(16) [unique, not null, note: 'formato E.164']
+  name varchar(80)
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+}
+
+Table orders {
+  id uuid [pk]
+  number bigint [unique, not null, note: 'creciente y legible; identidad de PostgreSQL, puede tener huecos']
+  customer_id uuid [not null]
+  source varchar(5) [not null, note: 'AGENT | STAFF']
+  status varchar(10) [not null, note: 'RESERVING | RESERVED | CONFIRMING | PAID | CANCELLED | EXPIRED | REJECTED']
+  delivery_mode varchar(8) [not null, note: 'DELIVERY | PICKUP']
+  ref varchar(32) [note: 'enlace o campaña de origen; CHECK de formato']
+  recipient_name varchar(80)
+  attempt smallint [not null, note: 'CHECK >= 1; un pago tardío empieza un intento nuevo']
+  status_since timestamptz [not null, note: 'desde cuándo está en su estado; solo cambia con el estado']
+  payment_claimed_at timestamptz [note: 'se fija una vez y no se borra']
+  payment_claimed_by uuid
+  paid_at timestamptz
+  reject_reason varchar(30) [note: 'INSUFFICIENT_STOCK | PROCESSING_FAILED | LINE_ALREADY_HELD']
+  expire_reason varchar(30) [note: 'TTL | SALE_NOT_APPLIED | LATE_PAYMENT_NO_STOCK | STOCK_PROCESSING_FAILED | RESERVING_TIMEOUT']
+  attention_reason varchar(30) [note: 'el caso abierto: PAYMENT_TO_CONFIRM | LATE_PAYMENT_NO_STOCK | SALE_NOT_APPLIED | STOCK_PROCESSING_FAILED | RESERVING_TIMEOUT | EXPIRED_WITH_PAYMENT | SALE_AFTER_CLOSE | CANCELLED_WITH_PAYMENT | PAYMENT_ON_CLOSED_ORDER']
+  cart_code char(8) [note: 'el código de carrito con el que se creó']
+  created_by uuid [note: 'la persona que lo creó; nulo si lo creó el agente']
+  idempotency_key varchar(64) [unique, not null]
+  request_hash char(64) [not null, note: 'sha256 del contenido; distingue un reintento de un conflicto']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  Indexes {
+    (customer_id, status) [note: 'lo usa el conteo del tope de pares']
+  }
+}
+
+Table order_lines {
+  order_id uuid [not null]
+  line_no smallint [not null, note: 'CHECK >= 1']
+  variant_id uuid [not null]
+  units integer [not null, note: 'CHECK > 0']
+  price_cents integer [not null, note: 'el precio del servidor al crear el pedido; CHECK > 0']
+  sku citext [not null]
+  reservation_id uuid [unique, not null, note: 'la reserva vigente de la línea']
+  reservation_status varchar(10) [not null, note: 'REQUESTED | ACTIVE | SOLD | RELEASED | EXPIRED | REJECTED']
+  reject_reason varchar(20) [note: 'INSUFFICIENT_STOCK | LINE_ALREADY_HELD | PROCESSING_FAILED']
+  Indexes {
+    (order_id, line_no) [pk]
+  }
+}
+
+Table carts {
+  code char(8) [pk, note: 'base32 de Crockford, 40 bits aleatorios']
+  lines jsonb [not null]
+  ref varchar(32) [note: 'CHECK de formato; pasa al pedido']
+  expires_at timestamptz [not null]
+  consumed_at timestamptz [note: 'se consume al crear el pedido']
+  order_id uuid [note: 'sin clave foránea: el código se consume antes de insertar el pedido, en la misma transacción']
+  created_at timestamptz [not null, default: `now()`]
+  Indexes {
+    expires_at
+  }
+  Note: 'Carrito emitido por la tienda. Los vencidos sin usar se purgan al emitir otro; los consumidos se conservan'
+}
+
+Ref: product_variants.id < stock_reservations.variant_id
+Ref: customers.id < orders.customer_id
+Ref: orders.id < order_lines.order_id
+Ref: product_variants.id < order_lines.variant_id
 
 // ==========================================
 // RELACIONES (FOREIGN KEYS)
