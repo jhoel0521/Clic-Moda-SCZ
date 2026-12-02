@@ -1173,7 +1173,7 @@ En las e2e de este grupo cada `it` tiene un plazo de 30 000 ms, y la app arranca
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-flow.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 12.3.
 
-- [ ] 12.5 [infrastructure] e2e del pedido: cierre previo, entregas fuera de orden y motivos del ciclo.
+- [x] 12.5 [infrastructure] e2e del pedido: cierre previo, entregas fuera de orden y motivos del ciclo.
   - Archivos: crea `services/api/test/orders/order-preclose.e2e-spec.ts`.
   - Hace: como 12.4, más `delayDeliveries` y `releaseDeliveries` (tarea 0.4), y un `FakeClock` en `CLOCK` para vencer.
   - Pruebas: SR «Release that arrives before its reservation» provocado (la entrega de `order.placed` a `inventory.order-events` se corre 1 h con `delayDeliveries`, se cancela el pedido y `drainAll`, se devuelve con `releaseDeliveries` y `drainAll`: el `RESERVE` queda `NOT_APPLICABLE` y `reserved` en 0); SR «Reasons and operators of a full cycle» (un pedido creado y pagado, otro `RESERVED` cancelado, y la reserva de un tercero vencida con `expireNow`: motivos y operadores de los cuatro comandos).
