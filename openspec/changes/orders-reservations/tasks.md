@@ -1180,7 +1180,7 @@ En las e2e de este grupo cada `it` tiene un plazo de 30 000 ms, y la app arranca
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-preclose.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 12.4, 0.4.
 
-- [ ] 12.6 [infrastructure] e2e del pedido: fallos de procesamiento y ventas parciales.
+- [x] 12.6 [infrastructure] e2e del pedido: fallos de procesamiento y ventas parciales.
   - Archivos: crea `services/api/test/orders/order-failures.e2e-spec.ts`.
   - Hace: trabajadores apagados, ayudas de 12.3 y, para agotar un comando, `app.get(STOCK_COMMAND_PROCESSING).processNext(throwsFor(variante), futuro)` con un `futuro` que avanza 1 h por vuelta hasta `null`, y `drainAll` para lo demás.
   - Pruebas: OL «Reservation processing failed without payment»; OL «Stock processing failed with a claimed payment»; OL «Partial sale then late payment» (termina `PAID` con dos movimientos `SALE`); OL «Sale that arrives after the sale failure», en el orden del escenario (con el despachador apagado: primero se agota el `SELL` de la línea 2, después se entrega `reservation.sale_rejected`, después se procesa el `SELL` de la línea 1 y al final se entrega `reservation.sold`; se ordenan las entregas con `delayDeliveries` y `releaseDeliveries`): dos `order.attention_required`, `SALE_NOT_APPLIED` y después `SALE_AFTER_CLOSE`; OL «Line already held by a sold reservation» (el aviso `reservation.sold` se pierde con `failingSubscriber('orders.reservation-events')` y `exhaustDeliveries`).
