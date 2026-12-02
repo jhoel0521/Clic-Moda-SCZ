@@ -7,7 +7,6 @@ import type {
 } from '../../application/ports/inventory.ports.js';
 import type { StockCommand } from '../../domain/entities/stock-command.entity.js';
 import { EventOutbox } from '../../../shared/infrastructure/events/event-outbox.js';
-import { StockApplied } from '../../domain/events/stock-applied.event.js';
 import { StockLevel } from '../../domain/entities/stock-level.entity.js';
 import { StockMovement } from '../../domain/entities/stock-movement.entity.js';
 import { RETRY_POLICY, type RejectReason } from '../../domain/value-objects/command-values.js';
@@ -15,6 +14,7 @@ import { NS_PROCESS } from '../../../shared/infrastructure/database/advisory-loc
 import { MovementId } from '../../domain/value-objects/ids.vo.js';
 import { ReorderLevel } from '../../domain/value-objects/stock-values.vo.js';
 import { type CommandRow, type LevelRow, rowsOf, toCommand, toLevel } from './inventory.rows.js';
+import { recordStockApplied, writeMovement } from './stock-writes.js';
 
 interface Candidate {
   id: string;
@@ -81,6 +81,16 @@ export class TypeOrmStockProcessingAdapter implements StockCommandProcessingPort
     if (!rows[0]) return null;
     const command = toCommand(rows[0]);
     attempt.count = await this.countAttempt(command);
+    return this.processMovement(manager, command, decide, now);
+  }
+
+  // Lo que sigue al reclamo de un comando de movimiento: decidir y aplicar o rechazar.
+  private async processMovement(
+    manager: EntityManager,
+    command: StockCommand,
+    decide: StockDecider,
+    now: Date
+  ): Promise<ProcessedCommand> {
     const decision = decide(command, await this.levelOf(manager, command));
     return decision.kind === 'REJECT'
       ? this.reject(manager, command, decision.reason, now)
@@ -128,8 +138,8 @@ export class TypeOrmStockProcessingAdapter implements StockCommandProcessingPort
   ): Promise<ProcessedCommand> {
     const level = await this.changeStock(manager, command, delta, now);
     const movement = this.movementFor(command, delta, now, level.onHand);
-    await this.writeMovement(manager, movement);
-    await this.recordEvent(manager, movement, level.reserved);
+    await writeMovement(manager, movement);
+    await recordStockApplied(manager, this.outbox, movement, level.reserved);
     await manager.query(
       `UPDATE stock_commands SET status = 'APPLIED', movement_id = $2, resolved_at = $3
        WHERE id = $1 AND status = 'PENDING'`,
@@ -137,40 +147,6 @@ export class TypeOrmStockProcessingAdapter implements StockCommandProcessingPort
     );
     command.apply(movement.id, now);
     return { command, movement, outcome: 'APPLIED' };
-  }
-
-  // El hecho se guarda en la MISMA transacción que el cambio: existen los dos o ninguno.
-  private async recordEvent(
-    manager: EntityManager,
-    movement: StockMovement,
-    reserved: number
-  ): Promise<void> {
-    const event = StockApplied.of(movement, reserved);
-    await this.outbox.publish(manager, {
-      type: event.type,
-      aggregateId: event.aggregateId,
-      payload: event.toPayload() as unknown as Record<string, unknown>,
-      occurredAt: movement.occurredAt,
-    });
-  }
-
-  private async writeMovement(manager: EntityManager, movement: StockMovement): Promise<void> {
-    await manager.query(
-      `INSERT INTO stock_movements (id, variant_id, command_id, type, delta, reason, operator, occurred_at, type_code, balance_after)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-      [
-        movement.id.value,
-        movement.variantId.value,
-        movement.commandId.value,
-        movement.type,
-        movement.delta,
-        movement.reason.value,
-        movement.operator.value,
-        movement.occurredAt,
-        movement.typeCode.value,
-        movement.balanceAfter,
-      ]
-    );
   }
 
   // Actualización condicional: la base nunca deja el stock negativo ni por debajo de lo reservado.
@@ -220,19 +196,8 @@ export class TypeOrmStockProcessingAdapter implements StockCommandProcessingPort
   // Fallo transitorio: reprograma con espera creciente; al agotar los intentos, REJECTED.
   private async failed(id: string, attempts: number, now: Date): Promise<ProcessedCommand> {
     const exhausted = attempts >= RETRY_POLICY.maxAttempts;
-    if (exhausted) {
-      await this.dataSource.query(
-        `UPDATE stock_commands SET status = 'REJECTED', reject_reason = 'PROCESSING_FAILED', resolved_at = $2
-         WHERE id = $1 AND status = 'PENDING'`,
-        [id, now]
-      );
-    } else {
-      const retryAt = new Date(now.getTime() + RETRY_POLICY.backoffMs(attempts));
-      await this.dataSource.query('UPDATE stock_commands SET available_at = $2 WHERE id = $1', [
-        id,
-        retryAt,
-      ]);
-    }
+    if (exhausted) await this.markExhausted(id, now);
+    else await this.scheduleRetry(id, new Date(now.getTime() + RETRY_POLICY.backoffMs(attempts)));
     const rows: CommandRow[] = await this.dataSource.query(
       'SELECT * FROM stock_commands WHERE id = $1',
       [id]
@@ -242,5 +207,20 @@ export class TypeOrmStockProcessingAdapter implements StockCommandProcessingPort
       movement: null,
       outcome: exhausted ? 'REJECTED' : 'RETRY',
     };
+  }
+
+  private async markExhausted(id: string, now: Date): Promise<void> {
+    await this.dataSource.query(
+      `UPDATE stock_commands SET status = 'REJECTED', reject_reason = 'PROCESSING_FAILED', resolved_at = $2
+       WHERE id = $1 AND status = 'PENDING'`,
+      [id, now]
+    );
+  }
+
+  private async scheduleRetry(id: string, availableAt: Date): Promise<void> {
+    await this.dataSource.query('UPDATE stock_commands SET available_at = $2 WHERE id = $1', [
+      id,
+      availableAt,
+    ]);
   }
 }

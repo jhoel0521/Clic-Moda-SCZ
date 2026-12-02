@@ -470,7 +470,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 5.4.
 
-- [ ] 5.6 [infrastructure] Partir el adaptador de procesamiento sin cambiar su comportamiento.
+- [x] 5.6 [infrastructure] Partir el adaptador de procesamiento sin cambiar su comportamiento.
   - Archivos: crea `services/api/src/inventory/infrastructure/persistence/stock-writes.ts`. Modifica `services/api/src/inventory/infrastructure/persistence/typeorm-stock-processing.adapter.ts`.
   - Hace (design, Context «Funciones cortas»; D2 «Ubicación del código»). Refactor puro, para que las tareas 5.7 a 5.14 sumen funciones nuevas sin alargar las existentes:
     - Mueve `writeMovement` (línea 163) y `recordEvent` (línea 149) del adaptador a funciones exportadas de `stock-writes.ts`: `writeMovement(manager: EntityManager, movement: StockMovement): Promise<void>` y `recordStockApplied(manager: EntityManager, outbox: EventOutbox, movement: StockMovement, reserved: number): Promise<void>`, con el mismo SQL. El adaptador las importa. Las usará también la venta (tarea 5.12).
