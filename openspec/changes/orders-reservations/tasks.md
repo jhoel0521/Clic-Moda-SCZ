@@ -17,6 +17,7 @@
 - **Funciones de 25 líneas.** El lint (`services/api/.oxlintrc.json`) impone 25 líneas como máximo por función, sin líneas en blanco ni comentarios, también en las pruebas. `failed()` (`typeorm-stock-processing.adapter.ts:227-251`) ya mide 25 e `inTransaction` (`:74-94`) 21: lo que se les suma va en funciones nuevas, una por tipo o fase. Un `describe` con muchos casos se parte en funciones `xxxCases(make)` como `basicCases` y `retryCases` de `services/api/src/inventory/testing/stock-command-processing.contract.ts`, y una fábrica de contratos que crece se parte igual. Cada tarea dice dónde se parte lo que crece.
 - **Capas.** `domain` no importa frameworks y `application` solo importa `@nestjs/common` y el dominio (lo revisa el lint). Que un contexto no importe código de otro fuera de un adaptador de infraestructura es una regla del design (D1) que el lint no comprueba: la revisa quien hace la tarea. `src/<contexto>/testing/` (fakes y contratos) queda fuera de las capas (`services/api/ARCHITECTURE.md` §8); por eso un fake de `orders/testing` puede usar piezas de `customers/testing` (tarea 9.5). Las tareas que solo tocan esa carpeta llevan la etiqueta `[testing]`, y las de documentación, `[documentación]`.
 - **Paralelismo.** Dos tareas corren a la vez solo en árboles de trabajo separados (`git worktree add`), cada una en su rama. Cada árbol nuevo corre `pnpm install:all` antes de empezar. Quien reparte las tareas integra cada rama en `feat/orders-reservations` (merge sin force-push) antes de lanzar la tarea que depende de ella. En un mismo árbol el hook de un agente ve los cambios sin confirmar de otro.
+- **Párrafo de grupo.** Algunos grupos empiezan con un párrafo que fija valores comunes de sus pruebas (plazos, arranque de la app) y nombres de ayudas. Ese párrafo vale para todas las tareas del grupo y se entrega junto con cada una; las rutas de los archivos que una tarea toca están siempre completas en su «Archivos».
 - **Si el texto de una tarea choca con el código o con `design.md`**, se para y se informa; no se decide por cuenta propia.
 
 ### Orden de los grupos
@@ -65,7 +66,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
     - «startApp con env cambia la configuración que ve la app»: `startApp({ env: { STOCK_QUEUE_WORKER: 'on', STOCK_QUEUE_POLL_MS: '777' } })`, `app.get(ConfigService).get('STOCK_QUEUE_WORKER')` es `'on'` (el entorno de prueba lo fuerza a `off`, así que la prueba falla si la anulación no funciona) y `get('STOCK_QUEUE_POLL_MS')` es `777`. Este caso comprueba también que con `STOCK_QUEUE_WORKER='on'` arranca `StockCommandProcessor`: `app.get(StockCommandProcessor)` existe y la app se cierra sin error. Cierra la app.
     - «overrides se aplica antes de compilar»: con `overrides: [{ token: EventSubscriberRegistry, useValue: registroDePrueba }]`, `app.get(EventSubscriberRegistry)` es `registroDePrueba`.
     - «beforeInit corre antes de iniciar»: con `vi.spyOn(EventDispatcher.prototype, 'onApplicationBootstrap')` que anota `'bootstrap'` en una lista y un `beforeInit` que anota `'beforeInit'`, la lista queda `['beforeInit', 'bootstrap']`.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/support/harness.e2e-spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts`; 3) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/support/harness.e2e-spec.ts` (base levantada); 2) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts`; 3) el cierre.
   - Depende de: 0.1.
 
 - [ ] 0.3 [infrastructure] Ayudas para avanzar el trabajo y sembrar stock.
@@ -79,7 +80,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
     - corre `resetCatalog(app)` y `stockedVariant(app, 0)`;
     - encola con `app.get(EnqueueStockCommandUseCase).execute(new EnqueueStockCommand(variantId, 'RECEIVE', 3, 'Prueba harness', 'u-1'))` y corre `drainAll(app)`;
     - el comando queda `APPLIED`, `stock_levels.on_hand` vale 3, el suscriptor recibió un `stock.applied` y `SELECT count(*) FROM event_deliveries WHERE status = 'pending'` vale 0.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/support/harness.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/support/harness.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 0.2.
 
 - [ ] 0.4 [infrastructure] Suscriptor de prueba que falla y ayudas para mover entregas.
@@ -90,7 +91,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
     - `releaseDeliveries(app, subscriber: string, at: Date)`: `UPDATE event_deliveries SET available_at = $2 WHERE subscriber = $1 AND status = 'pending'`.
     - `exhaustDeliveries(app, subscriber: string)`: llama a `dispatchOnce` con la hora de `CLOCK` adelantada 1 h por vuelta hasta que no queden entregas `pending` de ese suscriptor (requiere que el suscriptor falle). `CLOCK` se importa del mismo lugar que en `work.ts`.
   - Pruebas: en `harness.e2e-spec.ts`, con `failingSubscriber('prueba.falla')` registrado en `beforeInit`, un evento publicado y `exhaustDeliveries`: la entrega queda `needs_review` con 5 intentos y `calls` vale 5; `delayDeliveries` corre `available_at` y `drainAll` ya no la entrega.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/support/harness.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/support/harness.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 0.3.
 
 ## 1. Configuración y piezas compartidas
@@ -117,7 +118,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
       - SR «Shortest settings of the gate tests start»: con `RESERVATION_TTL_SECONDS=6` y `ORDER_RESERVING_TIMEOUT_SECONDS=5`, `compileConfig()` resuelve.
       - OL «Out-of-range order settings stop the start»: `ORDER_MAX_PAIRS_PER_CUSTOMER` en `0`, `21` y `dos`, `ORDER_SETTLE_WAIT_MS` en `-1` y `15001`, `ORDER_RESERVING_TIMEOUT_SECONDS` en `4` y `3601`, y el par `ORDER_RESERVING_TIMEOUT_SECONDS=120` con `RESERVATION_TTL_SECONDS=120`, cuyo error nombra las dos.
       - CC «Out-of-range cart settings stop the start»: `CART_MAX_LINES` en `0`, `51` y `diez`, `CART_MAX_UNITS` en `0` y `51`, `CART_TTL_SECONDS` en `59` y `604801`, `CART_ISSUE_LIMIT` en `0` y `1001`, y `CART_ISSUE_WINDOW_SECONDS` en `0` y `86401`.
-  - Verifica: 1) `pnpm --dir services/api test src/shared/infrastructure/config/env.schema.spec.ts`; 2) `pnpm --dir services/api test:e2e test/config.e2e-spec.ts`; 3) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test src/shared/infrastructure/config/env.schema.spec.ts`; 2) `pnpm --dir services/api test:e2e test/config.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: ninguna.
 
 - [ ] 1.2 [shared] `configureHttp` compartida entre `main.ts` y las pruebas, con `TRUST_PROXY`.
@@ -134,8 +135,8 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
       - CC «How TRUST_PROXY is read»: sin definir (`env` sin `TRUST_PROXY`), con `'loopback'` y con `'true'`, `ip` es `'203.0.113.7'`; con `'false'`, `ip` no es `'203.0.113.7'` (es la dirección de la misma máquina).
       - CC «TRUST_PROXY with hops, subnets and lists»: con `'1'` y con `'127.0.0.1,10.0.0.5'`, `ip` es `'203.0.113.7'`; con `'10.0.0.0/8'`, `ip` no es `'203.0.113.7'`.
       - CC «Untrusted forwarded header is warned once»: con `'false'` y `vi.spyOn(Logger.prototype, 'warn')`, dos peticiones con la cabecera dejan una sola llamada.
-      - Que el límite de carritos cuente esa IP lo prueba la tarea 13.3 (CC «Client IP behind the shop server»).
-  - Verifica: 1) `pnpm --dir services/api test src/shared/infrastructure/http/configure-http.spec.ts`; 2) `pnpm --dir services/api test:e2e test/shared/configure-http.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/config.e2e-spec.ts`; 4) `pnpm --dir services/api test:e2e test/identity/auth-login.e2e-spec.ts` (`trust proxy` cambia `request.ip` también en el inicio de sesión; debe seguir pasando); 5) el cierre.
+      - Que el límite de carritos cuente esa IP lo prueba la tarea 13.3.
+  - Verifica: 1) `pnpm --dir services/api test src/shared/infrastructure/http/configure-http.spec.ts`; 2) `pnpm --dir services/api test:e2e test/shared/configure-http.e2e-spec.ts` (base levantada); 3) `pnpm --dir services/api test:e2e test/config.e2e-spec.ts`; 4) `pnpm --dir services/api test:e2e test/identity/auth-login.e2e-spec.ts` (`trust proxy` cambia `request.ip` también en el inicio de sesión; debe seguir pasando); 5) el cierre.
   - Depende de: 1.1, 0.2.
 
 - [ ] 1.3 [shared] Mover el reloj a `shared` y crear la ayuda de espera `SLEEP`, con sus usos en el mismo commit.
@@ -154,21 +155,21 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
     - `FakeSleep` (`fake-sleep.ts`): `new FakeSleep(clock: FakeClock)`, con `readonly sleep: Sleep` que avanza el reloj en `ms`, guarda `ms` en `pauses: number[]` y resuelve enseguida, y no espera nada si la señal ya está abortada. `SLEEP` no es un puerto y no lleva contrato (D7).
     - `clockContract(label, make)`, donde `make` devuelve `{ clock: ClockPort; pass(ms: number): Promise<void> }`.
   - Pruebas: `clock.spec.ts` corre `clockContract` contra `FakeClock` (con `pass` igual a `advance`) y contra `SystemClock` (con `pass` igual a una espera real de `ms`). Casos del contrato: «dos lecturas seguidas nunca retroceden» y «tras `pass(20)` la hora avanzó al menos 20 ms». Caso solo del fake: «sin `advance` la hora no cambia» (tabla «Pruebas de contrato por puerto», fila `ClockPort`). En el mismo spec: `new FakeSleep(clock).sleep(500)` adelanta el reloj 500 ms y deja `pauses` en `[500]`; `sleep(30_000, señal)` de producción con la señal abortada a los 10 ms resuelve sin error en menos de 1000 ms.
-  - Verifica: 1) `pnpm --dir services/api test src/shared/testing/clock.spec.ts`; 2) `pnpm --dir services/api test`; 3) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts` (la app arranca con `CLOCK` de `ClockModule`); 4) `pnpm --dir services/api test:e2e test/support/harness.e2e-spec.ts` (`drainAll` y `exhaustDeliveries` con el import nuevo); 5) `grep -rn "inventory/infrastructure/clock" services/api/src services/api/test` y `grep -n "FakeClock" services/api/src/inventory/testing/fakes.ts` no devuelven nada; 6) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test src/shared/testing/clock.spec.ts`; 2) `pnpm --dir services/api test`; 3) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts` (base levantada) (la app arranca con `CLOCK` de `ClockModule`); 4) `pnpm --dir services/api test:e2e test/support/harness.e2e-spec.ts` (`drainAll` y `exhaustDeliveries` con el import nuevo); 5) `grep -rn "inventory/infrastructure/clock" services/api/src services/api/test` y `grep -n "FakeClock" services/api/src/inventory/testing/fakes.ts` no devuelven nada; 6) el cierre.
   - Depende de: 0.3, 0.4.
 
 - [ ] 1.4 [shared] Espacios de candado consultivo en un solo archivo.
   - Archivos: crea `services/api/src/shared/infrastructure/database/advisory-locks.ts` y `services/api/src/shared/infrastructure/database/advisory-locks.spec.ts`. Quita `NS_ENQUEUE` y `NS_PROCESS` con su comentario de `services/api/src/inventory/infrastructure/persistence/inventory.rows.ts:106-109`. Cambia los imports en `services/api/src/inventory/infrastructure/persistence/typeorm-stock-commands.repository.ts:11` y `services/api/src/inventory/infrastructure/persistence/typeorm-stock-processing.adapter.ts:16-23`.
   - Hace: `export const NS_ENQUEUE = 1`, `NS_PROCESS = 2`, `NS_ORDER_CUSTOMER = 3` y `NS_ORDER_IDEMPOTENCY = 4`, con el comentario sobre por qué encolar y procesar no comparten clave (D8, «Los espacios de candado»). `NS_ORDER_CUSTOMER` y `NS_ORDER_IDEMPOTENCY` quedan sin usar hasta la tarea 11.3; oxlint no marca exportaciones sin uso.
   - Pruebas: `advisory-locks.spec.ts` comprueba los cuatro valores exactos y que son distintos entre sí.
-  - Verifica: 1) `pnpm --dir services/api test src/shared/infrastructure/database/advisory-locks.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 3) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test src/shared/infrastructure/database/advisory-locks.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: ninguna.
 
 - [ ] 1.5 [infrastructure] Fragmento SQL `PUBLISHED` exportado.
   - Archivos: crea `services/api/src/catalog/infrastructure/persistence/published.sql.ts`. Modifica `services/api/src/catalog/infrastructure/persistence/sql-public-catalog.reader.ts`: borra la constante local de las líneas 14-17 e importa la nueva.
   - Hace: `export const PUBLISHED`, con el mismo texto y comentario que hoy (producto activo, categoría activa y al menos una variante activa; usa los alias `p` y `c`). La usará `SqlCatalogPricing` (tarea 11.5, D9).
   - Pruebas: sin prueba nueva. La e2e del catálogo público cubre las cuatro consultas que usan el fragmento.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/catalog/public-catalog.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/catalog/public-catalog.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: ninguna.
 
 ## 2. Migraciones
@@ -197,7 +198,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
     - «type_code nulo solo en RESERVE, RELEASE y EXPIRE»: un `RECEIVE` sin `type_code` y un `RESERVE` con `type_code = 'SALE'` se rechazan con `CK_stock_commands_type_code`; un `SELL` con `'SALE'` y sin titular ni línea se acepta.
     - «coherencia de stock_reservations»: una `REJECTED` sin `reject_reason` y una `ACTIVE` con `reject_reason` se rechazan; `sale_failed` vale `false` y `expire_attempts` vale 0 por defecto; `expire_attempts` de 1000000 y de -1 se rechazan con `CK_stock_reservations_expire_attempts`; una `ACTIVE` sin `expires_at` se rechaza; una `ACTIVE` sin `holder_ref` se rechaza; una `RELEASED` con 0 unidades y sin titular se acepta; dos `ACTIVE` con el mismo `(holder_ref, line_no)` se rechazan con `UQ_stock_reservations_line`.
     - «el down se niega con un comando de reserva y restaura sin ellos»: con un `RESERVE` válido, `undoUntil(db, 'AddStockReservations1794900000001')` falla con `/1 comandos de reserva/`; tras borrarlo, deshace, y `information_schema.columns` dice `is_nullable = 'NO'` para `stock_commands.type_code`.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/inventory/reservation-migrations.e2e-spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/stock-migrations.e2e-spec.ts` (deshace por encima de esta migración; vuelve a correr MT «Existing data stays valid»); 3) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 4) la suite completa `pnpm --dir services/api test:e2e`, para comprobar que `stock-migrations` pasa también después de las demás; 5) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/inventory/reservation-migrations.e2e-spec.ts` (base levantada); 2) `pnpm --dir services/api test:e2e test/inventory/stock-migrations.e2e-spec.ts` (deshace por encima de esta migración; vuelve a correr MT «Existing data stays valid»); 3) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 4) la suite completa `pnpm --dir services/api test:e2e`, para comprobar que `stock-migrations` pasa también después de las demás; 5) el cierre.
   - Depende de: ninguna.
 
 - [ ] 2.2 [infrastructure] Migración `1794900000002-CreateCustomers`.
@@ -210,7 +211,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
   - Pruebas:
     - `order-migrations.e2e-spec.ts`: «columnas de customers»: `information_schema.columns` de `customers` coincide con la lista de arriba; «teléfono único»: dos filas con el mismo teléfono se rechazan con `UQ_customers_phone`; «se deshace y se rehace»: `undoUntil(db, 'CreateCustomers1794900000002')` deja sin la tabla `customers` y `restoreMigrations` la recrea.
     - `harness.e2e-spec.ts`, caso «resetCatalog vacía customers»: inserta una fila en `customers`, corre `resetCatalog(app)` y la tabla queda en 0.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-migrations.e2e-spec.ts`; 2) `pnpm --dir services/api test:e2e test/support/harness.e2e-spec.ts`; 3) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-migrations.e2e-spec.ts` (base levantada); 2) `pnpm --dir services/api test:e2e test/support/harness.e2e-spec.ts`; 3) el cierre.
   - Depende de: 2.1, 0.3.
 
 - [ ] 2.3 [infrastructure] Migración `1794900000003-CreateOrders` (pedidos, líneas y carritos) y tablas que vacían las pruebas.
@@ -244,7 +245,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
       - «índices de orders»: `SELECT indexname FROM pg_indexes WHERE tablename = 'orders'` contiene `IDX_orders_customer_status` y ningún otro índice que no sea de una clave primaria o única.
       - «se deshace y se rehace»: `undoUntil(db, 'CreateOrders1794900000003')` deja sin las tablas `orders`, `order_lines` ni `carts`, y `restoreMigrations` las recrea.
     - `harness.e2e-spec.ts`, caso «resetCatalog vacía las tablas nuevas»: inserta una fila en `customers`, `orders`, `order_lines`, `carts` y `stock_reservations` (las de líneas y reservas con una variante de `insertVariant`), corre `resetCatalog(app)` y las cinco tablas quedan en 0.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-migrations.e2e-spec.ts`; 2) `pnpm --dir services/api test:e2e test/support/harness.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/inventory/reservation-migrations.e2e-spec.ts`; 4) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-migrations.e2e-spec.ts` (base levantada); 2) `pnpm --dir services/api test:e2e test/support/harness.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/inventory/reservation-migrations.e2e-spec.ts`; 4) el cierre.
   - Depende de: 2.2.
 
 ## 3. Registro de suscriptores al arrancar
@@ -259,7 +260,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
     - `subscriber-registration.e2e-spec.ts`. No usa `resetCatalog`, `seedTokens` ni `resetDatabase`: vuelven a registrar y ocultarían un `onModuleInit` roto. En `beforeAll`, con `newDataSource()` de `services/api/test/inventory/legacy-migrations.ts`, corre `TRUNCATE event_subscribers CASCADE` y cierra ese `DataSource`. Después arranca con `startApp({ beforeInit })` y un `beforeInit` que registra el suscriptor `prueba.arranque`, que guarda los ids que recibe.
       - SE «First request after start»: sin llamar a `dispatchOnce`, `event_subscribers` contiene `prueba.arranque`. Un evento publicado con `app.get(DataSource).transaction((m) => app.get(EventOutbox).publish(m, { type: 'prueba.evento', aggregateId: randomUUID(), payload: {}, occurredAt: new Date() }))` tiene una entrega para `prueba.arranque`.
       - SE «Dispatcher off at start»: con `EVENT_DISPATCHER=off`, la entrega queda `pending`; después de llamar a `dispatchOnce()` hasta que devuelva `false`, queda `executed` y el suscriptor recibió el id.
-  - Verifica: 1) `pnpm --dir services/api test src/shared/infrastructure/events/event-dispatcher.spec.ts`; 2) `pnpm --dir services/api test:e2e test/events/subscriber-registration.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/events/typeorm-events.e2e-spec.ts` (vuelve a correr SE «Redelivery»); 4) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test src/shared/infrastructure/events/event-dispatcher.spec.ts`; 2) `pnpm --dir services/api test:e2e test/events/subscriber-registration.e2e-spec.ts` (base levantada); 3) `pnpm --dir services/api test:e2e test/events/typeorm-events.e2e-spec.ts` (vuelve a correr SE «Redelivery»); 4) el cierre.
   - Depende de: 0.2.
 
 ## 4. Dominio de la reserva
@@ -377,7 +378,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
   - Pruebas:
     - `inventory.ports.spec.ts`: `const decider: ReservationDecider = ReservationPolicy.decide` y `typeof decider` es `'function'`. Si la firma no coincide, falla el paso 2 del cierre (`tsc --noEmit` compila los `*.spec.ts`).
     - `inventory-wiring.e2e-spec.ts`: con `startApp()`, `app.get(RESERVATION_SETTINGS)` es `{ ttlSeconds: 1800, confirmHoldSeconds: 900 }`; con `startApp({ env: { RESERVATION_TTL_SECONDS: '6', ORDER_RESERVING_TIMEOUT_SECONDS: '5' } })`, `ttlSeconds` vale 6.
-  - Verifica: 1) `pnpm --dir services/api test src/inventory/application/ports/inventory.ports.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/inventory-wiring.e2e-spec.ts`; 3) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test src/inventory/application/ports/inventory.ports.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/inventory-wiring.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 4.5, 1.1, 0.2.
 
 ## 5. Persistencia y procesamiento de inventario
@@ -388,8 +389,8 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Archivos:
     - Crea `services/api/src/inventory/infrastructure/persistence/typeorm-reservation-commands.repository.ts`, `services/api/src/inventory/testing/in-memory-reservation-commands.repository.ts` (clase `InMemoryReservationCommands`) y `services/api/src/inventory/testing/reservation-commands-repository.contract.ts` (`reservationCommandsRepositoryContract`).
     - Modifica `services/api/src/inventory/infrastructure/persistence/inventory.rows.ts`: `CommandRow` (líneas 21-39) pasa a `type_code: string | null` y suma `reservation_id: string | null`, `holder_ref: string | null` y `line_no: number | null`; `toCommand` (líneas 62-81) usa `TypeCode.of(row.type_code as string)` (todo comando de movimiento tiene código); y se agrega `toReservationCommand(row: CommandRow): ReservationCommand`.
-    - Modifica el almacén: suma `readonly reservationCommands = new Map<string, ReservationCommand>()` y `readonly reservations = new Map<string, StockReservation>()`. `nextSeq()` lo comparten los dos tipos de comando.
-    - Registra el contrato en el spec del fake y en la e2e de inventario (función nueva `reservationQueueContracts`, Postgres, con `truncateAll` en la fábrica).
+    - Modifica `services/api/src/inventory/testing/in-memory-stock-store.ts`: suma `readonly reservationCommands = new Map<string, ReservationCommand>()` y `readonly reservations = new Map<string, StockReservation>()`. `nextSeq()` lo comparten los dos tipos de comando.
+    - Registra el contrato en `services/api/src/inventory/testing/in-memory-stock.spec.ts` y en `services/api/test/inventory/typeorm-inventory.e2e-spec.ts` (función nueva `reservationQueueContracts`, Postgres, con `truncateAll` en la fábrica).
     - En `services/api/src/inventory/inventory.module.ts` agrega `{ provide: RESERVATION_COMMANDS_REPOSITORY, useClass: TypeOrmReservationCommandsRepository }`.
     - Amplía `services/api/test/catalog/catalog-api.e2e-spec.ts`.
   - Hace (D2 «Encolado»):
@@ -409,11 +410,11 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
     - «titular y línea solo en RESERVE», solo en la e2e de inventario: un `INSERT` directo de un `RESERVE` sin `holder_ref` y otro de un `SELL` con `holder_ref` y `line_no` fallan por `CK_stock_commands_holder`.
     - SCQ «Reservation commands and the type», solo en la e2e de inventario: tras encolar un `RESERVE` y un `SELL`, `type_code` es nulo y `'SALE'`.
     - PC «Change the SKU of a variant with reservations», en `catalog-api.e2e-spec.ts`: una variante sin movimientos y con un `RESERVE` encolado (`app.get(RESERVATION_COMMANDS_REPOSITORY).enqueueAll(...)`) rechaza con 409 el cambio de SKU hecho con la misma llamada del caso «el Gerente edita el producto y cambia el precio y el SKU de una variante» (línea 141: `PATCH /catalog/variants/:id` con `sku`).
-  - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/catalog/catalog-api.e2e-spec.ts` (vuelve a correr PC «Deactivate a product» y «Delete is not offered»); 4) `pnpm --dir services/api test src/catalog` (vuelve a correr PC «Change a SKU»); 5) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) `pnpm --dir services/api test:e2e test/catalog/catalog-api.e2e-spec.ts` (vuelve a correr PC «Deactivate a product» y «Delete is not offered»); 4) `pnpm --dir services/api test src/catalog` (vuelve a correr PC «Change a SKU»); 5) el cierre.
   - Depende de: 2.1, 4.6, 1.4.
 
 - [ ] 5.2 [infrastructure] `StockCommandsRepository` aparta los comandos de reserva.
-  - Archivos: modifica `services/api/src/inventory/infrastructure/persistence/typeorm-stock-commands.repository.ts` (`findById`, líneas 39-45; `existing`, líneas 55-63), `services/api/src/inventory/testing/in-memory-stock-commands.repository.ts` (`enqueue`, líneas 19-29; `findById`; `queueStats`, líneas 36-43), `services/api/src/inventory/testing/stock-commands-repository.contract.ts`, el spec del fake, la e2e de inventario y `services/api/test/inventory/inventory-api.e2e-spec.ts`.
+  - Archivos: modifica `services/api/src/inventory/infrastructure/persistence/typeorm-stock-commands.repository.ts` (`findById`, líneas 39-45; `existing`, líneas 55-63), `services/api/src/inventory/testing/in-memory-stock-commands.repository.ts` (`enqueue`, líneas 19-29; `findById`; `queueStats`, líneas 36-43), `services/api/src/inventory/testing/stock-commands-repository.contract.ts`, `services/api/src/inventory/testing/in-memory-stock.spec.ts`, `services/api/test/inventory/typeorm-inventory.e2e-spec.ts` y `services/api/test/inventory/inventory-api.e2e-spec.ts`.
   - Hace (D2 «`CommandType` no se amplía»):
     - `findById` pasa a `WHERE id = $1 AND type IN ('RECEIVE','WITHDRAW','ADJUST')`: un id de comando de reserva responde `null`.
     - `existing()` lanza `IdempotencyConflictError` si `isReservationCommandType(rows[0].type)`, antes de llamar a `toCommand`, que fallaría al convertir.
@@ -425,11 +426,11 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
     - SCQ «Staff key collides with a reservation key»: una salida con la clave de un `RESERVE` existente lanza `IdempotencyConflictError` y no se crea.
     - «queueStats cuenta un RESERVE pendiente» (parte de SCQ «Mixed lane»).
     - En `inventory-api.e2e-spec.ts`: `GET /inventory/commands/<id de un RESERVE>` responde 404, y `POST /inventory/commands` con `Idempotency-Key` igual a la de un `RESERVE` responde 409.
-  - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts` (vuelve a correr los escenarios existentes de SCQ, MT y WS que la tabla le asigna); 4) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts` (vuelve a correr los escenarios existentes de SCQ, MT y WS que la tabla le asigna); 4) el cierre.
   - Depende de: 5.1.
 
 - [ ] 5.3 [infrastructure] `StockReservationsRepository`: congelar y leer por titular.
-  - Archivos: crea `services/api/src/inventory/infrastructure/persistence/typeorm-stock-reservations.repository.ts`, `services/api/src/inventory/testing/in-memory-stock-reservations.ts` (clase `InMemoryStockReservations`, sobre `InMemoryStockStore.reservations`) y `services/api/src/inventory/testing/stock-reservations-repository.contract.ts` (`stockReservationsRepositoryContract`). Modifica `services/api/src/inventory/infrastructure/persistence/inventory.rows.ts` (suma `ReservationRow` y `toReservation(row)`), `services/api/test/inventory/inventory-sql.ts` (suma `insertReservation(db, reservation: StockReservation)`, que inserta todas las columnas de la fila), el spec del fake, la e2e de inventario (función nueva `reservationsContracts`) y `services/api/src/inventory/inventory.module.ts` (provider `{ provide: STOCK_RESERVATIONS_REPOSITORY, useClass: TypeOrmStockReservationsRepository }`, sin agregarlo a `exports`: `orders` usa los casos de uso de la tarea 6.7).
+  - Archivos: crea `services/api/src/inventory/infrastructure/persistence/typeorm-stock-reservations.repository.ts`, `services/api/src/inventory/testing/in-memory-stock-reservations.ts` (clase `InMemoryStockReservations`, sobre `InMemoryStockStore.reservations`) y `services/api/src/inventory/testing/stock-reservations-repository.contract.ts` (`stockReservationsRepositoryContract`). Modifica `services/api/src/inventory/infrastructure/persistence/inventory.rows.ts` (suma `ReservationRow` y `toReservation(row)`), `services/api/test/inventory/inventory-sql.ts` (suma `insertReservation(db, reservation: StockReservation)`, que inserta todas las columnas de la fila), `services/api/src/inventory/testing/in-memory-stock.spec.ts`, `services/api/test/inventory/typeorm-inventory.e2e-spec.ts` (función nueva `reservationsContracts`) y `services/api/src/inventory/inventory.module.ts` (provider `{ provide: STOCK_RESERVATIONS_REPOSITORY, useClass: TypeOrmStockReservationsRepository }`, sin agregarlo a `exports`: `orders` usa los casos de uso de la tarea 6.7).
   - Hace (D3 «Congelar», «Todas o ninguna» y `listByHolder`):
     - `freezeAll(holderRef, ids, now, holdSeconds)`, en una transacción, partida en `lockRequested`, `allFreezable` y `freezeActive`:
       - Con lista vacía devuelve `true` sin tocar nada. Quita los ids repetidos y corre `SELECT id, status, expires_at, frozen_until FROM stock_reservations WHERE id = ANY($1::uuid[]) AND holder_ref = $2 ORDER BY id FOR UPDATE`.
@@ -448,46 +449,46 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
     - SR «Empty list»: `freezeAll` con `[]` da `true` y nada cambia.
     - «congelar una ACTIVE con expire_attempts 2 la deja en 0 y expire_retry_at nulo; congelar otra vez una FROZEN con expire_attempts 2 y expire_retry_at fijado no los cambia».
     - SR «Holder read»: con una `SOLD` de la línea 1 (intento 1), una `REJECTED` con `LINE_ALREADY_HELD` de la línea 1 (intento 2), una `FROZEN` con `saleFailed` de la línea 2, un `RESERVE` de la línea 3 encolado sin fila y una fila de cierre previo de una reserva de la línea 4, `findByHolder` devuelve las tres primeras con línea, estado, motivo de rechazo, vencimientos y `saleFailed`.
-  - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 3) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 5.1, 4.2.
 
 - [ ] 5.4 [infrastructure] `StockReservationsRepository`: vencidas (`findDue` y `deferExpiry`).
-  - Archivos: modifica `services/api/src/inventory/infrastructure/persistence/typeorm-stock-reservations.repository.ts`, `services/api/src/inventory/testing/in-memory-stock-reservations.ts`, `services/api/src/inventory/testing/stock-reservations-repository.contract.ts`, el spec del fake y la e2e de inventario.
+  - Archivos: modifica `services/api/src/inventory/infrastructure/persistence/typeorm-stock-reservations.repository.ts`, `services/api/src/inventory/testing/in-memory-stock-reservations.ts`, `services/api/src/inventory/testing/stock-reservations-repository.contract.ts`, `services/api/src/inventory/testing/in-memory-stock.spec.ts` y `services/api/test/inventory/typeorm-inventory.e2e-spec.ts`.
   - Hace (D4 «Generaciones», «Estado del vencimiento en la fila» y paso 1; «Puertos nuevos y firmas»):
     - `findDue(now, limit)`: `SELECT id, variant_id, units, CASE status WHEN 'ACTIVE' THEN expires_at ELSE frozen_until END AS due_at, expire_attempts AS generation FROM stock_reservations r WHERE ((status = 'ACTIVE' AND expires_at <= $1) OR (status = 'FROZEN' AND frozen_until <= $1)) AND (expire_retry_at IS NULL OR expire_retry_at <= $1) AND NOT EXISTS (SELECT 1 FROM stock_commands c WHERE c.reservation_id = r.id AND c.type = 'EXPIRE' AND c.status = 'PENDING') ORDER BY due_at LIMIT $2`. No lee claves.
     - `deferExpiry(reservationId, until)`: `UPDATE stock_reservations SET expire_retry_at = $2, updated_at = now() WHERE id = $1`.
     - El fake usa las mismas columnas en memoria; `overdueCount` sigue lanzando hasta la tarea 5.5.
     - El mundo del contrato suma `setExpiryState(reservationId, attempts, retryAt)` (en Postgres, un `UPDATE` de las dos columnas).
   - Pruebas: en una función `dueCases`: SR «Sweep in order of due time» en la parte de repositorio (150 vencidas con horas distintas, `limit` 100: las 100 primeras); «salta las que tienen un EXPIRE pendiente»; «una FROZEN vence por frozen_until»; «devuelve generation = expire_attempts»; SR «The one-minute wait is exact» en la parte de repositorio (`expire_attempts` 5 y `expire_retry_at` en `t`: con `now = t - 1 s` no aparece y con `now = t` aparece con `generation` 5); «deferExpiry la aparta hasta esa hora»; parte de repositorio de SR «Reservations waiting after a failure do not block the sweep» (100 vencidas con `expire_retry_at` en el futuro y una vencida nueva: solo aparece la nueva).
-  - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 3) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 5.3.
 
 - [ ] 5.5 [infrastructure] `StockReservationsRepository`: retenidas (`overdueCount`).
-  - Archivos: modifica `services/api/src/inventory/infrastructure/persistence/typeorm-stock-reservations.repository.ts`, `services/api/src/inventory/testing/in-memory-stock-reservations.ts`, `services/api/src/inventory/testing/stock-reservations-repository.contract.ts`, el spec del fake y la e2e de inventario.
+  - Archivos: modifica `services/api/src/inventory/infrastructure/persistence/typeorm-stock-reservations.repository.ts`, `services/api/src/inventory/testing/in-memory-stock-reservations.ts`, `services/api/src/inventory/testing/stock-reservations-repository.contract.ts`, `services/api/src/inventory/testing/in-memory-stock.spec.ts` y `services/api/test/inventory/typeorm-inventory.e2e-spec.ts`.
   - Hace (D4 «Vigilancia»): `overdueCount(now)` cuenta las reservas distintas `ACTIVE` o `FROZEN` con vencimiento (`expires_at` o `frozen_until` según su estado) `<= now - 60 s`, o con un `RELEASE` `REJECTED` con `PROCESSING_FAILED`. El mundo del contrato suma `rejectCommand(key, reason, at)` (en Postgres, `UPDATE stock_commands SET status = 'REJECTED', reject_reason = $2, resolved_at = $3 WHERE idempotency_key = $1`).
   - Pruebas: «vencida hace 60 s cuenta y hace 59 s no»; «una FROZEN con frozen_until hace 60 s cuenta»; parte de repositorio de SR «Release that exhausted its retries» (una `ACTIVE` sin vencer con su `RELEASE` `REJECTED`/`PROCESSING_FAILED` cuenta 1).
-  - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 3) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 5.4.
 
 - [ ] 5.6 [infrastructure] Partir el adaptador de procesamiento sin cambiar su comportamiento.
-  - Archivos: crea `services/api/src/inventory/infrastructure/persistence/stock-writes.ts`. Modifica el adaptador.
+  - Archivos: crea `services/api/src/inventory/infrastructure/persistence/stock-writes.ts`. Modifica `services/api/src/inventory/infrastructure/persistence/typeorm-stock-processing.adapter.ts`.
   - Hace (design, Context «Funciones cortas»; D2 «Ubicación del código»). Refactor puro, para que las tareas 5.7 a 5.14 sumen funciones nuevas sin alargar las existentes:
     - Mueve `writeMovement` (línea 163) y `recordEvent` (línea 149) del adaptador a funciones exportadas de `stock-writes.ts`: `writeMovement(manager: EntityManager, movement: StockMovement): Promise<void>` y `recordStockApplied(manager: EntityManager, outbox: EventOutbox, movement: StockMovement, reserved: number): Promise<void>`, con el mismo SQL. El adaptador las importa. Las usará también la venta (tarea 5.12).
     - De `inTransaction` (líneas 74-94) extrae `processMovement(manager, command: StockCommand, decide: StockDecider, now): Promise<ProcessedCommand>`, todo lo que viene después de reclamar y convertir la fila. `inTransaction` queda con el candado, el reclamo, la conversión, el conteo del intento y la llamada a `processMovement`.
     - De `failed()` (líneas 227-251) extrae `markExhausted(id, now)` (el `UPDATE … REJECTED … WHERE id = $1 AND status = 'PENDING'`) y `scheduleRetry(id, availableAt)` (el `UPDATE … available_at`). `failed()` queda eligiendo entre las dos y releyendo la fila.
   - Pruebas: sin pruebas nuevas. El contrato de procesamiento y las e2e existentes pasan sin cambios.
-  - Verifica: 1) `pnpm --dir services/api test`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts`; 4) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts`; 4) el cierre.
   - Depende de: 1.4.
 
 - [ ] 5.7 [infrastructure] Cambio de firma de `processNext` con todos sus usos en un commit.
   - Archivos:
     - `services/api/src/inventory/application/ports/inventory.ports.ts`: `ProcessedCommand` (líneas 32-37) y `processNext` (línea 44).
-    - El adaptador: `processNext` (línea 52), `tryProcess` (61), `inTransaction` (74), `countAttempt` (98) y `failed`.
-    - El fake de procesamiento: `processNext` (22), `candidate` (34-43), `resolve` (46) y `failed` (82).
+    - `services/api/src/inventory/infrastructure/persistence/typeorm-stock-processing.adapter.ts`: `processNext` (línea 52), `tryProcess` (61), `inTransaction` (74), `countAttempt` (98) y `failed`.
+    - `services/api/src/inventory/testing/in-memory-stock-processing.ts`: `processNext` (22), `candidate` (34-43), `resolve` (46) y `failed` (82).
     - `services/api/src/inventory/application/use-cases/process-next-stock-command.use-case.ts`: `ProcessedResult` y `execute`, línea 28.
     - `services/api/src/inventory/application/use-cases/inventory.use-cases.spec.ts` (lee `processed?.command.status`, línea 155; debe seguir compilando).
     - Crea `services/api/src/inventory/application/dtos/reservation.dtos.ts`.
-    - El contrato de procesamiento: constantes `decide` (línea 50) y `boom` (51-53), y llamadas en las líneas 59, 69, 76, 90, 180, 197, 209 y 223.
+    - `services/api/src/inventory/testing/stock-command-processing.contract.ts`: constantes `decide` (línea 50) y `boom` (51-53), y llamadas en las líneas 59, 69, 76, 90, 180, 197, 209 y 223.
     - Crea `services/api/src/inventory/testing/test-deciders.ts`.
     - `services/api/src/inventory/infrastructure/queue/stock-command-processor.ts` y `services/api/src/seed/seed-catalog.ts:117` solo comparan el resultado con `null`: se revisan y no cambian.
   - Hace (D2 «Firmas»):
@@ -503,11 +504,11 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
     - `test-deciders.ts` (design, Ubicación `inventory` *testing*): `alwaysThrows: ProcessingDeciders`, cuyos dos decisores lanzan `new Error('fallo simulado')`, y `throwsFor(variantId: string): ProcessingDeciders`, que lanza solo para comandos de esa variante y usa `StockPolicy.decide` y `ReservationPolicy.decide` para las demás. La constante `boom` del contrato (líneas 51-53) se reemplaza por `alwaysThrows`, y `decide` por `{ stock: StockPolicy.decide, reservation: ReservationPolicy.decide }`.
     - `reservation.dtos.ts` define `ReservationCommandResult = { id, type, reservationId, status, rejectReason }` (D2 «Firmas») y `toReservationCommandResult(command)`.
   - Pruebas: el contrato existente pasa sin cambios de expectativas. Caso nuevo: «un ingreso devuelve kind MOVEMENT».
-  - Verifica: 1) `pnpm --dir services/api test`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts`; 4) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts`; 4) el cierre.
   - Depende de: 5.6, 5.1, 4.7.
 
 - [ ] 5.8 [infrastructure] `ReservationCommandHandler`: `RESERVE` en Postgres.
-  - Archivos: crea `services/api/src/inventory/infrastructure/persistence/reservation-command.handler.ts`. Modifica el adaptador (rama de reserva de `dispatchClaimed`; inyecta el manejador), `services/api/src/inventory/inventory.module.ts` (provider `ReservationCommandHandler`), el contrato de procesamiento (exporta `reservationProcessingContract(label, make)` con su mundo y sus casos) y la e2e de inventario (función nueva `reservationProcessingContracts`, que lo registra solo en Postgres).
+  - Archivos: crea `services/api/src/inventory/infrastructure/persistence/reservation-command.handler.ts`. Modifica `services/api/src/inventory/infrastructure/persistence/typeorm-stock-processing.adapter.ts` (rama de reserva de `dispatchClaimed`; inyecta el manejador), `services/api/src/inventory/inventory.module.ts` (provider `ReservationCommandHandler`), `services/api/src/inventory/testing/stock-command-processing.contract.ts` (exporta `reservationProcessingContract(label, make)` con su mundo y sus casos) y `services/api/test/inventory/typeorm-inventory.e2e-spec.ts` (función nueva `reservationProcessingContracts`, que lo registra solo en Postgres).
   - Hace (D2 «Un carril, dos decisiones», «Decisión pura y sentencias» y «Línea ocupada»):
     - Clase `@Injectable() ReservationCommandHandler` con `constructor(outbox: EventOutbox, @Inject(RESERVATION_SETTINGS) settings: ReservationSettings)` y `handle(manager, command, decide: ReservationDecider, now): Promise<ProcessedCommand>`, partido en `loadState`, una función por tipo y las escrituras, de 25 líneas como máximo cada una. `RELEASE`, `EXPIRE` y `SELL` lanzan `new Error('pendiente: tareas 5.10 a 5.12')`.
     - `loadState`: `INSERT INTO stock_levels (variant_id) VALUES ($1) ON CONFLICT DO NOTHING`; `SELECT * FROM stock_levels WHERE variant_id = $1 FOR UPDATE`; `SELECT * FROM stock_reservations WHERE id = $1 FOR UPDATE`; y, solo en `RESERVE`, `lineHeld`: `SELECT 1 FROM stock_reservations WHERE holder_ref = $1 AND line_no = $2 AND status IN ('ACTIVE','FROZEN','SOLD') AND id <> $3 LIMIT 1`.
@@ -521,32 +522,32 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
     - SR «Reservation accepted», SR «Reservation rejected», SR «Reservation of a variant without a stock level»;
     - SR «New reservation for a held line» con la línea ocupada por una `ACTIVE` y por una `FROZEN`;
     - SR «Activated reservation event», SR «Rejected reservation event», SE «Rejected reservation», SCQ «Applied reservation command».
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 2) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts` (sigue pasando sin el contrato nuevo); 3) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 2) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts` (sigue pasando sin el contrato nuevo); 3) el cierre.
   - Depende de: 5.7, 5.3.
 
 - [ ] 5.9 [testing] `RESERVE` en el fake de procesamiento, y carril y concurrencia en los dos lados.
-  - Archivos: modifica el fake de procesamiento (constructor y rama de reserva), el almacén (`published` pasa a `(StockApplied | ReservationEvent)[]`), el spec del fake (registra `reservationProcessingContract` y ajusta `eventsOf`, línea 45, al nuevo tipo de `published`) y el contrato de procesamiento.
+  - Archivos: modifica `services/api/src/inventory/testing/in-memory-stock-processing.ts` (constructor y rama de reserva), `services/api/src/inventory/testing/in-memory-stock-store.ts` (`published` pasa a `(StockApplied | ReservationEvent)[]`), `services/api/src/inventory/testing/in-memory-stock.spec.ts` (registra `reservationProcessingContract` y ajusta `eventsOf`, línea 45, al nuevo tipo de `published`) y `services/api/src/inventory/testing/stock-command-processing.contract.ts`.
   - Hace: `InMemoryStockProcessing(store, settings: ReservationSettings = { ttlSeconds: 1800, confirmHoldSeconds: 900 })`, con el mismo estado que el manejador, leído del almacén, y la misma decisión de `ReservationPolicy`. El fake cambia `on_hand` y `reserved` armando un nivel nuevo con `StockLevel.restore({ variantId, onHand, reserved, location: level.location, reorderLevel: level.reorderLevel })` (hoy `StockLevel` no tiene una operación para `reserved`, y `applyDelta` lanza si `on_hand` queda por debajo de `reserved`). Una función por paso, de 25 líneas como máximo.
   - Pruebas: contra el fake y contra Postgres (casos nuevos en funciones `laneCases(make)`):
     - SR «Last pair under contention» (50 `RESERVE` de 1 par, de 50 titulares distintos, procesados con 5 bucles concurrentes de `processNext`: 1 `ACTIVE`, 49 `REJECTED` con `INSUFFICIENT_STOCK`, `availableAfter` de cada evento 0 o más, y al final 1 física y 1 reservada);
     - SR «Reservation behind a pending withdraw»; SCQ «Mixed lane»;
     - WS «Count adjusted below the reserved units».
     - Los casos de la tarea 5.8 pasan también contra el fake.
-  - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 3) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 5.8.
 
 - [ ] 5.10 [infrastructure] `ReservationCommandHandler`: `RELEASE` y cierre previo.
-  - Archivos: modifica `services/api/src/inventory/infrastructure/persistence/reservation-command.handler.ts`, el fake de procesamiento y el contrato de procesamiento.
+  - Archivos: modifica `services/api/src/inventory/infrastructure/persistence/reservation-command.handler.ts`, `services/api/src/inventory/testing/in-memory-stock-processing.ts` y `services/api/src/inventory/testing/stock-command-processing.contract.ts`.
   - Hace (D2 «Cierre previo», «Una actualización de stock sin efecto es un error»):
     - `RELEASE` usa las unidades de la fila: `UPDATE stock_levels SET reserved = reserved - $2, updated_at = $3 WHERE variant_id = $1 AND reserved >= $2 RETURNING on_hand, reserved`; si no cambia ninguna fila, lanza (se reintenta y, agotado, queda `PROCESSING_FAILED`).
     - Cierre previo: `INSERT INTO stock_reservations (id, variant_id, holder_ref, line_no, units, status, created_at, updated_at, resolved_at) VALUES ($1, $2, NULL, NULL, 0, 'RELEASED', $3, $3, $3) ON CONFLICT (id) DO NOTHING`; decide por las filas afectadas (si es 0, vuelve a leer la fila `FOR UPDATE` y decide como un `RELEASE` sobre ella). Comando `APPLIED`, sin evento.
     - Fake igual.
   - Pruebas: en funciones `releaseCases(make)`: SR «RELEASE in every state»; SR «Units come from the reservation row» para `RELEASE` (un `RELEASE` de 2 unidades encolado con `enqueueAll` para una `ACTIVE` de 1 par, con 3 físicas y 1 reservada: las reservadas bajan en 1); SR «Release that arrives before its reservation»; SR «Cancelled order releases its pair»; WS «Reservation without a movement»; SR «Reserved units out of step» para `RELEASE` (`setLevel` con 0 reservadas; con el reloj avanzando entre intentos, el comando termina `REJECTED`/`PROCESSING_FAILED`, las reservadas siguen en 0, las físicas no cambian y la reserva sigue `ACTIVE`).
-  - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 3) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 5.9.
 
 - [ ] 5.11 [infrastructure] `ReservationCommandHandler`: `EXPIRE` y el auxiliar que avanza la generación.
-  - Archivos: crea `services/api/src/inventory/infrastructure/persistence/expiry-generation.ts`. Modifica `services/api/src/inventory/infrastructure/persistence/reservation-command.handler.ts`, el fake de procesamiento y el contrato de procesamiento.
+  - Archivos: crea `services/api/src/inventory/infrastructure/persistence/expiry-generation.ts`. Modifica `services/api/src/inventory/infrastructure/persistence/reservation-command.handler.ts`, `services/api/src/inventory/testing/in-memory-stock-processing.ts` y `services/api/src/inventory/testing/stock-command-processing.contract.ts`.
   - Hace (D2, filas `EXPIRE`; D4 «Avanzar la generación»):
     - `advanceExpiryGeneration(manager: EntityManager, key: string, resolvedAt: Date): Promise<boolean>` en `expiry-generation.ts`, el único auxiliar que avanza la generación, que usarán el manejador (`NOT_DUE`) y `failed()` (tarea 5.13): lee la clave con `parseExpireKey` y corre `UPDATE stock_reservations SET expire_attempts = expire_attempts + 1, expire_retry_at = $4, updated_at = $5 WHERE id = $1 AND expire_attempts = $2 AND status IN ('ACTIVE','FROZEN') AND floor(extract(epoch FROM CASE status WHEN 'ACTIVE' THEN expires_at ELSE frozen_until END) * 1000) = $3`, con `$4 = resolvedAt + EXPIRE_RETRY_SECONDS`. Escribe solo si el vencimiento de la clave es el vigente de la fila y su generación es `expire_attempts`; si no, no escribe nada. Devuelve si actualizó.
     - `EXPIRE` vencido: `UPDATE stock_levels SET reserved = reserved - $2, updated_at = $3 WHERE variant_id = $1 AND reserved >= $2 RETURNING on_hand, reserved` con las unidades de la fila (sin filas, lanza), reserva `EXPIRED`, `reservation.expired`.
@@ -558,11 +559,11 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
     - «un NOT_DUE con el vencimiento vigente y la generación de la fila deja expire_attempts en n + 1 y expire_retry_at en la hora de resolución más 60 s»;
     - «un NOT_DUE de un vencimiento que ya cambió no escribe nada» (la clave lleva el vencimiento original y la fila ya está `FROZEN` con otro);
     - SR «Reserved units out of step» para `EXPIRE`.
-  - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 3) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 5.10.
 
 - [ ] 5.12 [infrastructure] `ReservationCommandHandler`: `SELL`.
-  - Archivos: modifica `services/api/src/inventory/infrastructure/persistence/reservation-command.handler.ts` (usa `writeMovement` y `recordStockApplied` de `services/api/src/inventory/infrastructure/persistence/stock-writes.ts`), el fake de procesamiento, el contrato de procesamiento, la e2e de inventario y `services/api/test/inventory/inventory-api.e2e-spec.ts` (describe «Inventario: eventos y transacción»).
+  - Archivos: modifica `services/api/src/inventory/infrastructure/persistence/reservation-command.handler.ts` (usa `writeMovement` y `recordStockApplied` de `services/api/src/inventory/infrastructure/persistence/stock-writes.ts`), `services/api/src/inventory/testing/in-memory-stock-processing.ts`, `services/api/src/inventory/testing/stock-command-processing.contract.ts`, `services/api/test/inventory/typeorm-inventory.e2e-spec.ts` y `services/api/test/inventory/inventory-api.e2e-spec.ts` (describe «Inventario: eventos y transacción»).
   - Hace (D2, filas `SELL`, «Vender contra vencer»):
     - `UPDATE stock_levels SET on_hand = on_hand - $2, reserved = reserved - $2, updated_at = $3 WHERE variant_id = $1 AND reserved >= $2 RETURNING on_hand, reserved` con las unidades de la fila (sin filas, lanza; no reutiliza `changeStock`).
     - Movimiento `StockMovement.restore({ id: MovementId.generate(), variantId, commandId: command.id, type: 'WITHDRAW', typeCode: TypeCode.of('SALE'), delta: -u, balanceAfter: <on_hand devuelto>, reason: command.reason, operator: command.operator, occurredAt: now })`, `stock.applied`, `reservation.sold` con titular y línea de la fila, y `movement_id` en el comando.
@@ -570,11 +571,11 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
     - No valida que `SALE` esté activo. El fake igual, armando el nivel con `StockLevel.restore` como en la tarea 5.9.
     - El mundo del contrato suma `deactivateType(code)` (en Postgres, `UPDATE movement_types SET active = false WHERE code = $1`; en el fake no hace nada).
   - Pruebas: en funciones `sellCases(make)`: SR «SELL in every state»; SR «Units come from the reservation row» para `SELL` (las físicas quedan en 2 y el movimiento es de −1); SR «New reservation for a held line» con una `SOLD`; SR «Sale of a frozen reservation»; SR «Sale of the last reserved pair»; SR «Sale requested twice»; SR «Sale with the type deactivated»; SR «Sale of an overdue reservation not yet swept» en los dos órdenes, con una `ACTIVE` y con una `FROZEN` vencidas sin barrer; SR «Sale of a reservation without a row»; SE «Sale of a reserved pair»; SCQ «Only movements and sales write the history»; parte de contrato de WS «Attention confirms a payment» (el movimiento lleva como operador el `confirmedBy` del `SELL`); SR «Reserved units out of step» para `SELL`; en `inventory-api.e2e-spec.ts`, SE «Failure inside the transaction» para un `SELL` (con el disparador del caso de la línea 238).
-  - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts`; 4) `pnpm --dir services/api test:e2e test/inventory/movement-types-api.e2e-spec.ts` (vuelve a correr MT «Deactivating a system type» y «The sale type»); 5) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts`; 4) `pnpm --dir services/api test:e2e test/inventory/movement-types-api.e2e-spec.ts` (vuelve a correr MT «Deactivating a system type» y «The sale type»); 5) el cierre.
   - Depende de: 5.11.
 
 - [ ] 5.13 [infrastructure] `failed()` en una transacción, con los efectos de los agotados.
-  - Archivos: modifica el adaptador (`failed`), el fake de procesamiento (`failed`), el contrato de procesamiento y la e2e de inventario.
+  - Archivos: modifica `services/api/src/inventory/infrastructure/persistence/typeorm-stock-processing.adapter.ts` (`failed`), `services/api/src/inventory/testing/in-memory-stock-processing.ts` (`failed`), `services/api/src/inventory/testing/stock-command-processing.contract.ts` y `services/api/test/inventory/typeorm-inventory.e2e-spec.ts`.
   - Hace (D2 «Reintentos agotados»; D4 «Avanzar la generación»):
     - `failed(id, attempts, now)`: si quedan intentos, `scheduleRetry` (tarea 5.6), sin cambio. Agotado, `exhaust(id, now)` corre `this.dataSource.transaction(async (manager) => …)` con funciones nuevas de 25 líneas como máximo: `markExhausted` (ahora con `manager`), `recordExhausted(manager, row, now)` y una por tipo: `exhaustReserve`, `exhaustSell` y `exhaustExpire`.
     - Agotado: `UPDATE stock_commands SET status = 'REJECTED', reject_reason = 'PROCESSING_FAILED', resolved_at = $2 WHERE id = $1 AND status = 'PENDING' RETURNING *`. Conserva la guarda `status = 'PENDING'`. Si no devuelve fila (otro proceso ya resolvió el comando), relee la fila y la devuelve sin guardar ni publicar nada.
@@ -596,17 +597,17 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
     - «un EXPIRE agotado de un vencimiento que ya cambió no escribe nada»;
     - SR «Exhausted reserve with a pre-closed row»: con la fila `RELEASED` de 0 unidades de un cierre previo, el `RESERVE` agotado queda `REJECTED`/`PROCESSING_FAILED`, la fila sigue `RELEASED` con 0 unidades y se publica un solo `reservation.rejected`.
     - Los casos existentes siguen pasando: SCQ «Retries exhausted», «Transient failure» y «Restart does not lose commands».
-  - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 3) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 5.12.
 
 - [ ] 5.14 [infrastructure] Sentencia de respaldo de `failed()` cuando su transacción también falla.
-  - Archivos: modifica el adaptador (`failed`), el fake de procesamiento, el almacén, el contrato de procesamiento y la e2e de inventario.
+  - Archivos: modifica `services/api/src/inventory/infrastructure/persistence/typeorm-stock-processing.adapter.ts` (`failed`), `services/api/src/inventory/testing/in-memory-stock-processing.ts`, `services/api/src/inventory/testing/in-memory-stock-store.ts`, `services/api/src/inventory/testing/stock-command-processing.contract.ts` y `services/api/test/inventory/typeorm-inventory.e2e-spec.ts`.
   - Hace (D2 «Si la transacción de `failed()` también falla»):
     - `exhaust` envuelve la transacción de la tarea 5.13 en `try/catch`. Si lanza, escribe `this.logger.error` con el comando y el error, y corre aparte, en autocommit, `UPDATE stock_commands SET status = 'REJECTED', reject_reason = 'PROCESSING_FAILED', resolved_at = $2 WHERE id = $1 AND status = 'PENDING'`, sin efectos sobre la reserva y sin publicar; después relee la fila y la devuelve. Así el comando sale de la cabeza de `CANDIDATES` y la cola sigue con las demás variantes.
     - El fake: el almacén suma `failExhaustionRecording = false`; si vale `true`, el registro de los efectos de un agotado lanza antes de cambiar nada, y `failed` hace lo mismo que el adaptador.
     - El mundo del contrato suma `breakExhaustionRecording(): Promise<() => Promise<void>>`. En Postgres crea, con el mismo patrón que el disparador del caso existente de `services/api/test/inventory/inventory-api.e2e-spec.ts:240-257`, una función y un disparador `BEFORE INSERT OR UPDATE ON stock_reservations` que lanzan siempre, y devuelve la función que los borra. En el fake pone `failExhaustionRecording = true` y devuelve la que lo vuelve a `false`. La prueba la deshace en `finally`.
   - Pruebas: SR «Recording the exhaustion fails», contra el fake y contra Postgres: un `RESERVE` de la variante A procesado con `throwsFor(A)` hasta agotarse, con `breakExhaustionRecording` activo, y un `RECEIVE` pendiente de la variante B. El `RESERVE` queda `REJECTED`/`PROCESSING_FAILED`, no existe su fila de reserva, no se publica ningún evento de reserva, y el `processNext` siguiente deja `APPLIED` el `RECEIVE` de B. En Postgres, además, `vi.spyOn(Logger.prototype, 'error')` recibe el error.
-  - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 3) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 5.13.
 
 ## 6. Aplicación, barrido y cableado de inventario
@@ -664,7 +665,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
       - `Reflect.getMetadata('exports', InventoryModule)` sigue conteniendo lo que exportaba antes de este change (los casos de uso de `USE_CASES` y los seis puertos) y `ClockModule`, y no contiene `RESERVATION_COMMANDS_REPOSITORY`, `STOCK_RESERVATIONS_REPOSITORY`, `EnqueueReservationCommandUseCase` ni `SweepDueReservationsUseCase` (D1).
       - Con `startApp({ env: { RESERVATION_SWEEPER: 'on', RESERVATION_SWEEP_MS: '100' } })` y una reserva `ACTIVE` vencida sembrada con `insertReservation`, en menos de 3 s aparece un `EXPIRE` `PENDING` (sondeo cada 100 ms; plazo del `it`, 10 000 ms).
       - «cerrar la app no espera la pausa»: con `startApp({ env: { RESERVATION_SWEEPER: 'on', RESERVATION_SWEEP_MS: '30000' } })` y sin vencidas, `await app.close()` termina en menos de 2000 ms.
-  - Verifica: 1) `pnpm --dir services/api test src/inventory/infrastructure/queue/reservation-sweeper.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/inventory-wiring.e2e-spec.ts`; 3) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test src/inventory/infrastructure/queue/reservation-sweeper.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/inventory-wiring.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 6.2.
 
 - [ ] 6.4 [application] `overdueReservations` en el estado de la cola.
@@ -677,7 +678,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
     - En `inventory.use-cases.spec.ts`, `setup` construye `new GetQueueStatusUseCase(commands, new InMemoryStockReservations(store), new InMemoryEventDeliveries(), clock)`. El `toEqual` de las líneas 200-204 suma `overdueReservations: 0`: es la prueba que compara el objeto entero y falla sin este cambio.
     - Caso nuevo, SR «Release that exhausted its retries»: una reserva `ACTIVE` y su `RELEASE` procesado con `alwaysThrows` hasta agotarse dan `overdueReservations` igual a 1 y ningún evento publicado.
     - En `inventory-api.e2e-spec.ts`: `GET /inventory/queue` incluye `overdueReservations: 0`. SCQ «Overdue reservation in the status», en un `describe` con `startApp({ overrides: [{ token: CLOCK, useValue: fakeClock }] })` (el barrido está apagado): una reserva `ACTIVE` sembrada con `insertReservation` y `expires_at` 60 s antes de `fakeClock.now()`; Gerente, Despacho y Atención consultan `GET /inventory/queue` y las tres respuestas traen `overdueReservations: 1`.
-  - Verifica: 1) `pnpm --dir services/api test src/inventory/application/use-cases/inventory.use-cases.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts`; 3) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test src/inventory/application/use-cases/inventory.use-cases.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 5.5, 5.14.
 
 - [ ] 6.5 [infrastructure] Ayuda de prueba `expireNow` para llevar reservas y pedidos a vencidos.
@@ -687,7 +688,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
     - Después corre `await app.get(SweepDueReservationsUseCase).execute()` y `await drainAll(app)`.
     - Es el camino de las e2e con los trabajadores apagados. La puerta del vencimiento real (tarea 14.2) usa el barrido encendido.
   - Pruebas: `reservation-expiry.e2e-spec.ts`: `startApp()`, `resetCatalog`, `stockedVariant(app, 1)`, un `RESERVE` con `app.get(EnqueueReservationCommandUseCase)` y `drainAll`. La reserva queda `ACTIVE` y `reserved = 1`. Después `expireNow(app)` y queda `EXPIRED`, con `reserved = 0` y un `reservation.expired` en `domain_events` (e2e de la fila de `EXPIRE` vencido de SR «EXPIRE in every state»).
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/inventory/reservation-expiry.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/inventory/reservation-expiry.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 6.3, 0.3.
 
 - [ ] 6.6 [infrastructure] e2e: 100 reservas vencidas vuelven en un minuto.
@@ -699,7 +700,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
     - sondea cada 500 ms hasta que `on_hand - reserved` de la variante valga 100;
     - afirma que ese momento menos `expires_at` es de 60 000 ms o menos, que `SELECT count(*), count(DISTINCT reservation_id) FROM stock_commands WHERE type = 'EXPIRE'` da 100 y 100, y que las 100 reservas están `EXPIRED`.
     - Es una prueba de tiempo real. El `afterAll` cierra la app sin esperar la pausa del barrido (tarea 6.3).
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/inventory/many-overdue.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/inventory/many-overdue.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 6.3, 0.3.
 
 - [ ] 6.7 [application] Casos de uso que `inventory` exporta para `orders`.
@@ -710,7 +711,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Pruebas:
     - `holder-reservations.use-cases.spec.ts`, con `InMemoryStockReservations` y `FakeClock`: «congela con el plazo de RESERVATION_SETTINGS» (`confirmHoldSeconds: 900` da `frozenUntil` 15 min después); «devuelve false si una ya venció»; «la lectura por titular trae línea, estado, motivo de rechazo, vencimientos y venta fallida».
     - `inventory-wiring.e2e-spec.ts`: `Reflect.getMetadata('exports', InventoryModule)` contiene `FreezeHolderReservationsUseCase` y `ListHolderReservationsUseCase`, además de lo que comprobó la tarea 6.3.
-  - Verifica: 1) `pnpm --dir services/api test src/inventory/application/use-cases/holder-reservations.use-cases.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/inventory-wiring.e2e-spec.ts`; 3) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test src/inventory/application/use-cases/holder-reservations.use-cases.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/inventory-wiring.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 6.3.
 
 ## 7. Clientas
@@ -750,7 +751,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
     - `findById`: `SELECT id, phone, name, created_at, updated_at FROM customers WHERE id = $1`.
     - `CustomersModule`: `providers: [{ provide: CUSTOMERS_REPOSITORY, useClass: TypeOrmCustomersRepository }, RegisterCustomerUseCase, FindCustomerUseCase]` y `exports: [RegisterCustomerUseCase, FindCustomerUseCase]`. No tiene ruta HTTP.
   - Pruebas: `typeorm-customers.e2e-spec.ts` corre `customersRepositoryContract('TypeORM + Postgres', …)` con `truncateAll` en la fábrica, incluido CR «Same phone twice at the same time» en Postgres, y comprueba con `app.get` que `RegisterCustomerUseCase` y `FindCustomerUseCase` arrancan cableados.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/customers/typeorm-customers.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/customers/typeorm-customers.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 7.2, 2.2.
 
 ## 8. Dominio del pedido
@@ -863,7 +864,7 @@ En este grupo, las pruebas de conciliación usan una ayuda de prueba `orderIn(st
 
 - [ ] 9.2 [testing] `InMemoryOrdersRepository` y el contrato de creación.
   - Archivos: crea `services/api/src/orders/testing/in-memory-orders.repository.ts` y `services/api/src/orders/testing/orders-repository.contract.ts` (exporta `ordersCreateContract`). Amplía `services/api/src/orders/testing/in-memory-orders.spec.ts`.
-  - Hace («Puertos nuevos y firmas»): el fake implementa los seis métodos sobre `InMemoryOrdersStore`. `create` con la clave obligatoria: si existe, compara la huella (misma: `{ order, replayed: true }`; otra: `OrderIdempotencyConflictError`); si no, guarda el pedido con número creciente y los eventos de `pullEvents()`. En esta tarea no revisa el tope ni el código (los agrega la 9.3). `modify<T>` aplica `fn`, guarda, publica y devuelve `{ order, result }`; si `fn` lanza no guarda nada. `failModifyOnCall(n)` hace que la llamada número `n` a `modify` (contadas desde ese momento) lance después de `fn` sin guardar nada; así una prueba hace fallar el segundo `modify` de un mismo `execute` (lo usa la tarea 10.5). `findIdByReservationId` busca por la reserva vigente de una línea y `findForReconciliation(afterId, limit)` devuelve ids de pedidos `RESERVING`, `RESERVED` o `CONFIRMING` mayores que `afterId`, por id ascendente.
+  - Hace («Puertos nuevos y firmas»): el fake implementa los seis métodos sobre `InMemoryOrdersStore`. `create` con la clave obligatoria: si existe, compara la huella (misma: `{ order, replayed: true }`; otra: `OrderIdempotencyConflictError`); si no, guarda el pedido con número creciente y los eventos de `pullEvents()`. En esta tarea no revisa el tope ni el código (los agrega la 9.3). `modify<T>` aplica `fn`, guarda, publica y devuelve `{ order, result }`; si `fn` lanza no guarda nada. `failModifyOnCall(n)` hace que la llamada número `n` a `modify` (contadas desde ese momento) lance después de `fn` sin guardar nada; así una prueba hace fallar el segundo `modify` de un mismo `execute` (lo usa la tarea 10.7). `findIdByReservationId` busca por la reserva vigente de una línea y `findForReconciliation(afterId, limit)` devuelve ids de pedidos `RESERVING`, `RESERVED` o `CONFIRMING` mayores que `afterId`, por id ascendente.
   - Pruebas: casos de `ordersCreateContract`, en funciones `createCases(make)` y `replayCases(make)`, con el mundo `{ orders; carts; newCustomer(); newVariant(); eventsOf(orderId) }`, contra el fake: «crea un pedido RESERVING con número»; «dos pedidos seguidos tienen números crecientes»; «guarda order.placed con el cambio»; «findByIdempotencyKey encuentra el pedido por su clave»; «la misma clave con el mismo contenido devuelve el original con replayed true»; «la misma clave con otro contenido da OrderIdempotencyConflictError sin crear».
   - Verifica: 1) `pnpm --dir services/api test src/orders/testing/in-memory-orders.spec.ts`; 2) el cierre.
   - Depende de: 9.1.
@@ -887,7 +888,7 @@ En este grupo, las pruebas de conciliación usan una ayuda de prueba `orderIn(st
   - Hace (D3 «Puerto en `orders`»; D10; «Puertos nuevos y firmas»):
     - `OrderReservationsPort`: `listByHolder(holderRef): Promise<ReservationSnapshot[]>` y `freezeAll(holderRef, reservationIds, now): Promise<boolean>`; token `ORDER_RESERVATIONS = Symbol('OrderReservationsPort')`.
     - `CustomerDirectoryPort`: `register(phone: string, name: string | null): Promise<string>` y `find(id): Promise<{ id: string; phone: string; name: string | null } | null>`; los errores de validación salen como `FieldValidationError` en `customer.phone` y `customer.name` (D10); token `CUSTOMER_DIRECTORY = Symbol('CustomerDirectoryPort')`.
-    - `FakeOrderReservations(clock: FakeClock, holdSeconds = 900)`: reservas por titular que la prueba fija o hace avanzar con `set(holderRef, snapshots)`; `freezeAll` con las reglas de D3 (lista vacía da `true`; todas o ninguna; plazo `now + holdSeconds`; una `FROZEN` vigente no cambia); `failFor(holderRef)` para que `listByHolder` lance con ese titular (tareas 10.4, 10.5, 10.6 y 10.8); `reads: string[]`, que registra el titular de cada llamada a `listByHolder` (tarea 10.8); y `onFreeze(callback)`, que corre después de congelar (tarea 10.5).
+    - `FakeOrderReservations(clock: FakeClock, holdSeconds = 900)`: reservas por titular que la prueba fija o hace avanzar con `set(holderRef, snapshots)`; `freezeAll` con las reglas de D3 (lista vacía da `true`; todas o ninguna; plazo `now + holdSeconds`; una `FROZEN` vigente no cambia); `failFor(holderRef)` para que `listByHolder` lance con ese titular (tareas 10.5, 10.6, 10.8 y 10.10); `reads: string[]`, que registra el titular de cada llamada a `listByHolder` (tarea 10.10); y `onFreeze(callback)`, que corre después de congelar (tarea 10.7).
     - `FakeCustomerDirectory`: usa `RegisterCustomerUseCase` y `FindCustomerUseCase` con `InMemoryCustomersRepository` (piezas de `customers/testing` y `customers/application`; `testing/` queda fuera de la regla de D1, ver «Capas») y traduce `InvalidPhoneNumberError` a `FieldValidationError` en `customer.phone` e `InvalidCustomerNameError` en `customer.name`, como el adaptador.
   - Pruebas: en `fakes.spec.ts` contra los fakes:
     - `orderReservationsContract(label, make)` (tabla de contratos): leer por titular vigentes y de intentos anteriores con línea, estado, motivo de rechazo, vencimientos y venta fallida, sin las que no tienen fila; congelar todas o ninguna (otro titular, sin fila, `SOLD`, `RELEASED`, ids repetidos) con el plazo de inventario.
@@ -925,26 +926,33 @@ En este grupo, los casos de uso se prueban con los fakes de las tareas 9.x, `Fak
 
 - [ ] 10.2 [application] `PlaceOrderUseCase` con líneas.
   - Archivos: crea `services/api/src/orders/application/use-cases/place-order.use-case.ts` y `services/api/src/orders/application/use-cases/place-order.use-case.spec.ts`.
-  - Hace (D8 «Pasos de `PlaceOrder`», D7, D10): `execute(command): Promise<PlaceOrderResult>` llama a una función privada por paso: 1) `validatePlaceOrder` con los límites de `ORDER_SETTINGS`; 2) `findByIdempotencyKey` (la repetición la completa la tarea 10.3); 3) el código del carrito (tarea 10.3); 4) `directory.register`; 5) `pricing.price`: una variante ausente, inactiva o no publicada da 422 en `lines[i].variantId`; 6) `Order.place` con `randomUUID()` para el pedido y cada reserva, y `create` con `idempotency: { key, requestHash }`, `pairLimit` solo si el origen es `AGENT` y `cartCode: null`. Después espera hasta salir de `RESERVING` con `SETTLE_WAITER.waitUntil` y `wait = Math.min(maxWaitMs ?? settleWaitMs, settleWaitMs)`, lee `listByHolder` y arma el resultado con `replayed: false`.
+  - Hace (D8 «Pasos de `PlaceOrder`», D7, D10): `execute(command): Promise<PlaceOrderResult>` llama a una función privada por paso: 1) `validatePlaceOrder` con los límites de `ORDER_SETTINGS`; 2) `findByIdempotencyKey` (la repetición la completa la tarea 10.3); 3) el código del carrito (tarea 10.4); 4) `directory.register`; 5) `pricing.price`: una variante ausente, inactiva o no publicada da 422 en `lines[i].variantId`; 6) `Order.place` con `randomUUID()` para el pedido y cada reserva, y `create` con `idempotency: { key, requestHash }`, `pairLimit` solo si el origen es `AGENT` y `cartCode: null`. Después espera hasta salir de `RESERVING` con `SETTLE_WAITER.waitUntil` y `wait = Math.min(maxWaitMs ?? settleWaitMs, settleWaitMs)`, lee `listByHolder` y arma el resultado con `replayed: false`.
   - Pruebas: OL «Order from lines»; OL «Agent order has no creator»; los casos de OL «Field errors» de `customer.phone` y `customer.name` (sin pedido ni clienta); OL «Unavailable variant in the lines»; OL «Unknown variant in the lines»; OL «Direct ref without a cart»; OL «Cart over the limit by itself»; partes de aplicación de OL «Staff order is not capped», OL «Staff orders count for the cap», OL «Closed orders do not count» y OL «Customer kept when the order is refused by the cap»; parte de aplicación de OL «Wait runs out», de OL «Shorter wait per call on create» (un waiter espía recibe `timeoutMs` 0) y de OL «Longer wait per call is capped» (recibe `settleWaitMs`); parte de aplicación de OL «Third simultaneous pair from the same phone».
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/place-order.use-case.spec.ts`; 2) el cierre.
   - Depende de: 10.1.
 
-- [ ] 10.3 [application] `PlaceOrderUseCase`: repetición de la clave y código de carrito.
+- [ ] 10.3 [application] `PlaceOrderUseCase`: repetición de la clave.
   - Archivos: modifica `services/api/src/orders/application/use-cases/place-order.use-case.ts` y `services/api/src/orders/application/use-cases/place-order.use-case.spec.ts`.
-  - Hace (D8 pasos 2 y 3; D9 «Consumo» y «`ref`»): paso 2: si la clave existe con la misma huella, espera como en 10.2 y devuelve el pedido con `replayed: true`; con otra huella, `OrderIdempotencyConflictError`. Paso 3, antes de registrar a la clienta: `CartCode.parse` y `carts.findByCode`; si no existe, venció (`statusAt(now)`) o está consumido, lanza `CartCodeNotFoundError`, `CartCodeExpiredError` o `CartCodeConsumedError` sin registrar ni crear nada; si sirve, toma sus líneas y su `ref` (el del carrito manda). En el paso 5, una variante del carrito ausente, inactiva o no publicada da 422 en `cartLines[i].variantId` sin gastar el código. El paso 6 pasa `cartCode` a `create`.
-  - Pruebas: partes de aplicación de OL «Retry with the same key» y OL «Retry while the order is still in transit»; OL «Sequential retry after the cart code was consumed»; OL «Retry does not count twice for the cap»; OL «Same key, different content» (los cinco casos); OL «Same lines in another order»; parte de aplicación de OL «Same key at the same time with the same cart code»; OL «Variant unpublished after the cart was issued»; OL «Both refs»; parte de aplicación de OL «Ref from the cart»; OL «Customer not registered when the cart code is refused»; CC «Expired code (al crear)» (con `FakeClock` que avanza exactamente 24 h); CC «Unknown code on create»; CC «Consumed code rejected»; CC «Order refused by the pair limit».
+  - Hace (D8 «Crear es idempotente» y paso 2 de «Pasos de `PlaceOrder`»): paso 2: si `findByIdempotencyKey` encuentra la clave con la misma huella (`requestHashOf`), espera como en 10.2 y devuelve el pedido con `replayed: true`, sin registrar a la clienta ni llamar a `create`; con otra huella, lanza `OrderIdempotencyConflictError`.
+  - Pruebas: partes de aplicación de OL «Retry with the same key» y OL «Retry while the order is still in transit»; OL «Retry does not count twice for the cap»; OL «Same key, different content» (los cinco casos: otra variante, otro teléfono, otra modalidad, el `ref` "otro" y un nombre de quien recibe); OL «Same lines in another order».
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/place-order.use-case.spec.ts`; 2) el cierre.
   - Depende de: 10.2.
 
-- [ ] 10.4 [application] `ReconcileOrderUseCase`.
+- [ ] 10.4 [application] `PlaceOrderUseCase`: código de carrito y `ref`.
+  - Archivos: modifica `services/api/src/orders/application/use-cases/place-order.use-case.ts` y `services/api/src/orders/application/use-cases/place-order.use-case.spec.ts`.
+  - Hace (D8 pasos 3, 5 y 6; D9 «Consumo» y «`ref`»): paso 3, antes de registrar a la clienta: `CartCode.parse` y `carts.findByCode`; si no existe, venció (`statusAt(now)`) o está consumido, lanza `CartCodeNotFoundError`, `CartCodeExpiredError` o `CartCodeConsumedError` sin registrar ni crear nada; si sirve, toma sus líneas y su `ref` (el del carrito manda). En el paso 5, una variante del carrito ausente, inactiva o no publicada da 422 en `cartLines[i].variantId` sin gastar el código. El paso 6 pasa `cartCode` a `create`. La repetición de la clave (tarea 10.3) va antes que el paso 3, así que un reintento cuyo código ya consumió ese mismo pedido recibe su pedido.
+  - Pruebas: OL «Sequential retry after the cart code was consumed»; parte de aplicación de OL «Same key at the same time with the same cart code»; OL «Variant unpublished after the cart was issued»; OL «Both refs»; parte de aplicación de OL «Ref from the cart»; OL «Customer not registered when the cart code is refused»; CC «Expired code (al crear)» (con `FakeClock` que avanza exactamente 24 h); CC «Unknown code on create»; CC «Consumed code rejected»; CC «Order refused by the pair limit».
+  - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/place-order.use-case.spec.ts`; 2) el cierre.
+  - Depende de: 10.3.
+
+- [ ] 10.5 [application] `ReconcileOrderUseCase`.
   - Archivos: crea `services/api/src/orders/application/use-cases/reconcile-order.use-case.ts` y `services/api/src/orders/application/use-cases/reconcile-order.use-case.spec.ts`.
   - Hace (D6 «Las reservas avisan; el pedido lee» y «Suscriptores»): recibe `{ orderId, reservationId }` (`orderId` es el `holderRef` del aviso, o nulo). Si `orderId` no es un uuid, no consulta con él; busca por `orderId` o, si no hay, con `findIdByReservationId`; si no hay pedido, devuelve `null`. Si hay: `readAt = clock.now()`, `listByHolder(orderId)` fuera de la transacción; si la lectura lanza, `modify(id, (o) => o.reconcileWithoutRead(now, reservingTimeoutSeconds), now)` y devuelve el error en `readError`; si no, `modify(id, (o) => o.reconcile(read, readAt, now, reservingTimeoutSeconds), now)`. Devuelve `{ order, readError, ignored }`. No registra nada.
   - Pruebas: OL «The notice content is not used»; OL «Repeated notice»; OL «Notice of a previous attempt»; parte de aplicación de OL «Notice without a holder» (busca por la reserva); parte de aplicación de OL «Notice without an order» (`null`, también con un `holderRef` que no es uuid); parte de aplicación de OL «Row of an unknown line» (`ignored`); parte de aplicación de OL «Read error on an overdue reserving order» (con `failFor`).
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/reconcile-order.use-case.spec.ts`; 2) el cierre.
   - Depende de: 10.2, 8.8.
 
-- [ ] 10.5 [application] `ConfirmPaymentUseCase`.
+- [ ] 10.6 [application] `ConfirmPaymentUseCase`: los cinco pasos.
   - Archivos: crea `services/api/src/orders/application/use-cases/confirm-payment.use-case.ts` y `services/api/src/orders/application/use-cases/confirm-payment.use-case.spec.ts`. Suma `ConfirmPaymentCommand { orderId; confirmedBy; maxWaitMs?: number }` a `services/api/src/orders/application/dtos/order.dtos.ts`.
   - Hace (D6 «Acciones de una persona» y «Confirmar pago, paso a paso»), una función privada por paso, cada una con su propia hora del reloj:
     1. `listByHolder`. Si lanza, el caso de uso relanza el error sin cambiar nada (500; no anota el pago).
@@ -952,124 +960,131 @@ En este grupo, los casos de uso se prueban con los fakes de las tareas 9.x, `Fak
     3. Si es `FREEZE`, `freezeAll(orderId, reservationIds, now)` sin transacción abierta.
     4. `modify` con `completeConfirmation(frozen, reservationIds, by, snapshots, now, () => randomUUID())`.
     5. Si algún paso dio `CONFLICT`, lanza `OrderTransitionConflictError` después de su `modify`; si no, espera (como 10.2) hasta salir de `RESERVING` y `CONFIRMING` y devuelve `OrderResult`. Un id desconocido da `OrderNotFoundError`.
-  - Pruebas: partes de aplicación de OL «Confirm twice» y OL «Confirm twice at the same time»; OL «Confirm a confirming order» en la aplicación; OL «Confirm a closed order» y OL «Confirm an order that the same call rejects» en la aplicación (409 con el pago anotado y guardado); OL «Confirm again after a crash between freezing and saving» (con `failModifyOnCall(2)`); OL «Other reservations after freezing» (con `onFreeze`, que cambia el pedido a un intento nuevo `RESERVED`); OL «Freezing fails because another confirmation finished» (con `onFreeze` que deja el pedido `CONFIRMING` y una reserva `SOLD`, y `freezeAll` que devuelve `false`: devuelve `CONFIRMING` o `PAID`, sin intento nuevo ni otro `order.placed`); OL «Reserved order with an expired line is reconciled before paying late»; OL «Reserved order whose reservation cannot be frozen» en la aplicación; OL «Confirm and cancel when the reservation read fails» en la parte de confirmar (con `failFor`: lanza, el pedido sigue `RESERVED` sin pago y no se publica nada); parte de aplicación de OL «Late payment is not capped» y de OL «Shorter wait per call on confirm».
+  - Pruebas: partes de aplicación de OL «Confirm twice» y OL «Confirm twice at the same time»; OL «Confirm a confirming order» en la aplicación; OL «Confirm a closed order» y OL «Confirm an order that the same call rejects» en la aplicación (409 con el pago anotado y guardado); OL «Reserved order with an expired line is reconciled before paying late»; OL «Reserved order whose reservation cannot be frozen» en la aplicación; OL «Confirm and cancel when the reservation read fails» en la parte de confirmar (con `failFor`: lanza, el pedido sigue `RESERVED` sin pago y no se publica nada); parte de aplicación de OL «Late payment is not capped» y de OL «Shorter wait per call on confirm».
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/confirm-payment.use-case.spec.ts`; 2) el cierre.
-  - Depende de: 10.4, 8.9.
+  - Depende de: 10.5, 8.9.
 
-- [ ] 10.6 [application] `CancelOrderUseCase`, `GetOrderUseCase` y la lista blanca de resultados.
+- [ ] 10.7 [application] `ConfirmPaymentUseCase`: caídas y carreras entre el congelamiento y el segundo guardado.
+  - Archivos: crea `services/api/src/orders/application/use-cases/confirm-payment-races.use-case.spec.ts`.
+  - Hace (D6 «Confirmar pago, paso a paso», último párrafo; OL «A confirmation does not sell reservations it did not freeze»): solo pruebas sobre el caso de uso de la tarea 10.6, con `failModifyOnCall` de `InMemoryOrdersRepository` y `onFreeze` de `FakeOrderReservations`. Si una prueba falla por el caso de uso, la tarea lo corrige en `services/api/src/orders/application/use-cases/confirm-payment.use-case.ts` y lo nombra en el commit.
+  - Pruebas: OL «Confirm again after a crash between freezing and saving» (con `failModifyOnCall(2)`: el pago queda anotado, la segunda confirmación encuentra las reservas congeladas, pasa a `CONFIRMING` y no toma el pago tardío); OL «Other reservations after freezing» (con `onFreeze`, que cambia el pedido a un intento nuevo `RESERVED`: sigue `RESERVED`, sin `order.payment_confirmed`); OL «Freezing fails because another confirmation finished» (con `onFreeze` que deja el pedido `CONFIRMING` y una reserva `SOLD`, y `freezeAll` que devuelve `false`: devuelve `CONFIRMING` o `PAID`, sin intento nuevo ni otro `order.placed`).
+  - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/confirm-payment-races.use-case.spec.ts`; 2) el cierre.
+  - Depende de: 10.6.
+
+- [ ] 10.8 [application] `CancelOrderUseCase`, `GetOrderUseCase` y la lista blanca de resultados.
   - Archivos: crea `services/api/src/orders/application/use-cases/cancel-order.use-case.ts`, `services/api/src/orders/application/use-cases/get-order.use-case.ts`, `services/api/src/orders/application/use-cases/cancel-get-order.use-case.spec.ts` y `services/api/src/orders/application/use-cases/order-results-whitelist.spec.ts`. Suma `CancelOrderCommand { orderId }` y `GetOrderQuery { orderId: string; onlyPaid: boolean }` a `services/api/src/orders/application/dtos/order.dtos.ts`.
   - Hace (D6 «Cancelar» y «Acciones de una persona»; D11): `CancelOrderUseCase` lee con `listByHolder` (si lanza, relanza sin cambiar nada) y en un `modify` concilia y llama a `cancel`; si devuelve `CONFLICT`, lanza `OrderTransitionConflictError` después de `modify`, con lo conciliado ya guardado. `GetOrderUseCase` lanza `OrderNotFoundError` si el id no es un uuid, no existe, o `onlyPaid` y el pedido no está `PAID`.
   - Pruebas: OL «Cancel twice»; OL «Cancel a paid order»; partes de aplicación de OL «Cancel reconciles first» y OL «Cancel an order that reconciles to paid» (409 y el pedido queda `PAID`); OL «Confirm and cancel when the reservation read fails» en la parte de cancelar; parte de aplicación de OL «Dispatch reads an unpaid order»; OL «No personal keys in results» (crea, confirma, cancela y consulta, recorre cada resultado, también los objetos anidados, y no aparece `phone`, `name`, `customerName`, `customerPhone` ni `recipientName`, y sí `customerId`).
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases`; 2) el cierre.
-  - Depende de: 10.5, 8.10.
+  - Depende de: 10.7, 8.10.
 
-- [ ] 10.7 [application] `GetOrderContactUseCase`.
+- [ ] 10.9 [application] `GetOrderContactUseCase`.
   - Archivos: crea `services/api/src/orders/application/use-cases/get-order-contact.use-case.ts` y `services/api/src/orders/application/use-cases/get-order-contact.use-case.spec.ts`. Suma `OrderContact { customerPhone: string; customerName: string | null; recipientName: string | null }` a `services/api/src/orders/application/dtos/order.dtos.ts`.
   - Hace (D7 «Resultados sin datos personales»): `GetOrderContactUseCase.execute(orderId): Promise<OrderContact>` lee el pedido con `findById` (sin pedido, `OrderNotFoundError`), la clienta con `CustomerDirectoryPort.find` y el nombre de quien recibe del pedido.
   - Pruebas: «el contacto trae el teléfono y el nombre de la clienta y el nombre de quien recibe»; «un id desconocido da OrderNotFoundError».
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/get-order-contact.use-case.spec.ts`; 2) el cierre.
-  - Depende de: 10.6.
+  - Depende de: 10.8.
 
-- [ ] 10.8 [application] `ReconcileOpenOrdersUseCase`, la conciliación periódica.
+- [ ] 10.10 [application] `ReconcileOpenOrdersUseCase`, la conciliación periódica.
   - Archivos: crea `services/api/src/orders/application/use-cases/reconcile-open-orders.use-case.ts` y `services/api/src/orders/application/use-cases/reconcile-open-orders.use-case.spec.ts`.
   - Hace (D6 «Conciliación periódica»): `execute(afterId: string | null)` llama a `findForReconciliation(afterId, 100)` y a `ReconcileOrderUseCase` para cada id, en orden. Un error con un pedido no detiene a los demás. Devuelve `{ reconciled: number; failed: { orderId; error }[]; readErrors: { orderId; error }[]; ignored: { orderId; reservationIds: string[] }[]; lastId: string | null }`: `reconciled` y `failed` son los de D6; `readErrors` e `ignored` llevan lo que devolvió `ReconcileOrderUseCase`, que `OrdersReconciler` registra (D6), y `lastId` es el último id leído, que `OrdersReconciler` recuerda (tarea 11.10). La pasada trae 100 si `reconciled + failed.length` es 100.
   - Pruebas: con `FakeClock` y `FakeOrderReservations`: parte de aplicación de OL «Reservation command never answered»; parte de aplicación de OL «Sales applied but the notice was lost»; OL «Confirming with live reservations waits»; OL «Closed orders are not walked» (con `reads`: no lee los titulares de un `EXPIRED`, un `CANCELLED` ni un `REJECTED`, que siguen sin cambios); OL «At most 100 per pass, evenly» (150 `RESERVED`: con `afterId` nulo lee los 100 de menor id, con el `lastId` devuelto lee los 50 restantes, y con `null` otra vez empieza por el de menor id); parte de aplicación de OL «An error does not stop the pass»; parte de aplicación de OL «Read error on an overdue reserving order».
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/reconcile-open-orders.use-case.spec.ts`; 2) el cierre.
-  - Depende de: 10.4.
+  - Depende de: 10.5.
 
-- [ ] 10.9 [application] `IssueCartUseCase`.
+- [ ] 10.11 [application] `IssueCartUseCase`.
   - Archivos: crea `services/api/src/orders/application/dtos/cart.dtos.ts`, `services/api/src/orders/application/use-cases/issue-cart.use-case.ts` y `services/api/src/orders/application/use-cases/issue-cart.use-case.spec.ts`.
   - Hace (D9; D11 «400 o 422»): junta los errores por campo y lanza un `FieldValidationError` (422): `ref`; `lines` (vacía o por encima de los máximos, con `Cart.issue`); `lines[i].units` (menos de 1); `lines[i].variantId` (variante repetida, en la segunda aparición). Después `pricing.price`: ausente, inactiva o no publicada da 422 en `lines[i].variantId`. Después de validar y antes de insertar, `purgeExpired(now, 100)`; genera e `insert`, y reintenta hasta 3 veces (4 intentos); si los cuatro chocan, lanza `CartCodeUnavailableError` sin guardar nada. Devuelve `{ code, expiresAt }`. `execute` llama a una función privada por paso.
   - Pruebas: CC «Cart issued»; CC «Empty cart»; CC «Unpublished variant»; CC «Variant of an inactive category»; CC «Inactive variant of a published product»; CC «Unknown variant»; CC «Cart too large»; CC «Zero units and repeated variant»; CC «Invalid ref»; CC «Code collision is retried» (`CollidingCartsRepository` con 2); CC «Every attempt collides» (con 4: `CartCodeUnavailableError` y ningún carrito); parte de aplicación de CC «Purge on issue».
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/issue-cart.use-case.spec.ts`; 2) el cierre.
   - Depende de: 9.6, 9.1.
 
-- [ ] 10.10 [application] `ReadCartUseCase`.
+- [ ] 10.12 [application] `ReadCartUseCase`.
   - Archivos: crea `services/api/src/orders/application/use-cases/read-cart.use-case.ts` y `services/api/src/orders/application/use-cases/read-cart.use-case.spec.ts`. Amplía `services/api/src/orders/application/dtos/cart.dtos.ts`.
   - Hace (D7 «`ReadCart` y el agente»; D9 «`GET /carts/:code`»): `{ status: 'NOT_FOUND' }`, `{ status: 'EXPIRED' }`, `{ status: 'CONSUMED', orderId }` o `{ status: 'VALID', code, ref, expiresAt, lines, totalCents }` (`ref` nulo si el carrito no lo trae), con cada línea (`variantId`, `productName`, `size`, `color`, `sku`, `units`, `priceCents`, `subtotalCents`, `available`, `enough`) recalculada en cada lectura. Un código mal formado da `NOT_FOUND`. Leer no consume.
   - Pruebas: CC «Read twice before reserving»; CC «Line details»; CC «Availability changes between reads»; CC «Unknown code»; CC «Consumed code tells its order»; CC «Ambiguous letters»; parte de aplicación de CC «Altered price ignored»; CC «Expired code (al leer)» (con `FakeClock`).
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/read-cart.use-case.spec.ts`; 2) el cierre.
-  - Depende de: 10.9, 10.3.
+  - Depende de: 10.11, 10.4.
 
 ## 11. Infraestructura del pedido
 
 En este grupo, `módulo de pedidos` es `services/api/src/orders/orders.module.ts` y `e2e de pedidos` es `services/api/test/orders/typeorm-orders.e2e-spec.ts`; cada contrato nuevo se registra en la e2e de pedidos en una función propia, de 25 líneas como máximo.
 
 - [ ] 11.1 [infrastructure] `TypeOrmCartsRepository` y el esqueleto de `OrdersModule`.
-  - Archivos: crea `services/api/src/orders/infrastructure/persistence/typeorm-carts.repository.ts`, el módulo de pedidos, `services/api/test/orders/orders-sql.ts` (`insertCustomer(db)` e `insertOrderVariant(db)`) y la e2e de pedidos. Modifica `services/api/src/app.module.ts` (agrega `OrdersModule`).
+  - Archivos: crea `services/api/src/orders/infrastructure/persistence/typeorm-carts.repository.ts`, `services/api/src/orders/orders.module.ts`, `services/api/test/orders/orders-sql.ts` (`insertCustomer(db)` e `insertOrderVariant(db)`) y `services/api/test/orders/typeorm-orders.e2e-spec.ts`. Modifica `services/api/src/app.module.ts` (agrega `OrdersModule`).
   - Hace (D9): `insert`: `INSERT INTO carts (code, lines, ref, expires_at, created_at) VALUES ($1, $2::jsonb, $3, $4, $5) ON CONFLICT (code) DO NOTHING RETURNING code`; `purgeExpired(now, limit)`: `DELETE FROM carts WHERE ctid IN (SELECT ctid FROM carts WHERE expires_at <= $1 AND consumed_at IS NULL LIMIT $2)`, y devuelve la cantidad borrada; `findByCode`: `SELECT code, lines, ref, expires_at, consumed_at, order_id, created_at FROM carts WHERE code = $1`. `OrdersModule` empieza con `{ provide: CARTS_REPOSITORY, useClass: TypeOrmCartsRepository }`, sin `exports`.
   - Pruebas: la e2e de pedidos corre `cartsRepositoryContract('TypeORM + Postgres', …)` con `truncateAll` en la fábrica.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 9.1, 2.3.
 
 - [ ] 11.2 [infrastructure] `TypeOrmOrdersRepository`: filas, conversión y `create` sin guardas.
-  - Archivos: crea `services/api/src/orders/infrastructure/persistence/order.rows.ts` y `services/api/src/orders/infrastructure/persistence/typeorm-orders.repository.ts`. Modifica el módulo de pedidos (`ORDERS_REPOSITORY`) y amplía la e2e de pedidos.
+  - Archivos: crea `services/api/src/orders/infrastructure/persistence/order.rows.ts` y `services/api/src/orders/infrastructure/persistence/typeorm-orders.repository.ts`. Modifica `services/api/src/orders/orders.module.ts` (`ORDERS_REPOSITORY`) y amplía `services/api/test/orders/typeorm-orders.e2e-spec.ts`.
   - Hace (D6 «Acciones directas»): `create` en una transacción inserta el pedido con `RETURNING number`, `assignNumber(Number(number))`, inserta las líneas (con `reject_reason`) y publica `pullEvents()` con `EventOutbox.publish` y el mismo `manager`. En esta tarea no busca la clave, no revisa el tope ni consume el código: si `guard.pairLimit` o `guard.cartCode` no son nulos, lanza `new Error('tarea 11.3')`. Los otros cinco métodos lanzan `new Error('no implementado: tarea 11.4')`. Cada función, de 25 líneas como máximo (`insertOrder`, `insertLines`, `publishEvents`).
   - Pruebas: corre de `ordersCreateContract` solo los casos de `createCases` («crea un pedido RESERVING con número», «dos pedidos seguidos tienen números crecientes» y «guarda order.placed con el cambio»). Los de `replayCases` (búsqueda por clave, repetición y conflicto) necesitan el paso 1 de D8 y se activan en la tarea 11.3; para eso `ordersCreateContract` acepta `{ replay: boolean }` como tercer argumento (por defecto `true`) y aquí se llama con `false`.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts`; 2) `pnpm --dir services/api test src/orders/testing/in-memory-orders.spec.ts` (el fake sigue corriendo todos los casos); 3) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts` (base levantada); 2) `pnpm --dir services/api test src/orders/testing/in-memory-orders.spec.ts` (el fake sigue corriendo todos los casos); 3) el cierre.
   - Depende de: 11.1, 9.2.
 
 - [ ] 11.3 [infrastructure] `create` con candados, tope y consumo del código.
-  - Archivos: modifica `services/api/src/orders/infrastructure/persistence/typeorm-orders.repository.ts` (`create`) y amplía la e2e de pedidos.
+  - Archivos: modifica `services/api/src/orders/infrastructure/persistence/typeorm-orders.repository.ts` (`create`) y amplía `services/api/test/orders/typeorm-orders.e2e-spec.ts`.
   - Hace (D8 «Orden de los pasos en `OrdersRepository.create`»), en la misma transacción y con una función privada por paso, de 25 líneas como máximo:
     1. `SELECT pg_advisory_xact_lock($1, hashtext($2))` con `NS_ORDER_IDEMPOTENCY` y la clave; busca la clave (`SELECT … FROM orders WHERE idempotency_key = $1`); misma huella devuelve `{ order, replayed: true }`, otra lanza `OrderIdempotencyConflictError`.
     2. Si `pairLimit` no es nulo: `pg_advisory_xact_lock(NS_ORDER_CUSTOMER, hashtext(customerId))` y `SELECT COALESCE(SUM(l.units), 0)::int FROM order_lines l JOIN orders o ON o.id = l.order_id WHERE o.customer_id = $1 AND o.status IN ('RESERVING','RESERVED','CONFIRMING')`; si con el pedido se pasa, `PairLimitExceededError`.
     3. Si hay código: `UPDATE carts SET consumed_at = $now, order_id = $pedido WHERE code = $1 AND consumed_at IS NULL AND expires_at > $now`; sin filas, lee y lanza `CartCodeConsumedError`, `CartCodeExpiredError` o `CartCodeNotFoundError`.
     4. Inserta el pedido, sus líneas y `order.placed` (tarea 11.2) con un `INSERT` sin `ON CONFLICT`: el candado del paso 1 es el mecanismo, y el índice único de la clave queda solo como red, sin rama propia. Si alguna vez dispara, la transacción se deshace (el código no se gasta) y el error sale como 500.
   - Pruebas: corre `ordersCreateContract` completo (con `replay: true`) y `ordersGuardContract('TypeORM + Postgres', …)` con todos sus casos.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 11.2, 9.3, 1.4.
 
 - [ ] 11.4 [infrastructure] `modify<T>` y las lecturas de pedidos.
-  - Archivos: modifica `services/api/src/orders/infrastructure/persistence/typeorm-orders.repository.ts` y amplía la e2e de pedidos.
+  - Archivos: modifica `services/api/src/orders/infrastructure/persistence/typeorm-orders.repository.ts` y amplía `services/api/test/orders/typeorm-orders.e2e-spec.ts`.
   - Hace («Puertos nuevos y firmas»; D6 «Acciones directas» y «Conciliación periódica»):
     - `modify<T>` en una transacción, partido en funciones de 25 líneas como máximo: `SELECT … FOR UPDATE` (sin fila, `OrderNotFoundError`), `fn`, `UPDATE orders` (con `status_since`), `UPDATE order_lines` por línea (`reservation_id`, `reservation_status`, `reject_reason`), publica `pullEvents()` y devuelve `{ order, result }`.
     - `findById` y `findByIdempotencyKey` (pedido con sus líneas); `findIdByReservationId`: `SELECT order_id FROM order_lines WHERE reservation_id = $1`.
     - `findForReconciliation(afterId, limit)`: `SELECT id FROM orders WHERE status IN ('RESERVING','RESERVED','CONFIRMING') AND ($1::uuid IS NULL OR id > $1) ORDER BY id LIMIT $2`, por la clave primaria (D12: sin índice propio).
   - Pruebas: corre `ordersModifyContract('TypeORM + Postgres', …)`.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 11.3, 9.4.
 
 - [ ] 11.5 [infrastructure] `SqlCatalogPricing`.
-  - Archivos: crea `services/api/src/orders/infrastructure/persistence/sql-catalog-pricing.ts`. Modifica el módulo de pedidos (`CATALOG_PRICING`) y amplía la e2e de pedidos.
+  - Archivos: crea `services/api/src/orders/infrastructure/persistence/sql-catalog-pricing.ts`. Modifica `services/api/src/orders/orders.module.ts` (`CATALOG_PRICING`) y amplía `services/api/test/orders/typeorm-orders.e2e-spec.ts`.
   - Hace (D9): una consulta: `SELECT v.id, v.sku, p.name AS product_name, v.size, v.color, v.price_cents, COALESCE(s.on_hand - s.reserved, 0) AS available, (v.active AND ${PUBLISHED}) AS published FROM product_variants v JOIN products p ON p.id = v.product_id JOIN categories c ON c.id = p.category_id LEFT JOIN stock_levels s ON s.variant_id = v.id WHERE v.id = ANY($1::uuid[])`, con `PUBLISHED` de `services/api/src/catalog/infrastructure/persistence/published.sql.ts` y la variante pedida activa. Los ids que no son uuid se descartan antes.
   - Pruebas: corre `catalogPricingContract('SQL + Postgres', …)`; «una consulta por llamada» con `vi.spyOn(dataSource, 'query')` para 1 y 5 variantes.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 11.1, 9.6, 1.5.
 
 - [ ] 11.6 [infrastructure] `InventoryOrderReservationsAdapter`.
-  - Archivos: crea `services/api/src/orders/infrastructure/inventory/inventory-order-reservations.adapter.ts`. Modifica el módulo de pedidos (`imports: [InventoryModule]`, `ORDER_RESERVATIONS`) y amplía la e2e de pedidos.
+  - Archivos: crea `services/api/src/orders/infrastructure/inventory/inventory-order-reservations.adapter.ts`. Modifica `services/api/src/orders/orders.module.ts` (`imports: [InventoryModule]`, `ORDER_RESERVATIONS`) y amplía `services/api/test/orders/typeorm-orders.e2e-spec.ts`.
   - Hace (D3): `listByHolder` llama a `ListHolderReservationsUseCase` y convierte a `ReservationSnapshot`; `freezeAll(holderRef, ids, now)` llama a `FreezeHolderReservationsUseCase`. No usa el repositorio de inventario.
   - Pruebas: corre `orderReservationsContract('inventario + Postgres', …)` con reservas sembradas por `insertReservation`.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 11.1, 9.5, 6.7.
 
 - [ ] 11.7 [infrastructure] `CustomersDirectoryAdapter`.
-  - Archivos: crea `services/api/src/orders/infrastructure/customers/customers-directory.adapter.ts`. Modifica el módulo de pedidos (`imports: [CustomersModule]`, `CUSTOMER_DIRECTORY`) y amplía la e2e de pedidos.
+  - Archivos: crea `services/api/src/orders/infrastructure/customers/customers-directory.adapter.ts`. Modifica `services/api/src/orders/orders.module.ts` (`imports: [CustomersModule]`, `CUSTOMER_DIRECTORY`) y amplía `services/api/test/orders/typeorm-orders.e2e-spec.ts`.
   - Hace (D10): `register` con `RegisterCustomerUseCase`, que traduce `InvalidPhoneNumberError` a `FieldValidationError` en `customer.phone` e `InvalidCustomerNameError` en `customer.name`; `find` con `FindCustomerUseCase`.
   - Pruebas: corre `customerDirectoryContract('clientas + Postgres', …)`.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 11.1, 9.5, 7.3.
 
 - [ ] 11.8 [infrastructure] `PollingSettleWaiter`, `ORDER_SETTINGS` y el reloj del módulo.
-  - Archivos: crea `services/api/src/orders/infrastructure/settle/polling-settle-waiter.ts` y `services/api/src/orders/infrastructure/settle/polling-settle-waiter.spec.ts`. Modifica el módulo de pedidos y amplía la e2e de pedidos.
+  - Archivos: crea `services/api/src/orders/infrastructure/settle/polling-settle-waiter.ts` y `services/api/src/orders/infrastructure/settle/polling-settle-waiter.spec.ts`. Modifica `services/api/src/orders/orders.module.ts` y amplía `services/api/test/orders/typeorm-orders.e2e-spec.ts`.
   - Hace (D7 «Cómo espera `PollingSettleWaiter`» y «La ayuda de espera `SLEEP`»; D12): inyecta `ORDERS_REPOSITORY`, `CLOCK`, `ORDER_SETTINGS` y `SLEEP`; lee con `findById`; si `settled(status)` o `clock.now() >= inicio + timeoutMs`, devuelve; si no, `sleep(settlePollMs)` y vuelve a leer. `OrdersModule` importa `ClockModule` (que provee `CLOCK` y `SLEEP`) y registra `ORDER_SETTINGS` con `useFactory` desde `ConfigService` (`settlePollMs: 100` fijo; los demás de `ORDER_MAX_PAIRS_PER_CUSTOMER`, `ORDER_SETTLE_WAIT_MS`, `ORDER_RESERVING_TIMEOUT_SECONDS`, `CART_MAX_LINES`, `CART_MAX_UNITS` y `CART_TTL_SECONDS`) y `SETTLE_WAITER`.
   - Pruebas: `polling-settle-waiter.spec.ts` corre `settleWaiterContract` con `InMemoryOrdersRepository`, `FakeClock` y `FakeSleep`; la e2e de pedidos lo corre con `TypeOrmOrdersRepository`.
-  - Verifica: 1) `pnpm --dir services/api test src/orders/infrastructure/settle/polling-settle-waiter.spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts`; 3) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test src/orders/infrastructure/settle/polling-settle-waiter.spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 11.4, 9.6, 1.3.
 
 - [ ] 11.9 [infrastructure] Cableado de `OrdersModule` con sus casos de uso y sus exportaciones.
-  - Archivos: modifica el módulo de pedidos y crea `services/api/test/orders/orders-wiring.e2e-spec.ts`.
+  - Archivos: modifica `services/api/src/orders/orders.module.ts` y crea `services/api/test/orders/orders-wiring.e2e-spec.ts`.
   - Hace (D1 «Exportaciones de `OrdersModule`»; Ubicación, `orders`): registra `PlaceOrderUseCase`, `ConfirmPaymentUseCase`, `CancelOrderUseCase`, `ReconcileOrderUseCase`, `ReconcileOpenOrdersUseCase`, `GetOrderUseCase`, `GetOrderContactUseCase`, `IssueCartUseCase` y `ReadCartUseCase`, y exporta solo `PlaceOrderUseCase`, `ConfirmPaymentUseCase`, `GetOrderUseCase` y `ReadCartUseCase`.
   - Pruebas: `app.get` resuelve los nueve y todos los tokens de `orders`; `Reflect.getMetadata('exports', OrdersModule)` contiene exactamente esos cuatro casos de uso; con `startApp()`, `ORDER_SETTINGS` es `{ maxPairsPerCustomer: 2, settleWaitMs: 0, settlePollMs: 100, reservingTimeoutSeconds: 120, cartMaxLines: 10, cartMaxUnits: 10, cartTtlSeconds: 86400 }`. Los pedidos los crea la prueba con `app.get(PlaceOrderUseCase)`:
     - OL «Shorter wait per call on create»: con `ORDER_SETTLE_WAIT_MS` 5000 y la cola apagada, `PlaceOrderUseCase` con `maxWaitMs: 0` devuelve `RESERVING` en menos de 1000 ms.
     - OL «Longer wait per call is capped»: con `ORDER_SETTLE_WAIT_MS: '1000'` y `overrides` con un `FakeClock` en `CLOCK` y `fakeSleep.sleep` en `SLEEP`, `maxWaitMs: 60000` devuelve `RESERVING` cuando el reloj marca 1000 ms desde el inicio.
     - OL «Shorter wait per call on confirm»: igual con `ConfirmPaymentUseCase` sobre un pedido `RESERVED`. Los suscriptores todavía no existen (tareas 12.1 y 12.2), así que el pedido se lleva a `RESERVED` así: se crea con `PlaceOrderUseCase`, se inserta su reserva `ACTIVE` con `insertReservation` (titular = id del pedido, línea 1, id = el `reservationId` de la línea) y se llama a `app.get(ReconcileOrderUseCase).execute({ orderId, reservationId: null })`.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-wiring.e2e-spec.ts`; 2) el cierre.
-  - Depende de: 11.5, 11.6, 11.7, 11.8, 10.7, 10.8, 10.10.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-wiring.e2e-spec.ts` (base levantada); 2) el cierre.
+  - Depende de: 11.5, 11.6, 11.7, 11.8, 10.7, 10.9, 10.10, 10.12.
 
 - [ ] 11.10 [infrastructure] `OrdersReconciler`.
-  - Archivos: crea `services/api/src/orders/infrastructure/queue/orders-reconciler.ts` y `services/api/src/orders/infrastructure/queue/orders-reconciler.spec.ts`. Modifica el módulo de pedidos y amplía `services/api/test/orders/orders-wiring.e2e-spec.ts`.
+  - Archivos: crea `services/api/src/orders/infrastructure/queue/orders-reconciler.ts` y `services/api/src/orders/infrastructure/queue/orders-reconciler.spec.ts`. Modifica `services/api/src/orders/orders.module.ts` y amplía `services/api/test/orders/orders-wiring.e2e-spec.ts`.
   - Hace (D6 «Conciliación periódica»; D7 «La ayuda de espera `SLEEP`»), con el patrón de `ReservationSweeper` (tarea 6.3): mismo interruptor y periodo (`RESERVATION_SWEEPER`, `RESERVATION_SWEEP_MS`); `onApplicationBootstrap` síncrono con un `AbortController`, y `onApplicationShutdown` aborta y espera el bucle. `runPass()` llama a `ReconcileOpenOrdersUseCase.execute(cursor)` con el último id guardado en memoria; si la pasada trae 100, guarda `lastId` y no espera; si trae menos, vuelve el cursor a `null` y pide `sleep(RESERVATION_SWEEP_MS, signal)`. Registra con `this.logger.error` cada `failed` y cada `readErrors` (con el id del pedido) y con `this.logger.warn` cada `ignored`. Si la pasada entera lanza, registra y espera el periodo.
   - Pruebas:
     - `orders-reconciler.spec.ts`, con un caso de uso falso y `FakeSleep`: OL «A full pass runs the next one without waiting» (100: sin pausa; 50: una pausa de `RESERVATION_SWEEP_MS`); el cursor avanza y vuelve a `null`; OL «An error does not stop the pass» y OL «Row of an unknown line» en el registro (`vi.spyOn(Logger.prototype, 'error')` y `'warn'`); una pasada que lanza registra y pide la pausa; con `off` no arranca.
@@ -1077,7 +1092,7 @@ En este grupo, `módulo de pedidos` es `services/api/src/orders/orders.module.ts
       - SR «Sweep turned off»: `startApp({ env: { RESERVATION_SWEEPER: 'off', RESERVATION_SWEEP_MS: '100', ORDER_RESERVING_TIMEOUT_SECONDS: '5', STOCK_QUEUE_WORKER: 'on', EVENT_DISPATCHER: 'off' } })`; siembra con `insertReservation` una reserva `ACTIVE` con `expires_at` ya pasado y crea con `PlaceOrderUseCase` un pedido `RESERVING` (el despachador apagado no entrega su `order.placed`); espera 7 s reales (plazo del `it`, 15 000 ms). Ningún `EXPIRE` en `stock_commands`, la reserva sigue `ACTIVE` y el pedido sigue `RESERVING`.
       - Con `startApp({ env: { RESERVATION_SWEEPER: 'on', RESERVATION_SWEEP_MS: '100', ORDER_RESERVING_TIMEOUT_SECONDS: '5' } })`, un pedido creado con `PlaceOrderUseCase` y puesto a `status_since = now() - interval '10 seconds'` por SQL queda `EXPIRED` con `RESERVING_TIMEOUT` en menos de 3 s (sondeo cada 100 ms; plazo del `it`, 10 000 ms).
       - «cerrar la app no espera la pausa»: con `RESERVATION_SWEEPER: 'on'` y `RESERVATION_SWEEP_MS: '30000'`, `await app.close()` termina en menos de 2000 ms.
-  - Verifica: 1) `pnpm --dir services/api test src/orders/infrastructure/queue/orders-reconciler.spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/orders-wiring.e2e-spec.ts`; 3) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test src/orders/infrastructure/queue/orders-reconciler.spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/orders-wiring.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 11.9, 6.3.
 
 ## 12. Suscriptores y e2e del pedido
@@ -1088,63 +1103,63 @@ En las e2e de este grupo cada `it` tiene un plazo de 30 000 ms, y la app arranca
   - Archivos: crea `services/api/src/inventory/infrastructure/events/order-event.reader.ts`, `services/api/src/inventory/infrastructure/events/order-events.subscriber.ts`, `services/api/src/inventory/infrastructure/events/order-events.subscriber.spec.ts` y `services/api/test/inventory/order-events-subscriber.e2e-spec.ts`. Modifica `services/api/src/inventory/inventory.module.ts` (provider), el comentario de `services/api/src/shared/application/events/event-subscriber.registry.ts` y `services/api/test/inventory/inventory-api.e2e-spec.ts`.
   - Hace (D6 «Suscriptores»; D2 «Encolado»): nombre `inventory.order-events`, registro en el constructor. El lector Zod valida `order.placed`, `order.payment_confirmed`, `order.cancelled`, `order.rejected` y `order.expired`; otros tipos dan `null`. Una llamada a `EnqueueReservationCommandUseCase` por evento: `order.placed` da los `RELEASE` de `release` y después los `RESERVE` de `lines` (con titular = `orderId` y línea); `order.payment_confirmed` da un `SELL` por línea con `orderNumber` y `confirmedBy`, sin titular ni línea (el `SELL` los toma de la fila); los otros tres, los `RELEASE`.
   - Pruebas: `order-events.subscriber.spec.ts`: el lector recibe los payloads reales de las clases de `orders` (`OrderPlaced`, `OrderPaymentConfirmed`, `OrderCancelled`, `OrderRejected`, `OrderExpired`); `RELEASE` antes que `RESERVE`; SR «Unknown event type». `order-events-subscriber.e2e-spec.ts`: SCQ «Reservation command enqueued by the system»; SR «Repeated delivery of an order event»; SR «Unknown event type» en Postgres (con `drainAll`). `inventory-api.e2e-spec.ts`: cambian tres aserciones que cuentan entregas, porque cada evento crea ahora además una entrega por suscriptor de producción (`n = app.get(EventSubscriberRegistry).names().length`): la de la línea 229 (`[1, 2]` pasa a `[1, 2 + n]`) y las de las líneas 288 y 289 (`pending: 2` pasa a `pending: 2 + n`, y `pending: 1` a `pending: 1 + n`); vuelven a correr SE «Applied command» y «Rejected command».
-  - Verifica: 1) `pnpm --dir services/api test src/inventory/infrastructure/events/order-events.subscriber.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/order-events-subscriber.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts`; 4) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test src/inventory/infrastructure/events/order-events.subscriber.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/order-events-subscriber.e2e-spec.ts` (base levantada); 3) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts`; 4) el cierre.
   - Depende de: 6.1, 8.2, 3.1, 0.3.
 
 - [ ] 12.2 [infrastructure] `ReservationEventReader` y `ReservationEventsSubscriber` (pedidos).
-  - Archivos: crea `services/api/src/orders/infrastructure/events/reservation-event.reader.ts`, `services/api/src/orders/infrastructure/events/reservation-events.subscriber.ts`, `services/api/src/orders/infrastructure/events/reservation-events.subscriber.spec.ts` y `services/api/test/orders/reservation-events-subscriber.e2e-spec.ts`. Modifica el módulo de pedidos. `services/api/test/inventory/inventory-api.e2e-spec.ts` no cambia: sus cuentas de entregas usan `n` (tarea 12.1).
+  - Archivos: crea `services/api/src/orders/infrastructure/events/reservation-event.reader.ts`, `services/api/src/orders/infrastructure/events/reservation-events.subscriber.ts`, `services/api/src/orders/infrastructure/events/reservation-events.subscriber.spec.ts` y `services/api/test/orders/reservation-events-subscriber.e2e-spec.ts`. Modifica `services/api/src/orders/orders.module.ts`. `services/api/test/inventory/inventory-api.e2e-spec.ts` no cambia: sus cuentas de entregas usan `n` (tarea 12.1).
   - Hace (D6 «Suscriptores»): nombre `orders.reservation-events`. El lector Zod valida los seis `reservation.*`, con `holderRef`, `lineNo` y `status` obligatorios (D2 «Eventos de reserva»), y da `null` para otros tipos. Toma `holderRef` y `reservationId` y llama a `ReconcileOrderUseCase`; si devuelve `null`, `this.logger.warn` con la reserva y termina sin error; si trae `readError`, lo registra con `this.logger.error` y termina sin error; cada fila `ignored` se registra con `this.logger.warn`. Nunca congela.
   - Pruebas: el lector recibe los payloads reales de `ReservationActivated` … `ReservationSaleRejected`; SE «Unknown event type is ignored» (una entrega de `stock.applied` termina sin error y ningún pedido cambia); OL «Notice without an order» (con `vi.spyOn(Logger.prototype, 'warn')`). La e2e: un `reservation.activated` publicado para un pedido `RESERVING` con su reserva `ACTIVE` lo deja `RESERVED` tras `drainAll`; OL «Notice without a holder» (un `reservation.activated` sin `holderRef`, publicado a mano con `EventOutbox`, encuentra el pedido por la reserva).
-  - Verifica: 1) `pnpm --dir services/api test src/orders/infrastructure/events/reservation-events.subscriber.spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/reservation-events-subscriber.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts`; 4) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test src/orders/infrastructure/events/reservation-events.subscriber.spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/reservation-events-subscriber.e2e-spec.ts` (base levantada); 3) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts`; 4) el cierre.
   - Depende de: 11.9, 4.4, 3.1.
 
 - [ ] 12.3 [infrastructure] Ayudas de prueba para llevar un pedido a un estado.
   - Archivos: crea `services/api/test/support/orders.ts` y `services/api/test/orders/order-helpers.e2e-spec.ts`.
   - Hace: `placeTestOrder(app, { lines, source?, phone?, key? })` crea un pedido con `PlaceOrderUseCase` (clave aleatoria si no llega) y devuelve su id; `bringOrderTo(app, orderId, status)` lo avanza con los casos de uso, `drainAll` y `expireNow`: `RESERVED` (`drainAll`), `CONFIRMING` (`ConfirmPaymentUseCase` con `maxWaitMs: 0`, sin `drainAll`), `PAID` (`CONFIRMING` y `drainAll`), `EXPIRED` (`RESERVED` y `expireNow` con su reserva, `drainAll`), `CANCELLED` (`CancelOrderUseCase`). Las dos usan la hora de `CLOCK`.
   - Pruebas: `order-helpers.e2e-spec.ts` lleva un pedido a cada uno de los cinco estados y comprueba el estado.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-helpers.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-helpers.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 12.1, 12.2, 6.5.
 
 - [ ] 12.4 [infrastructure] e2e del pedido por la cola y los avisos: apartar, cancelar y vender.
   - Archivos: crea `services/api/test/orders/order-flow.e2e-spec.ts`.
   - Hace: `startApp()`, `resetCatalog`, `stockedVariant`, `placeTestOrder`, `bringOrderTo` y `drainAll`.
   - Pruebas: OL «Pairs reserved»; OL «Multi-variant cart with stock»; OL «Cancel a reserved order» y SR «Cancelled order releases its pair»; OL «Sale applied» (`PAID` sin motivo de atención, `order.paid`, un movimiento `SALE`); OL «Reservation activated after cancelling»; OL «Shape of order.placed and order.payment_confirmed»; OL «Common fields of every order event» y CR «Order event» (ningún `payload::text` de los eventos del pedido contiene el teléfono, el nombre ni el `recipientName`).
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-flow.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-flow.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 12.3.
 
 - [ ] 12.5 [infrastructure] e2e del pedido: cierre previo, entregas fuera de orden y motivos del ciclo.
   - Archivos: crea `services/api/test/orders/order-preclose.e2e-spec.ts`.
   - Hace: como 12.4, más `delayDeliveries` y `releaseDeliveries` (tarea 0.4), y un `FakeClock` en `CLOCK` para vencer.
   - Pruebas: SR «Release that arrives before its reservation» provocado (la entrega de `order.placed` a `inventory.order-events` se corre 1 h con `delayDeliveries`, se cancela el pedido y `drainAll`, se devuelve con `releaseDeliveries` y `drainAll`: el `RESERVE` queda `NOT_APPLICABLE` y `reserved` en 0); SR «Reasons and operators of a full cycle» (un pedido creado y pagado, otro `RESERVED` cancelado, y la reserva de un tercero vencida con `expireNow`: motivos y operadores de los cuatro comandos).
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-preclose.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-preclose.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 12.4, 0.4.
 
 - [ ] 12.6 [infrastructure] e2e del pedido: fallos de procesamiento y ventas parciales.
   - Archivos: crea `services/api/test/orders/order-failures.e2e-spec.ts`.
   - Hace: trabajadores apagados, ayudas de 12.3 y, para agotar un comando, `app.get(STOCK_COMMAND_PROCESSING).processNext(throwsFor(variante), futuro)` con un `futuro` que avanza 1 h por vuelta hasta `null`, y `drainAll` para lo demás.
   - Pruebas: OL «Reservation processing failed without payment»; OL «Stock processing failed with a claimed payment»; OL «Partial sale then late payment» (termina `PAID` con dos movimientos `SALE`); OL «Sale that arrives after the sale failure», en el orden del escenario (con el despachador apagado: primero se agota el `SELL` de la línea 2, después se entrega `reservation.sale_rejected`, después se procesa el `SELL` de la línea 1 y al final se entrega `reservation.sold`; se ordenan las entregas con `delayDeliveries` y `releaseDeliveries`): dos `order.attention_required`, `SALE_NOT_APPLIED` y después `SALE_AFTER_CLOSE`; OL «Line already held by a sold reservation» (el aviso `reservation.sold` se pierde con `failingSubscriber('orders.reservation-events')` y `exhaustDeliveries`).
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-failures.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-failures.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 12.5, 5.7.
 
 - [ ] 12.7 [infrastructure] e2e del pedido: avisos perdidos y conciliación periódica.
   - Archivos: crea `services/api/test/orders/order-lost-notices.e2e-spec.ts`.
   - Hace: `startApp({ overrides: [{ token: CLOCK, useValue: fakeClock }, { token: <suscriptor>, useValue: failingSubscriber(<nombre>) }], beforeInit })` con `exhaustDeliveries` para dejar la entrega en «necesita revisión»; un `describe` por suscriptor reemplazado. La conciliación periódica corre con `app.get(ReconcileOpenOrdersUseCase).execute(null)` y el barrido con `app.get(SweepDueReservationsUseCase).execute()`.
   - Pruebas: OL «Sales applied but the notice was lost»; OL «Reservation command never answered» (el reloj avanza 120 s; después, otro pedido `AGENT` de 2 pares de la misma clienta ya no recibe `PAIR_LIMIT_EXCEEDED`); OL «Sale never requested» (el reloj avanza 15 min y corren el barrido, la cola y la conciliación); OL «The notice content is not used» en Postgres.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-lost-notices.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-lost-notices.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 12.6, 11.10.
 
 - [ ] 12.8 [infrastructure] e2e del pedido: acciones que concilian primero y caída tras anotar el pago.
   - Archivos: crea `services/api/test/orders/order-reconcile-first.e2e-spec.ts`.
   - Hace: como 12.7 (`FakeClock`, `failingSubscriber('orders.reservation-events')` y `exhaustDeliveries`).
   - Pruebas: OL «Confirm an order that the same call rejects»; OL «Cancel reconciles first»; OL «Cancel an order that reconciles to paid»; OL «Reserved order with an expired line is reconciled before paying late»; OL «Crash after claiming and nobody confirms again», sin reemplazar suscriptores: un pedido `RESERVED`, `vi.spyOn(app.get(ORDERS_REPOSITORY), 'modify')` deja pasar la primera llamada y hace fallar la segunda (`mockImplementationOnce` sobre la implementación real), `ConfirmPaymentUseCase` rechaza, se restaura el espía, el reloj pasa el fin del congelamiento (901 s), y corren el barrido, `drainAll` y `ReconcileOpenOrdersUseCase.execute(null)`: el pedido queda `EXPIRED` con `TTL` y `EXPIRED_WITH_PAYMENT`, y existe su `order.attention_required`.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-reconcile-first.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-reconcile-first.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 12.7.
 
 - [ ] 12.9 [infrastructure] e2e del pedido: vencimientos y pago tardío con el reloj inyectado.
   - Archivos: crea `services/api/test/orders/order-expiry.e2e-spec.ts`.
   - Hace (D4, última frase de «Peor caso y pruebas de la puerta»: las pruebas que vencen un pedido ya apartado usan el reloj inyectado): `startApp({ overrides: [{ token: CLOCK, useValue: fakeClock }] })`, trabajadores apagados y barrido apagado; el vencimiento se provoca adelantando `fakeClock` y llamando a `app.get(SweepDueReservationsUseCase).execute()` y `drainAll`, o con `expireNow`. Plazo de 10 000 ms por `it`.
   - Pruebas: OL «Reservation expires» (el `RESERVE` de la línea 1 se procesa con una llamada a `ProcessNextStockCommandUseCase.execute()`, el reloj avanza 60 s, se termina con `drainAll`, y después el reloj avanza hasta el vencimiento de la línea 1 y no el de la 2); OL «Reservation expires with a claimed payment»; OL «Expired order keeps its reason and releases»; OL «Sale not applied» (tras confirmar, la entrega de `order.payment_confirmed` a `inventory.order-events` se corre 1 h con `delayDeliveries`; el reloj pasa el fin del congelamiento, corren el barrido y `drainAll`); OL «Reserved order whose reservation cannot be frozen» (reloj pasado el vencimiento, sin barrer); OL «Own reservation does not block the late payment» y SR «Release before reserve in a late payment»; OL «Release of a new attempt»; OL «Reason cleared by a new attempt» (sin `drainAll` tras confirmar).
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-expiry.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-expiry.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 12.8.
 
 ## 13. Rutas
@@ -1155,63 +1170,63 @@ En este grupo, `controlador de pedidos` es `services/api/src/orders/infrastructu
   - Archivos: crea `services/api/src/shared/infrastructure/http/throttling.module.ts`, `services/api/src/orders/infrastructure/http/cart-issue-throttler.guard.ts`, `services/api/src/shared/infrastructure/http/throttling.spec.ts` y `services/api/test/shared/throttling.e2e-spec.ts`. Modifica los usuarios del throttler de hoy (D9, «Usuarios de lo que cambia»): `services/api/src/identity/identity.module.ts` (quita `ThrottlerModule.forRoot(LOGIN_THROTTLER)`, línea 43, y su import), `services/api/src/identity/infrastructure/http/login-throttler.guard.ts` (las constantes `LOGIN_ATTEMPTS_LIMIT`, `LOGIN_ATTEMPTS_WINDOW_MS` y `LOGIN_THROTTLER` pasan a `throttling.module.ts`, y el guard sobrescribe `handleRequest`) y `services/api/src/identity/infrastructure/http/auth.controller.ts` (sigue usando `LoginThrottlerGuard`; solo cambia su import si se mueve). Modifica `services/api/src/app.module.ts` (importa `ThrottlingModule`).
   - Hace (D9 «Límite por IP»): la clase `ThrottlingModule` registra `ThrottlerModule.forRootAsync` con `inject: [ConfigService]` y `[{ name: 'login', ttl: LOGIN_ATTEMPTS_WINDOW_MS, limit: LOGIN_ATTEMPTS_LIMIT }, { name: 'cart-issue', ttl: CART_ISSUE_WINDOW_SECONDS * 1000, limit: CART_ISSUE_LIMIT }]`. `@nestjs/throttler` 6.7.1 cuenta todos los throttlers registrados en cada guard (`throttler.guard.js:76-106`), así que cada guard sobrescribe `protected handleRequest(requestProps)` y devuelve `true` sin llamar a `super` si `requestProps.throttler.name` no es el suyo. `CartIssueThrottlerGuard.getTracker` devuelve `cart:<request.ip>`.
   - Pruebas: `throttling.spec.ts`: cada guard ignora el throttler del otro nombre y cuenta el suyo. `throttling.e2e-spec.ts` con `startApp({ env: { CART_ISSUE_LIMIT: '1' } })`: 5 inicios de sesión fallidos con el mismo correo dan 401 y el sexto 429 (el límite de inicio de sesión no cambia).
-  - Verifica: 1) `pnpm --dir services/api test src/shared/infrastructure/http/throttling.spec.ts`; 2) `pnpm --dir services/api test:e2e test/shared/throttling.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/identity/auth-login.e2e-spec.ts`; 4) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test src/shared/infrastructure/http/throttling.spec.ts`; 2) `pnpm --dir services/api test:e2e test/shared/throttling.e2e-spec.ts` (base levantada); 3) `pnpm --dir services/api test:e2e test/identity/auth-login.e2e-spec.ts`; 4) el cierre.
   - Depende de: 1.1, 0.2.
 
 - [ ] 13.2 [infrastructure] `POST /public/carts`: emisión y validación.
-  - Archivos: crea `services/api/src/orders/infrastructure/http/carts.dto.ts`, `services/api/src/orders/infrastructure/http/public-carts.controller.ts` y `services/api/test/orders/carts-issue-api.e2e-spec.ts`. Modifica el módulo de pedidos.
+  - Archivos: crea `services/api/src/orders/infrastructure/http/carts.dto.ts`, `services/api/src/orders/infrastructure/http/public-carts.controller.ts` y `services/api/test/orders/carts-issue-api.e2e-spec.ts`. Modifica `services/api/src/orders/orders.module.ts`.
   - Hace (D9; D11 «400 o 422»): `@Public()`, `@UseGuards(CartIssueThrottlerGuard)`, 201 `{ code, expiresAt }`. El esquema Zod valida solo forma (`lines` lista de objetos con `variantId` texto y `units` entero; `ref` texto opcional) y descarta un `price`; un fallo de forma responde 400. Los 422 salen de `IssueCartUseCase`.
   - Pruebas: CC «Cart issued»; CC «Altered price ignored» en la emisión (el carrito guardado no tiene precio); CC «Empty cart»; CC «Unpublished variant»; CC «Variant of an inactive category»; CC «Inactive variant of a published product»; CC «Unknown variant»; CC «Cart too large»; CC «Zero units and repeated variant»; CC «Invalid ref» (422 y ningún carrito en cada uno); CC «Cart body with the wrong shape» (`lines` texto: 400 y ningún código); CC «Purge on issue».
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/carts-issue-api.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/carts-issue-api.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 13.1, 11.9, 1.2.
 
 - [ ] 13.3 [infrastructure] `POST /public/carts`: límite por IP.
   - Archivos: crea `services/api/test/orders/carts-limit-api.e2e-spec.ts`.
   - Hace (D9 «Límite por IP» e «IP de la clienta»): una app por configuración, con `startApp({ env: { CART_ISSUE_LIMIT: … } })`; la IP de la clienta se simula con `X-Forwarded-For` desde la misma máquina (supertest), que con `TRUST_PROXY` por defecto (`loopback`) es de confianza.
   - Pruebas: CC «Limit reached» (`CART_ISSUE_LIMIT: '2'`: la tercera emisión con `X-Forwarded-For: 203.0.113.7` recibe 429 y no crea carrito, y una con `203.0.113.8` emite); CC «Client IP behind the shop server» (`CART_ISSUE_LIMIT: '1'`: A, B y otra vez A dan 201, 201 y 429); CC «Login does not use the cart quota» (`CART_ISSUE_LIMIT: '2'`: 5 inicios de sesión fallidos desde la misma IP y después 2 carritos con 201); CC «Login limit unchanged» (`CART_ISSUE_LIMIT: '1'`: se agota la emisión, 6 inicios de sesión fallidos con el mismo correo y el sexto recibe 429, y un inicio correcto con otro correo entra).
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/carts-limit-api.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/carts-limit-api.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 13.2.
 
 - [ ] 13.4 [infrastructure] `GET /carts/:code`.
-  - Archivos: crea el controlador de carritos y `services/api/test/orders/carts-read-api.e2e-spec.ts`. Amplía `services/api/src/orders/infrastructure/http/carts.dto.ts` y modifica el módulo de pedidos.
+  - Archivos: crea `services/api/src/orders/infrastructure/http/carts.controller.ts` y `services/api/test/orders/carts-read-api.e2e-spec.ts`. Amplía `services/api/src/orders/infrastructure/http/carts.dto.ts` y modifica `services/api/src/orders/orders.module.ts`.
   - Hace (D9; D11): `ATENCION` y `GERENTE`; 200 con el resultado de `ReadCartUseCase`.
   - Pruebas: CC «Read twice before reserving» (después crea el pedido con `PlaceOrderUseCase`); CC «Line details»; CC «Availability changes between reads»; CC «Unknown code»; CC «Consumed code tells its order»; CC «Expired code (al leer)» (`expires_at` al pasado por SQL); CC «Ambiguous letters»; CC «Dispatch cannot read a code»; CC «Reading a code without a session»; CC «Altered price ignored» en la lectura.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/carts-read-api.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/carts-read-api.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 13.3.
 
 - [ ] 13.5 [infrastructure] `POST /orders`: forma y errores por campo.
-  - Archivos: crea `services/api/src/orders/infrastructure/http/orders.dto.ts`, el controlador de pedidos y `services/api/test/orders/orders-create-validation-api.e2e-spec.ts`. Modifica el módulo de pedidos.
+  - Archivos: crea `services/api/src/orders/infrastructure/http/orders.dto.ts`, `services/api/src/orders/infrastructure/http/orders.controller.ts` y `services/api/test/orders/orders-create-validation-api.e2e-spec.ts`. Modifica `services/api/src/orders/orders.module.ts`.
   - Hace (D7 «HTTP»; D11 «400 o 422» y la forma de la respuesta): `ATENCION` y `GERENTE`; cabecera `Idempotency-Key` (sin ella, el caso de uso da 422); Zod solo forma (400); `source: 'STAFF'`, `createdBy` = id del usuario. El código sale del resultado: con `replayed: false`, 201 si el pedido está estable y 202 si sigue `RESERVING`; con `replayed: true`, 200 si está estable y 202 si sigue en tránsito (D7). El cuerpo es el `OrderResult` más `contact`, con lo que devuelve `GetOrderContactUseCase` (`{ customerPhone, customerName, recipientName }`; D7 «Quién corre y quién espera»).
   - Pruebas: OL «Field errors» (los diez casos por HTTP); OL «Body with the wrong shape»; OL «Missing key»; OL «Invalid key format»; OL «Repeated variant in the lines»; OL «Unavailable variant in the lines»; OL «Unknown variant in the lines»; OL «Invalid ref on create»; OL «Order from lines» (202, con la cola apagada); OL «Direct ref without a cart»; OL «Error bodies» en la parte de crear (0 unidades en la primera línea: 422 con `error` `FIELD_VALIDATION` e `issues` con un elemento cuyo `field` es `lines[0].units`).
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-create-validation-api.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-create-validation-api.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 13.4.
 
 - [ ] 13.6 [infrastructure] `POST /orders`: clave de idempotencia y código del carrito.
   - Archivos: crea `services/api/test/orders/orders-create-api.e2e-spec.ts`.
   - Hace: usa la ruta de la tarea 13.5.
   - Pruebas: OL «Retry with the same key»; OL «Retry while the order is still in transit»; OL «Sequential retry after the cart code was consumed»; OL «Same lines in another order»; OL «Same key, different content»; OL «Same key at the same time with the same cart code»; OL «Variant unpublished after the cart was issued»; OL «Customer not registered when the cart code is refused»; OL «Both refs»; CC «Consumed code rejected»; CC «Two orders with the same code at once»; CC «Expired code (al crear)» (por SQL); CC «Unknown code on create»; CC «Code spent by a rejected order».
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-create-api.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-create-api.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 13.5.
 
 - [ ] 13.7 [infrastructure] `GET /orders/:id`.
-  - Archivos: amplía el controlador de pedidos y crea `services/api/test/orders/orders-read-api.e2e-spec.ts`.
+  - Archivos: amplía `services/api/src/orders/infrastructure/http/orders.controller.ts` y crea `services/api/test/orders/orders-read-api.e2e-spec.ts`.
   - Hace (D11): `ATENCION`, `GERENTE` y `DESPACHO`; si quien consulta no tiene `ATENCION` ni `GERENTE`, `GetOrderUseCase` con `onlyPaid: true`. 200 con el pedido y `contact`; 404 `ORDER_NOT_FOUND`.
   - Pruebas: OL «Dispatch reads a paid order»; OL «Dispatch reads an unpaid order»; OL «Staff route shows the contact»; OL «Frozen reservation on an active line»; OL «Shape of a reserved order» (todos los campos de D11, con `createdBy`, las dos líneas `ACTIVE` con su reserva `ACTIVE` y su vencimiento, el total, intento 1 y los seis campos de pago y motivos nulos); OL «Error bodies» en la parte de consultar (404 con `error` `ORDER_NOT_FOUND`).
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-read-api.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-read-api.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 13.6.
 
 - [ ] 13.8 [infrastructure] `POST /orders/:id/confirm-payment` y `POST /orders/:id/cancel`.
-  - Archivos: amplía el controlador de pedidos y crea `services/api/test/orders/orders-payment-api.e2e-spec.ts`.
+  - Archivos: amplía `services/api/src/orders/infrastructure/http/orders.controller.ts` y crea `services/api/test/orders/orders-payment-api.e2e-spec.ts`.
   - Hace (D7 «HTTP»; D11): `ATENCION` y `GERENTE`; confirmar responde 200 con el pedido estable o 202 si sigue `RESERVING` o `CONFIRMING`; cancelar, 200; 404 y 409 según D11. Una lectura de reservas que falla sale como 500 sin cambiar nada (D6 «Acciones de una persona»).
   - Pruebas: OL «Confirmation that runs out of wait»; OL «Confirm twice»; OL «Confirm a closed order»; OL «Confirming a reserving order answers 202»; OL «Confirm while still reserving»; OL «Cancel twice»; OL «Cancel a paid order»; OL «Cancel a confirming order»; OL «Cancel a rejected order»; OL «Unknown order id»; OL «Roles per route» (las cinco llamadas del escenario, sin sesión y con Despacho, y ninguna llamada rechazada cambia nada); OL «Error bodies» en la parte de cancelar un `PAID` (409 con `error` `ORDER_TRANSITION_CONFLICT`); OL «Confirm and cancel when the reservation read fails» por HTTP (`vi.spyOn(app.get(ListHolderReservationsUseCase), 'execute').mockRejectedValue(new Error('lectura'))`: confirmar y cancelar responden 500, el pedido sigue `RESERVED` sin pago y no se publica ningún evento); WS «Attention confirms a payment»; MT «Sale of a reserved pair with the type inactive».
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-payment-api.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-payment-api.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 13.7.
 
 - [ ] 13.9 [infrastructure] Respuesta en la misma petición con los trabajadores encendidos.
   - Archivos: crea `services/api/test/orders/orders-settle.e2e-spec.ts`.
   - Hace (D7): `startApp({ env: { STOCK_QUEUE_WORKER: 'on', EVENT_DISPATCHER: 'on', ORDER_SETTLE_WAIT_MS: '5000' } })`, `beforeAll` de 30 000 ms y 30 000 ms por `it`.
   - Pruebas: OL «Pair reserved within the wait»; OL «Rejected order in the body»; OL «Staff order is not capped» (201 con 3 reservas `ACTIVE`); OL «Late payment answered in the body»; OL «Confirmation ending expired answers 200»; OL «Confirm a confirming order» (en un `describe` con `ORDER_SETTLE_WAIT_MS: '5000'` y los trabajadores apagados: la primera confirmación se hace con `app.get(ConfirmPaymentUseCase).execute({ …, maxWaitMs: 0 })`, que no espera y deja el pedido `CONFIRMING`; la segunda, por HTTP, con `drainAll` lanzado 200 ms después, responde 200 `PAID` con un solo `SELL`); OL «Wait runs out» (en un `describe` con `ORDER_SETTLE_WAIT_MS: '0'` y la cola detenida).
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-settle.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-settle.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 13.8, 6.5.
 
 ## 14. Puerta de salida del Bloque 1
@@ -1227,7 +1242,7 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
     - Procesa la cola con una ayuda local `processConcurrently(app, loops: number, onStep: () => Promise<void>)`, que corre 5 bucles a la vez de `ProcessNextStockCommandUseCase.execute()` hasta `null` y llama a `onStep` después de cada paso; `onStep` lee `SELECT on_hand - reserved AS available FROM stock_levels WHERE variant_id = $1` y guarda el mínimo.
     - Termina con `drainAll`.
   - Pruebas: SR «Last pair under contention» y el punto de la puerta: exactamente 1 pedido `RESERVED` y 49 `REJECTED` con `rejectReason` `INSUFFICIENT_STOCK`; `on_hand` 1 y `reserved` 1; el mínimo de `available` observado es 0 o más, y el `availableAfter` de cada evento `reservation.*` en `domain_events` también.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/last-pair.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/last-pair.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 13.9, 12.3.
 
 - [ ] 14.2 [infrastructure] Puerta: una reserva vencida devuelve el par en 60 s o menos, con el barrido en su periodo máximo.
@@ -1236,7 +1251,7 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
     - Siembra `stockedVariant(app, 1)` y crea un pedido de 1 par con `POST /orders`, que responde 201 `RESERVED` con el `expiresAt` de su línea (con 6 s de TTL, la reserva queda `ACTIVE` mucho antes de vencer).
     - Sondea cada 250 ms `on_hand - reserved` hasta que vuelva a 1.
   - Pruebas: SR «Expired reservation returns the pair» y el punto de la puerta: el momento en que el disponible volvió a 1, menos `expiresAt`, es de 60 000 ms o menos.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/expiry-60s.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/expiry-60s.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 14.1.
 
 - [ ] 14.3 [infrastructure] Puerta: tercer par simultáneo del mismo teléfono y carrito entero o nada.
@@ -1251,7 +1266,7 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
     - OL «Customer kept when the order is refused by the cap».
     - OL «Multi-variant cart with one sold out»: 3 variantes, una con 0. Tras `drainAll`, el pedido queda `REJECTED` con `INSUFFICIENT_STOCK` y `reserved` es 0 en las tres.
     - OL «Multi-variant cart with stock»: `RESERVED` con 3 reservas `ACTIVE`.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/pair-limit-whole-cart.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/pair-limit-whole-cart.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 14.2.
 
 - [ ] 14.4 [infrastructure] Puerta: código consumido, dos lecturas y precio alterado.
@@ -1261,7 +1276,7 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
     - CC «Read twice before reserving»: dos `GET` devuelven las mismas líneas y el pedido creado con el código tiene esas líneas.
     - CC «Consumed code rejected»: un segundo `POST /orders` con el código, y otra clave, responde 409 `CART_CODE_CONSUMED`.
     - CC «Altered price ignored»: un carrito emitido con `price: 100` en la línea muestra en `GET` el `priceCents` real, y la línea del pedido guarda ese precio.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/cart-code.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/cart-code.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 14.3.
 
 - [ ] 14.5 [infrastructure] Puerta: confirmar dos veces deja un solo pago y descuenta una sola vez.
@@ -1271,7 +1286,7 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
     - seguidas: confirmar, `drainAll`, confirmar y `drainAll`; hay un solo `paidAt` y un solo `order.paid` del pedido en `domain_events`;
     - a la vez (OL «Confirm twice at the same time»): `Promise.all` de dos `POST /orders/:id/confirm-payment`, uno de Atención y otro de Gerente, y `drainAll`; además de lo de abajo, hay un solo `paidAt` y un solo `order.paid` del pedido en `domain_events`.
     - En las dos, el pedido queda `PAID` con un solo `paymentClaimedAt`, hay un solo `order.payment_confirmed`, existe exactamente un movimiento con `type_code = 'SALE'` de esa variante, `on_hand` bajó en 1 y hay un solo `SELL` en `stock_commands`.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/confirm-twice.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/confirm-twice.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 14.4.
 
 - [ ] 14.6 [infrastructure] Puerta: pago tardío con el par libre y sin él.
@@ -1285,21 +1300,21 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
       - el pedido B toma el último par y se paga hasta `PAID`;
       - confirmar A y `drainAll` lo dejan `EXPIRED` con `LATE_PAYMENT_NO_STOCK` como motivo de vencimiento y de atención, y existe un `order.attention_required` de A con ese motivo en `domain_events`;
       - `on_hand - reserved` es 0 o más después de cada paso, y vale exactamente 0 al final, tras vaciar la cola.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/late-payment.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/late-payment.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 14.5.
 
 - [ ] 14.7 [infrastructure] Puerta: el 100 % de los pedidos creados desde un carrito con `ref` lo conservan.
   - Archivos: crea `services/api/test/gate/ref-kept.e2e-spec.ts`.
   - Hace: emite 10 carritos con `POST /public/carts`, con `ref` `live-a` a `live-j`, y crea un pedido con cada código por `POST /orders`. La muestra son los 10 pedidos que pide OL «Ref from the cart».
   - Pruebas: OL «Ref from the cart»: `SELECT count(*) FROM orders o JOIN carts c ON c.order_id = o.id WHERE o.ref = c.ref` es 10, y cada respuesta lleva el `ref` de su carrito.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/ref-kept.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/ref-kept.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 14.6.
 
 - [ ] 14.8 [infrastructure] Latencia: 20 pedidos seguidos con un p95 de 2000 ms o menos.
   - Archivos: crea `services/api/test/gate/latency.e2e-spec.ts`.
   - Hace (D7 «Latencia con umbral»): arranca con `startApp({ env: { STOCK_QUEUE_WORKER: 'on', EVENT_DISPATCHER: 'on', ORDER_SETTLE_WAIT_MS: '5000' } })`, sin tocar `STOCK_QUEUE_POLL_MS` ni `EVENT_DISPATCH_POLL_MS` (variables que ya existen en `env.schema.ts`, con 200 y 500 por defecto), `beforeAll` de 30 000 ms y un plazo de 60 000 ms en el `it`. Siembra `stockedVariant(app, 20)` y hace 20 `POST /orders` de 1 par, uno tras otro, con 20 teléfonos, midiendo cada duración con `performance.now()`.
   - Pruebas: OL «Latency threshold»: los 20 responden 201. Con las duraciones ordenadas, `p95 = duraciones[Math.ceil(0.95 * 20) - 1]`, y `expect(p95).toBeLessThanOrEqual(2000)`. La prueba escribe el p95 con `console.info` para el informe.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/latency.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/latency.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 14.7.
 
 - [ ] 14.9 [infrastructure] Puerta: una prueba de contrato por puerto nuevo, en los dos lados.
@@ -1308,7 +1323,7 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
   - Pruebas: OL «Contract suites run on both sides», menos `pnpm check:full`, que lo corre la tarea 15.7.
   - Verifica, en este orden:
     1. `cd services/api && for c in stockReservationsRepositoryContract reservationCommandsRepositoryContract stockCommandProcessingContract reservationProcessingContract ordersCreateContract ordersGuardContract ordersModifyContract cartsRepositoryContract customersRepositoryContract orderReservationsContract customerDirectoryContract catalogPricingContract settleWaiterContract; do grep -rlq --include='*.spec.ts' "$c(" src || { echo "falta el fake: $c"; exit 1; }; grep -rlq --include='*.e2e-spec.ts' "$c(" test || { echo "falta Postgres: $c"; exit 1; }; done && grep -q "clockContract(" src/shared/testing/clock.spec.ts`. Termina con código 0 solo si están todas.
-    2. `pnpm --dir services/api test:e2e`, la suite e2e completa, que incluye `test/gate/`.
+    2. `pnpm --dir services/api test:e2e` (base levantada), la suite e2e completa, que incluye `test/gate/`.
     3. El cierre (sin cambios que confirmar salvo la casilla).
   - Depende de: 14.8.
 
@@ -1338,7 +1353,7 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
   - Archivos: modifica `docs/database.dbml` (en `Table stock_commands`: `type_code` sin `not null`, `reservation_id`, `holder_ref` y `line_no`, y los tipos nuevos en la nota de `type`; tablas nuevas `stock_reservations`, `customers`, `orders`, `order_lines` y `carts`, con sus `Ref`). Crea `services/api/test/docs/dbml.e2e-spec.ts`.
   - Hace (D12, último párrafo): la e2e lee `docs/database.dbml` (`join(process.cwd(), '..', '..', 'docs', 'database.dbml')`), toma de cada bloque `Table <nombre> {` hasta su `}` el primer identificador de cada línea de columna, saltando las líneas vacías, las que empiezan con `Note:` o `//`, y el bloque `Indexes {` completo hasta su `}` (cuenta llaves), y para `stock_commands`, `stock_reservations`, `customers`, `orders`, `order_lines` y `carts` compara ese conjunto con `SELECT column_name FROM information_schema.columns WHERE table_name = $1`.
   - Pruebas: `services/api/test/docs/dbml.e2e-spec.ts`, descrita en «Hace»: falla si una columna de la base no está en el archivo o al revés.
-  - Verifica: 1) `pnpm --dir services/api test:e2e test/docs/dbml.e2e-spec.ts`; 2) el cierre.
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/docs/dbml.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 14.9.
 
 - [ ] 15.3 [documentación] `openspec/ROADMAP.md`: diferencias con el roadmap y avance del bloque 1.
@@ -1451,17 +1466,17 @@ Cada pieza de «Ubicación de cada pieza», «Puertos nuevos y firmas», «Prueb
 | `claimPayment`, `confirmPayment`, `completeConfirmation`, `startAttempt` (con `newReservationIds`), `ConfirmStep` | 8.9 |
 | `cancel` | 8.10 |
 | **orders · application** | |
-| `PlaceOrderUseCase` (6 pasos, clave obligatoria, `maxWaitMs`) | 10.1, 10.2, 10.3 |
-| `ReconcileOrderUseCase` | 10.4 |
-| `ConfirmPaymentUseCase` | 10.5 |
-| `CancelOrderUseCase`, `GetOrderUseCase` (`onlyPaid`) | 10.6 |
-| `GetOrderContactUseCase` | 10.7 |
-| `ReconcileOpenOrdersUseCase` | 10.8 |
-| `IssueCartUseCase` | 10.9 |
-| `ReadCartUseCase` (`VALID`) | 10.10 |
+| `PlaceOrderUseCase` (6 pasos, clave obligatoria, `maxWaitMs`) | 10.1, 10.2, 10.3, 10.4 |
+| `ReconcileOrderUseCase` | 10.5 |
+| `ConfirmPaymentUseCase` | 10.6, 10.7 |
+| `CancelOrderUseCase`, `GetOrderUseCase` (`onlyPaid`) | 10.8 |
+| `GetOrderContactUseCase` | 10.9 |
+| `ReconcileOpenOrdersUseCase` | 10.10 |
+| `IssueCartUseCase` | 10.11 |
+| `ReadCartUseCase` (`VALID`) | 10.12 |
 | `OrderReservationsPort` y `CustomerDirectoryPort` | 9.5 |
 | `CatalogPricingPort`, `SettleWaiterPort`, `ORDER_SETTINGS` | 9.6 (`useFactory` en 11.8) |
-| DTOs de comando y resultado | 10.1, 10.5, 10.6, 10.7, 10.9, 10.10 |
+| DTOs de comando y resultado | 10.1, 10.6, 10.8, 10.9, 10.11, 10.12 |
 | **orders · infrastructure** | |
 | `TypeOrmOrdersRepository` | 11.2, 11.3, 11.4 |
 | `TypeOrmCartsRepository` | 11.1 |
@@ -1545,42 +1560,42 @@ Cada pieza de «Ubicación de cada pieza», «Puertos nuevos y firmas», «Prueb
 
 | Escenario | Tarea |
 |---|---|
-| CC «Cart issued» | 8.3, 10.9, 13.2 |
-| CC «Altered price ignored» | 10.10, 13.2, 13.4, 14.4 |
+| CC «Cart issued» | 8.3, 10.11, 13.2 |
+| CC «Altered price ignored» | 10.12, 13.2, 13.4, 14.4 |
 | CC «Cart body with the wrong shape» | 13.2 |
-| CC «Empty cart» | 8.3, 10.9, 13.2 |
-| CC «Unpublished variant» | 10.9, 13.2 |
-| CC «Variant of an inactive category» | 10.9, 13.2 |
-| CC «Inactive variant of a published product» | 10.9, 13.2 |
-| CC «Unknown variant» | 10.9, 13.2 |
-| CC «Cart too large» | 8.3, 10.9, 13.2 |
-| CC «Zero units and repeated variant» | 10.9, 13.2 |
-| CC «Invalid ref» | 10.9, 13.2 |
-| CC «Code collision is retried» | 10.9 |
-| CC «Every attempt collides» | 10.9 |
+| CC «Empty cart» | 8.3, 10.11, 13.2 |
+| CC «Unpublished variant» | 10.11, 13.2 |
+| CC «Variant of an inactive category» | 10.11, 13.2 |
+| CC «Inactive variant of a published product» | 10.11, 13.2 |
+| CC «Unknown variant» | 10.11, 13.2 |
+| CC «Cart too large» | 8.3, 10.11, 13.2 |
+| CC «Zero units and repeated variant» | 10.11, 13.2 |
+| CC «Invalid ref» | 10.11, 13.2 |
+| CC «Code collision is retried» | 10.11 |
+| CC «Every attempt collides» | 10.11 |
 | CC «Limit reached» | 13.3 |
-| CC «Client IP behind the shop server» | 1.2, 13.3 |
+| CC «Client IP behind the shop server» | 13.3 |
 | CC «How TRUST_PROXY is read» | 1.2 |
 | CC «TRUST_PROXY with hops, subnets and lists» | 1.2 |
 | CC «Untrusted forwarded header is warned once» | 1.2 |
 | CC «Login does not use the cart quota» | 13.3 |
 | CC «Login limit unchanged» | 13.3 |
-| CC «Read twice before reserving» | 10.10, 13.4, 14.4 |
-| CC «Line details» | 10.10, 13.4 |
-| CC «Availability changes between reads» | 10.10, 13.4 |
-| CC «Unknown code» | 10.10, 13.4 |
-| CC «Consumed code tells its order» | 10.10, 13.4 |
-| CC «Expired code (al leer)» | 10.10, 13.4 |
-| CC «Ambiguous letters» | 8.3, 10.10, 13.4 |
+| CC «Read twice before reserving» | 10.12, 13.4, 14.4 |
+| CC «Line details» | 10.12, 13.4 |
+| CC «Availability changes between reads» | 10.12, 13.4 |
+| CC «Unknown code» | 10.12, 13.4 |
+| CC «Consumed code tells its order» | 10.12, 13.4 |
+| CC «Expired code (al leer)» | 10.12, 13.4 |
+| CC «Ambiguous letters» | 8.3, 10.12, 13.4 |
 | CC «Dispatch cannot read a code» | 13.4 |
 | CC «Reading a code without a session» | 13.4 |
-| CC «Consumed code rejected» | 10.3, 13.6, 14.4 |
+| CC «Consumed code rejected» | 10.4, 13.6, 14.4 |
 | CC «Two orders with the same code at once» | 13.6 |
-| CC «Order refused by the pair limit» | 10.3, 14.3 |
+| CC «Order refused by the pair limit» | 10.4, 14.3 |
 | CC «Code spent by a rejected order» | 13.6 |
-| CC «Expired code (al crear)» | 10.3, 13.6 |
-| CC «Unknown code on create» | 10.3, 13.6 |
-| CC «Purge on issue» | 9.1, 10.9, 13.2 |
+| CC «Expired code (al crear)» | 10.4, 13.6 |
+| CC «Unknown code on create» | 10.4, 13.6 |
+| CC «Purge on issue» | 9.1, 10.11, 13.2 |
 | CC «Out-of-range cart settings stop the start» | 1.1 |
 | CC «Invalid TRUST_PROXY stops the start» | 1.2 |
 | CR «New customer» | 7.2 |
@@ -1604,27 +1619,27 @@ Cada pieza de «Ubicación de cada pieza», «Puertos nuevos y firmas», «Prueb
 | OL «Body with the wrong shape» | 13.5 |
 | OL «Field errors» | 10.1, 10.2, 13.5 |
 | OL «Customer kept when the order is refused by the cap» | 10.2, 14.3 |
-| OL «Customer not registered when the cart code is refused» | 10.3, 13.6 |
+| OL «Customer not registered when the cart code is refused» | 10.4, 13.6 |
 | OL «Unavailable variant in the lines» | 10.2, 13.5 |
 | OL «Unknown variant in the lines» | 10.2, 13.5 |
-| OL «Variant unpublished after the cart was issued» | 10.3, 13.6 |
+| OL «Variant unpublished after the cart was issued» | 10.4, 13.6 |
 | OL «Missing key» | 10.1, 13.5 |
 | OL «Invalid key format» | 10.1, 13.5 |
 | OL «Repeated variant in the lines» | 10.1, 13.5 |
 | OL «Same lines in another order» | 10.1, 10.3, 13.6 |
 | OL «Retry with the same key» | 10.3, 13.6 |
 | OL «Retry while the order is still in transit» | 10.3, 13.6 |
-| OL «Sequential retry after the cart code was consumed» | 10.3, 13.6 |
+| OL «Sequential retry after the cart code was consumed» | 10.4, 13.6 |
 | OL «Retry does not count twice for the cap» | 10.3 |
-| OL «Same key at the same time with the same cart code» | 10.3, 13.6 |
+| OL «Same key at the same time with the same cart code» | 10.4, 13.6 |
 | OL «Same key, different content» | 10.3, 13.6 |
-| OL «No personal keys in results» | 10.6 |
+| OL «No personal keys in results» | 10.8 |
 | OL «Staff route shows the contact» | 13.7 |
 | OL «Pairs reserved» | 8.6, 12.4 |
 | OL «Sale applied» | 12.4 |
 | OL «Each change sets statusSince» | 8.9 |
-| OL «The notice content is not used» | 10.4, 12.7 |
-| OL «Notice without a holder» | 10.4, 12.2 |
+| OL «The notice content is not used» | 10.5, 12.7 |
+| OL «Notice without a holder» | 10.5, 12.2 |
 | OL «Line without a row does not change» | 8.5 |
 | OL «A sold line never goes back» | 8.4, 8.7 |
 | OL «Reserving, all lines sold» | 8.5 |
@@ -1662,9 +1677,9 @@ Cada pieza de «Ubicación de cada pieza», «Puertos nuevos y firmas», «Prueb
 | OL «Expired order keeps its reason and releases» | 8.8, 12.9 |
 | OL «Stale read applied after a newer one» | 8.8 |
 | OL «Stale read past the reserving deadline» | 8.6 |
-| OL «Repeated notice» | 8.8, 10.4 |
-| OL «Notice of a previous attempt» | 8.8, 10.4 |
-| OL «Notice without an order» | 10.4, 12.2 |
+| OL «Repeated notice» | 8.8, 10.5 |
+| OL «Notice of a previous attempt» | 8.8, 10.5 |
+| OL «Notice without an order» | 10.5, 12.2 |
 | OL «Multi-variant cart with one sold out» | 8.5, 14.3 |
 | OL «Reservation processing failed without payment» | 12.6 |
 | OL «Multi-variant cart with stock» | 12.4, 14.3 |
@@ -1673,42 +1688,42 @@ Cada pieza de «Ubicación de cada pieza», «Puertos nuevos y firmas», «Prueb
 | OL «Staff orders count for the cap» | 10.2, 14.3 |
 | OL «Closed orders do not count» | 9.3, 10.2, 14.3 |
 | OL «Staff order is not capped» | 10.2, 13.9 |
-| OL «Late payment is not capped» | 10.5, 14.6 |
-| OL «Confirm twice» | 10.5, 13.8, 14.5 |
-| OL «Confirm twice at the same time» | 10.5, 14.5 |
-| OL «Confirm again after a crash between freezing and saving» | 10.5 |
+| OL «Late payment is not capped» | 10.6, 14.6 |
+| OL «Confirm twice» | 10.6, 13.8, 14.5 |
+| OL «Confirm twice at the same time» | 10.6, 14.5 |
+| OL «Confirm again after a crash between freezing and saving» | 10.7 |
 | OL «Crash after claiming and nobody confirms again» | 12.8 |
-| OL «Other reservations after freezing» | 8.9, 10.5 |
-| OL «Freezing fails because another confirmation finished» | 8.9, 10.5 |
-| OL «Confirm a confirming order» | 10.5, 13.9 |
-| OL «Confirm a closed order» | 8.9, 10.5, 13.8 |
-| OL «Confirm an order that the same call rejects» | 10.5, 12.8 |
+| OL «Other reservations after freezing» | 8.9, 10.7 |
+| OL «Freezing fails because another confirmation finished» | 8.9, 10.7 |
+| OL «Confirm a confirming order» | 10.6, 13.9 |
+| OL «Confirm a closed order» | 8.9, 10.6, 13.8 |
+| OL «Confirm an order that the same call rejects» | 10.6, 12.8 |
 | OL «Confirm while still reserving» | 8.9, 13.8 |
-| OL «Reserved order with an expired line is reconciled before paying late» | 10.5, 12.8 |
-| OL «Confirm and cancel when the reservation read fails» | 10.5, 10.6, 13.8 |
+| OL «Reserved order with an expired line is reconciled before paying late» | 10.6, 12.8 |
+| OL «Confirm and cancel when the reservation read fails» | 10.6, 10.8, 13.8 |
 | OL «Late payment with the pair free» | 14.6 |
 | OL «Late payment without stock» | 14.6 |
-| OL «Reserved order whose reservation cannot be frozen» | 10.5, 12.9 |
+| OL «Reserved order whose reservation cannot be frozen» | 10.6, 12.9 |
 | OL «Own reservation does not block the late payment» | 12.9 |
 | OL «Partial sale then late payment» | 8.9, 12.6 |
 | OL «Line already held by a sold reservation» | 12.6 |
 | OL «Sale that arrives after the sale failure» | 8.8, 12.6 |
-| OL «Sales applied but the notice was lost» | 10.8, 12.7 |
-| OL «Reservation command never answered» | 10.8, 12.7 |
-| OL «Confirming with live reservations waits» | 10.8 |
+| OL «Sales applied but the notice was lost» | 10.10, 12.7 |
+| OL «Reservation command never answered» | 10.10, 12.7 |
+| OL «Confirming with live reservations waits» | 10.10 |
 | OL «Sale never requested» | 12.7 |
-| OL «Closed orders are not walked» | 10.8 |
+| OL «Closed orders are not walked» | 10.10 |
 | OL «A full pass runs the next one without waiting» | 11.10 |
-| OL «At most 100 per pass, evenly» | 10.8 |
-| OL «Read error on an overdue reserving order» | 8.6, 10.4, 10.8 |
-| OL «Row of an unknown line» | 8.5, 10.4, 11.10 |
-| OL «An error does not stop the pass» | 10.8, 11.10 |
+| OL «At most 100 per pass, evenly» | 10.10 |
+| OL «Read error on an overdue reserving order» | 8.6, 10.5, 10.10 |
+| OL «Row of an unknown line» | 8.5, 10.5, 11.10 |
+| OL «An error does not stop the pass» | 10.10, 11.10 |
 | OL «Cancel a reserved order» | 12.4 |
-| OL «Cancel reconciles first» | 8.10, 10.6, 12.8 |
-| OL «Cancel an order that reconciles to paid» | 8.10, 10.6, 12.8 |
+| OL «Cancel reconciles first» | 8.10, 10.8, 12.8 |
+| OL «Cancel an order that reconciles to paid» | 8.10, 10.8, 12.8 |
 | OL «Cancel without a claimed payment clears the reason» | 8.10 |
-| OL «Cancel twice» | 8.10, 10.6, 13.8 |
-| OL «Cancel a paid order» | 8.10, 10.6, 13.8 |
+| OL «Cancel twice» | 8.10, 10.8, 13.8 |
+| OL «Cancel a paid order» | 8.10, 10.8, 13.8 |
 | OL «Cancel a confirming order» | 8.10, 13.8 |
 | OL «Cancel a rejected order» | 8.10, 13.8 |
 | OL «Cancel an order with a sold line» | 8.10 |
@@ -1733,7 +1748,7 @@ Cada pieza de «Ubicación de cada pieza», «Puertos nuevos y firmas», «Prueb
 | OL «Confirming a reserving order answers 202» | 13.8 |
 | OL «Confirmation ending expired answers 200» | 13.9 |
 | OL «Shorter wait per call on create» | 10.2, 11.9 |
-| OL «Shorter wait per call on confirm» | 10.5, 11.9 |
+| OL «Shorter wait per call on confirm» | 10.6, 11.9 |
 | OL «Longer wait per call is capped» | 10.2, 11.9 |
 | OL «Rejected order in the body» | 13.9 |
 | OL «Late payment answered in the body» | 13.9 |
@@ -1743,12 +1758,12 @@ Cada pieza de «Ubicación de cada pieza», «Puertos nuevos y firmas», «Prueb
 | OL «Latency threshold» | 14.8 |
 | OL «Roles per route» | 13.8 |
 | OL «Dispatch reads a paid order» | 13.7 |
-| OL «Dispatch reads an unpaid order» | 10.6, 13.7 |
+| OL «Dispatch reads an unpaid order» | 10.8, 13.7 |
 | OL «Unknown order id» | 13.8 |
-| OL «Ref from the cart» | 10.3, 14.7 |
+| OL «Ref from the cart» | 10.4, 14.7 |
 | OL «Direct ref without a cart» | 10.2, 13.5 |
 | OL «Invalid ref on create» | 10.1, 13.5 |
-| OL «Both refs» | 10.3, 13.6 |
+| OL «Both refs» | 10.4, 13.6 |
 | OL «Out-of-range order settings stop the start» | 1.1 |
 | OL «Contract suites run on both sides» | 14.9, 15.7 |
 | PC «Deactivate a product» | existente (`services/api/test/catalog/catalog-api.e2e-spec.ts`, «desactiva producto y variante sin borrarlos…»); 5.1 |
