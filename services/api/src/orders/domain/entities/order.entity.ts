@@ -9,7 +9,9 @@ import type {
   OrderStatus,
 } from '../value-objects/order-values.js';
 import type { Ref } from '../value-objects/ref.vo.js';
+import type { ReservationSnapshot } from '../reservation-snapshot.js';
 import { OrderLine, type NewOrderLine } from './order-line.js';
+import { reconcileOrder } from './order-reconcile.js';
 
 // Estado completo del pedido. Las funciones puras de las tareas de conciliación y de las acciones
 // reciben una copia y devuelven `{ props, events }`, así no tocan campos privados de `Order`.
@@ -53,7 +55,12 @@ export interface PlaceOrderInput {
   lines: NewOrderLine[];
 }
 
-type EventFactory = (fields: OrderEventFields, at: Date) => OrderEvent;
+export type EventFactory = (fields: OrderEventFields, at: Date) => OrderEvent;
+
+// Lo que devuelve `reconcile`: las filas leídas de una línea que el pedido no tiene.
+export interface ReconcileReport {
+  ignored: ReservationSnapshot[];
+}
 
 // Acumula un evento con el estado y el intento que tiene `props` en este momento.
 export function pendingEvent(props: OrderProps, at: Date, make: EventFactory): PendingEvent {
@@ -125,6 +132,37 @@ export class Order {
     const events = this.pending.map((build) => build(number));
     this.pending = [];
     return events;
+  }
+
+  // Reglas de líneas y tabla de conciliación con la lectura de las reservas del titular (D6).
+  // `readAt` es la hora de la lectura; `now`, la de aplicarla.
+  reconcile(
+    snapshots: readonly ReservationSnapshot[],
+    readAt: Date,
+    now: Date,
+    reservingTimeoutSeconds: number
+  ): ReconcileReport {
+    return this.touching(now, () => {
+      const input = { snapshots, readAt, now, reservingTimeoutSeconds };
+      const { ignored, ...change } = reconcileOrder(copyProps(this.props), input);
+      this.apply(change);
+      return { ignored };
+    });
+  }
+
+  private apply(change: { props: OrderProps; events: PendingEvent[] }): void {
+    this.props = change.props;
+    this.pending.push(...change.events);
+  }
+
+  // Corre `run` y, si cambió algo del pedido, deja `updatedAt = now` (D6 «Métodos de `Order`»).
+  private touching<T>(now: Date, run: () => T): T {
+    const before = JSON.stringify(this.snapshot());
+    const result = run();
+    if (JSON.stringify(this.snapshot()) !== before) {
+      this.props = { ...this.props, updatedAt: now };
+    }
+    return result;
   }
 
   // Copia del estado, para guardarlo o para pasarlo a una función pura.

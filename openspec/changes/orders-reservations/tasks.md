@@ -830,7 +830,7 @@ En este grupo, las pruebas de conciliación usan una ayuda de prueba `orderIn(st
   - Verifica: 1) `pnpm --dir services/api test src/orders/domain/entities`; 2) el cierre.
   - Depende de: 8.2, 8.3.
 
-- [ ] 8.5 [domain] `Order.reconcile`: reglas de líneas y reglas 1 a 3 de `RESERVING`.
+- [x] 8.5 [domain] `Order.reconcile`: reglas de líneas y reglas 1 a 3 de `RESERVING`.
   - Archivos: crea `services/api/src/orders/domain/entities/order-reconcile.ts` (funciones puras de 25 líneas como máximo), `services/api/src/orders/testing/order-builders.ts` y `services/api/src/orders/domain/entities/order-reconcile-reserving.spec.ts`. Modifica `services/api/src/orders/domain/entities/order.entity.ts` (método `reconcile` y tipo `ReconcileReport`).
   - Hace (D6 «Las reservas avisan; el pedido lee», «Métodos de `Order`», «Reglas de líneas», «Tabla de conciliación»):
     - `reconcile(snapshots, readAt, now, reservingTimeoutSeconds): ReconcileReport`, con `ReconcileReport = { ignored: ReservationSnapshot[] }` (las filas de una línea que el pedido no tiene). Primero las reglas (a) y (b) por número de línea (`applyLineRules`); después la primera regla de la tabla del estado (`applyStateRules`, que despacha a una función por estado).
