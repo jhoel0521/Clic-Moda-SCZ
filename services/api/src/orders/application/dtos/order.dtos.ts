@@ -50,6 +50,14 @@ export interface GetOrderQuery {
   readonly onlyPaid: boolean;
 }
 
+// El contacto de un pedido, solo para las rutas del personal (D7): el único resultado con datos
+// personales.
+export interface OrderContact {
+  readonly customerPhone: string;
+  readonly customerName: string | null;
+  readonly recipientName: string | null;
+}
+
 // Una línea del resultado. `reservationStatus`, `expiresAt` y `frozenUntil` salen de la lectura de las
 // reservas del titular y son nulos si la reserva todavía no tiene fila.
 export interface OrderLineResult {

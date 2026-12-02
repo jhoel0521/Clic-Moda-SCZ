@@ -1009,7 +1009,7 @@ En este grupo, los casos de uso se prueban con los fakes de las tareas 9.x, `Fak
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases`; 2) el cierre.
   - Depende de: 10.7, 8.10.
 
-- [ ] 10.9 [application] `GetOrderContactUseCase`.
+- [x] 10.9 [application] `GetOrderContactUseCase`.
   - Archivos: crea `services/api/src/orders/application/use-cases/get-order-contact.use-case.ts` y `services/api/src/orders/application/use-cases/get-order-contact.use-case.spec.ts`. Suma `OrderContact { customerPhone: string; customerName: string | null; recipientName: string | null }` a `services/api/src/orders/application/dtos/order.dtos.ts`.
   - Hace (D7 «Resultados sin datos personales»): `GetOrderContactUseCase.execute(orderId): Promise<OrderContact>` lee el pedido con `findById` (sin pedido, `OrderNotFoundError`), la clienta con `CustomerDirectoryPort.find` y el nombre de quien recibe del pedido.
   - Pruebas: «el contacto trae el teléfono y el nombre de la clienta y el nombre de quien recibe»; «un id desconocido da OrderNotFoundError».
