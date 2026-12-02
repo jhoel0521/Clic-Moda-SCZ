@@ -1,4 +1,6 @@
+import type { ReservationCommand } from '../domain/entities/reservation-command.entity.js';
 import type { StockCommand } from '../domain/entities/stock-command.entity.js';
+import type { StockReservation } from '../domain/entities/stock-reservation.entity.js';
 import type { StockLevel } from '../domain/entities/stock-level.entity.js';
 import type { StockApplied } from '../domain/events/stock-applied.event.js';
 import type { StockMovement } from '../domain/entities/stock-movement.entity.js';
@@ -7,6 +9,9 @@ import type { StockMovement } from '../domain/entities/stock-movement.entity.js'
 // consultas ven los mismos datos, igual que con una sola base de datos.
 export class InMemoryStockStore {
   readonly commands = new Map<string, StockCommand>();
+  // Comandos de reserva: comparten con `commands` la cola, el orden (`nextSeq`) y las claves.
+  readonly reservationCommands = new Map<string, ReservationCommand>();
+  readonly reservations = new Map<string, StockReservation>();
   readonly levels = new Map<string, StockLevel>();
   readonly movements: StockMovement[] = [];
   // Eventos que el procesamiento habría guardado en el outbox (el fake los junta aquí).

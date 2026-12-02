@@ -24,6 +24,7 @@ import { RenameMovementTypeUseCase } from './application/use-cases/rename-moveme
 import { SetMovementTypeActiveUseCase } from './application/use-cases/set-movement-type-active.use-case.js';
 import { UpdateStockSettingsUseCase } from './application/use-cases/update-stock-settings.use-case.js';
 import { MOVEMENT_TYPES_REPOSITORY } from './domain/movement-types.repository.port.js';
+import { RESERVATION_COMMANDS_REPOSITORY } from './domain/reservation-commands.repository.port.js';
 import { STOCK_COMMANDS_REPOSITORY } from './domain/stock-commands.repository.port.js';
 import { STOCK_LEVELS_REPOSITORY } from './domain/stock-levels.repository.port.js';
 import type { Env } from '../shared/infrastructure/config/env.schema.js';
@@ -34,6 +35,7 @@ import { MovementTypesController } from './infrastructure/http/movement-types.co
 import { StockController } from './infrastructure/http/stock.controller.js';
 import { SqlVariantLookup } from './infrastructure/persistence/sql-variant-lookup.js';
 import { TypeOrmMovementTypesRepository } from './infrastructure/persistence/typeorm-movement-types.repository.js';
+import { TypeOrmReservationCommandsRepository } from './infrastructure/persistence/typeorm-reservation-commands.repository.js';
 import { TypeOrmStockCommandsRepository } from './infrastructure/persistence/typeorm-stock-commands.repository.js';
 import { TypeOrmStockLevelsRepository } from './infrastructure/persistence/typeorm-stock-levels.repository.js';
 import { TypeOrmStockProcessingAdapter } from './infrastructure/persistence/typeorm-stock-processing.adapter.js';
@@ -69,6 +71,7 @@ const USE_CASES = [
   ],
   providers: [
     { provide: STOCK_COMMANDS_REPOSITORY, useClass: TypeOrmStockCommandsRepository },
+    { provide: RESERVATION_COMMANDS_REPOSITORY, useClass: TypeOrmReservationCommandsRepository },
     { provide: MOVEMENT_TYPES_REPOSITORY, useClass: TypeOrmMovementTypesRepository },
     { provide: STOCK_LEVELS_REPOSITORY, useClass: TypeOrmStockLevelsRepository },
     { provide: STOCK_COMMAND_PROCESSING, useClass: TypeOrmStockProcessingAdapter },

@@ -7,11 +7,15 @@ import {
   VARIANT_LOOKUP,
 } from '../../src/inventory/application/ports/inventory.ports.js';
 import type { StockMovement } from '../../src/inventory/domain/entities/stock-movement.entity.js';
+import { ReservationCommand } from '../../src/inventory/domain/entities/reservation-command.entity.js';
+import { RESERVATION_COMMANDS_REPOSITORY } from '../../src/inventory/domain/reservation-commands.repository.port.js';
 import { STOCK_COMMANDS_REPOSITORY } from '../../src/inventory/domain/stock-commands.repository.port.js';
 import { MOVEMENT_TYPES_REPOSITORY } from '../../src/inventory/domain/movement-types.repository.port.js';
 import { STOCK_LEVELS_REPOSITORY } from '../../src/inventory/domain/stock-levels.repository.port.js';
-import type { VariantId } from '../../src/inventory/domain/value-objects/ids.vo.js';
+import { ReservationId, type VariantId } from '../../src/inventory/domain/value-objects/ids.vo.js';
+import { HolderRef } from '../../src/inventory/domain/value-objects/reservation-values.js';
 import { movementTypesRepositoryContract } from '../../src/inventory/testing/movement-types-repository.contract.js';
+import { reservationCommandsRepositoryContract } from '../../src/inventory/testing/reservation-commands-repository.contract.js';
 import { movementTypesUpdateContract } from '../../src/inventory/testing/movement-types-update.contract.js';
 import { stockCommandProcessingContract } from '../../src/inventory/testing/stock-command-processing.contract.js';
 import { stockCommandsRepositoryContract } from '../../src/inventory/testing/stock-commands-repository.contract.js';
@@ -48,6 +52,83 @@ function queueContracts(ctx: Ctx): void {
   stockLevelsRepositoryContract('TypeORM + Postgres', async () => {
     await truncateAll(ctx.db());
     return { levels: ctx.module().get(STOCK_LEVELS_REPOSITORY), newVariant: () => variantFor(ctx) };
+  });
+}
+
+function reservationQueueContracts(ctx: Ctx): void {
+  reservationCommandsRepositoryContract('TypeORM + Postgres', async () => {
+    await truncateAll(ctx.db());
+    return {
+      commands: ctx.module().get(RESERVATION_COMMANDS_REPOSITORY),
+      movements: ctx.module().get(STOCK_COMMANDS_REPOSITORY),
+      newVariant: () => variantFor(ctx),
+      pendingOf: (id: VariantId) =>
+        ctx.db().query(
+          `SELECT type, idempotency_key AS key, quantity AS units FROM stock_commands
+             WHERE variant_id = $1 AND status = 'PENDING' ORDER BY seq`,
+          [id.value]
+        ),
+    };
+  });
+}
+
+// Inserta a mano un comando de reserva con titular y línea a elección (para probar los CHECK).
+const insertReservationRow = (
+  ctx: Ctx,
+  variantId: VariantId,
+  row: [string, string | null, string | null, number | null]
+) =>
+  ctx.db().query(
+    `INSERT INTO stock_commands (id, variant_id, type, quantity, reason, operator, idempotency_key, request_hash,
+       status, type_code, reservation_id, holder_ref, line_no)
+     VALUES (gen_random_uuid(), $1, $2, 1, 'Prueba', 'system:orders', $3, repeat('a', 64), 'PENDING', $4, gen_random_uuid(), $5, $6)`,
+    [variantId.value, row[0], `${row[0]}:${ReservationId.generate().value}`, row[1], row[2], row[3]]
+  );
+
+// Un RESERVE y un SELL de la misma variante, sin pasar por la cola.
+const reserveAndSell = (variantId: VariantId): ReservationCommand[] => [
+  ReservationCommand.reserve(
+    {
+      ...{ variantId, units: 1, reservationId: ReservationId.generate() },
+      ...{ holderRef: HolderRef.of('pedido-1'), lineNo: 1 },
+    },
+    new Date()
+  ),
+  ReservationCommand.sell(
+    {
+      ...{ variantId, units: 1, reservationId: ReservationId.generate() },
+      ...{ orderNumber: '7', confirmedBy: 'u-1' },
+    },
+    new Date()
+  ),
+];
+
+function reservationHolderGuard(ctx: Ctx): void {
+  describe('stock_commands: titular y línea de los comandos de reserva', () => {
+    it('titular y línea solo en RESERVE', async () => {
+      await truncateAll(ctx.db());
+      const variantId = await variantFor(ctx);
+
+      const reserve = insertReservationRow(ctx, variantId, ['RESERVE', null, null, null]);
+      await expect(reserve).rejects.toThrow('CK_stock_commands_holder');
+      const sell = insertReservationRow(ctx, variantId, ['SELL', 'SALE', 'pedido-1', 1]);
+      await expect(sell).rejects.toThrow('CK_stock_commands_holder');
+    });
+  });
+}
+
+function reservationTypeCodeGuard(ctx: Ctx): void {
+  describe('stock_commands: tipo de movimiento de los comandos de reserva', () => {
+    it('RESERVE queda sin código y SELL con SALE', async () => {
+      await truncateAll(ctx.db());
+      const variantId = await variantFor(ctx);
+      await ctx.module().get(RESERVATION_COMMANDS_REPOSITORY).enqueueAll(reserveAndSell(variantId));
+
+      const rows: { type_code: string | null }[] = await ctx
+        .db()
+        .query('SELECT type_code FROM stock_commands ORDER BY seq');
+      expect(rows.map((row) => row.type_code)).toEqual([null, 'SALE']);
+    });
   });
 }
 
@@ -143,6 +224,9 @@ describe('Inventario sobre Postgres (e2e)', () => {
   });
 
   queueContracts(ctx);
+  reservationQueueContracts(ctx);
+  reservationHolderGuard(ctx);
+  reservationTypeCodeGuard(ctx);
   processingContracts(ctx);
   queryContract(ctx);
   typesContracts(ctx);

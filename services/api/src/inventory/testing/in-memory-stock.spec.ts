@@ -19,6 +19,8 @@ import { stockCommandsRepositoryContract } from './stock-commands-repository.con
 import { InMemoryStockProcessing } from './in-memory-stock-processing.js';
 import { stockCommandProcessingContract } from './stock-command-processing.contract.js';
 import { stockLevelsRepositoryContract } from './stock-levels-repository.contract.js';
+import { InMemoryReservationCommands } from './in-memory-reservation-commands.repository.js';
+import { reservationCommandsRepositoryContract } from './reservation-commands-repository.contract.js';
 
 const newVariant = async (): Promise<VariantId> => VariantId.generate();
 
@@ -31,6 +33,41 @@ stockLevelsRepositoryContract('fake en memoria', () => ({
   levels: new InMemoryStockLevelsRepository(new InMemoryStockStore()),
   newVariant,
 }));
+
+interface Queued {
+  seq: number;
+  status: string;
+  variantId: VariantId;
+  pending: { type: string; key: string | null; units: number };
+}
+
+// Los comandos de los dos grupos del almacén, con lo que el contrato compara.
+const queuedIn = (store: InMemoryStockStore): Queued[] => [
+  ...[...store.commands.values()].map((c) => ({
+    ...{ seq: c.seq as number, status: c.status, variantId: c.variantId },
+    pending: { type: c.type, key: c.idempotencyKey?.value ?? null, units: c.quantity.units },
+  })),
+  ...[...store.reservationCommands.values()].map((c) => ({
+    ...{ seq: c.seq as number, status: c.status, variantId: c.variantId },
+    pending: { type: c.type, key: c.idempotencyKey.value, units: c.units.units },
+  })),
+];
+
+const pendingIn = (store: InMemoryStockStore, variantId: VariantId) =>
+  queuedIn(store)
+    .filter((c) => c.status === 'PENDING' && c.variantId.equals(variantId))
+    .sort((a, b) => a.seq - b.seq)
+    .map((c) => c.pending);
+
+reservationCommandsRepositoryContract('fake en memoria', () => {
+  const store = new InMemoryStockStore();
+  return {
+    commands: new InMemoryReservationCommands(store),
+    movements: new InMemoryStockCommandsRepository(store),
+    newVariant,
+    pendingOf: async (variantId) => pendingIn(store, variantId),
+  };
+});
 
 stockCommandProcessingContract('fake en memoria', () => {
   const store = new InMemoryStockStore();

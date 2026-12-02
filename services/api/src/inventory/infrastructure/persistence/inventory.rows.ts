@@ -1,3 +1,4 @@
+import { ReservationCommand } from '../../domain/entities/reservation-command.entity.js';
 import { StockCommand } from '../../domain/entities/stock-command.entity.js';
 import { StockLevel } from '../../domain/entities/stock-level.entity.js';
 import { StockMovement } from '../../domain/entities/stock-movement.entity.js';
@@ -5,8 +6,15 @@ import {
   type CommandStatus,
   parseCommandType,
   type RejectReason,
+  type ReservationCommandType,
 } from '../../domain/value-objects/command-values.js';
-import { CommandId, MovementId, VariantId } from '../../domain/value-objects/ids.vo.js';
+import {
+  CommandId,
+  MovementId,
+  ReservationId,
+  VariantId,
+} from '../../domain/value-objects/ids.vo.js';
+import { HolderRef } from '../../domain/value-objects/reservation-values.js';
 import { TypeCode } from '../../domain/value-objects/type-values.vo.js';
 import {
   IdempotencyKey,
@@ -23,7 +31,7 @@ export interface CommandRow {
   seq: string; // bigint llega como texto
   variant_id: string;
   type: string;
-  type_code: string;
+  type_code: string | null;
   quantity: number;
   reason: string;
   operator: string;
@@ -36,6 +44,9 @@ export interface CommandRow {
   accepted_at: Date;
   resolved_at: Date | null;
   movement_id: string | null;
+  reservation_id: string | null;
+  holder_ref: string | null;
+  line_no: number | null;
 }
 
 export interface LevelRow {
@@ -65,11 +76,35 @@ export const toCommand = (row: CommandRow): StockCommand =>
     seq: Number(row.seq),
     variantId: VariantId.of(row.variant_id),
     type: parseCommandType(row.type),
-    typeCode: TypeCode.of(row.type_code),
+    typeCode: TypeCode.of(row.type_code as string), // todo comando de movimiento tiene código
     quantity: Quantity.count(row.quantity),
     reason: Reason.of(row.reason),
     operator: Operator.of(row.operator),
     idempotencyKey: row.idempotency_key ? IdempotencyKey.of(row.idempotency_key) : null,
+    requestHash: row.request_hash.trim(),
+    status: row.status as CommandStatus,
+    rejectReason: row.reject_reason as RejectReason | null,
+    attempts: row.attempts,
+    availableAt: row.available_at,
+    acceptedAt: row.accepted_at,
+    resolvedAt: row.resolved_at,
+    movementId: row.movement_id ? MovementId.of(row.movement_id) : null,
+  });
+
+export const toReservationCommand = (row: CommandRow): ReservationCommand =>
+  ReservationCommand.restore({
+    id: CommandId.of(row.id),
+    seq: Number(row.seq),
+    reservationId: ReservationId.of(row.reservation_id as string),
+    variantId: VariantId.of(row.variant_id),
+    type: row.type as ReservationCommandType,
+    holderRef: row.holder_ref ? HolderRef.of(row.holder_ref) : null,
+    lineNo: row.line_no,
+    units: Quantity.count(row.quantity),
+    reason: Reason.of(row.reason),
+    operator: Operator.of(row.operator),
+    typeCode: row.type_code ? TypeCode.of(row.type_code) : null,
+    idempotencyKey: IdempotencyKey.of(row.idempotency_key as string),
     requestHash: row.request_hash.trim(),
     status: row.status as CommandStatus,
     rejectReason: row.reject_reason as RejectReason | null,
