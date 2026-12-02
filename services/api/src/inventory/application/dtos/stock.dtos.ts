@@ -143,5 +143,6 @@ export interface EventQueueStatus {
 export interface QueueStatusResult {
   readonly pending: number;
   readonly oldestPendingAgeSeconds: number | null;
+  readonly overdueReservations: number; // reservas vivas vencidas hace 60 s o más, o con su RELEASE agotado
   readonly events: EventQueueStatus;
 }

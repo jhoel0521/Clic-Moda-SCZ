@@ -8,6 +8,10 @@ import {
   STOCK_COMMANDS_REPOSITORY,
   type StockCommandsRepository,
 } from '../../domain/stock-commands.repository.port.js';
+import {
+  STOCK_RESERVATIONS_REPOSITORY,
+  type StockReservationsRepository,
+} from '../../domain/stock-reservations.repository.port.js';
 import type { QueueStatusResult } from '../dtos/stock.dtos.js';
 import { CLOCK, type ClockPort } from '../../../shared/application/clock.port.js';
 
@@ -19,6 +23,8 @@ const seconds = (ms: number | null): number | null => (ms === null ? null : Math
 export class GetQueueStatusUseCase implements UseCase<void, QueueStatusResult> {
   constructor(
     @Inject(STOCK_COMMANDS_REPOSITORY) private readonly commands: StockCommandsRepository,
+    @Inject(STOCK_RESERVATIONS_REPOSITORY)
+    private readonly reservations: StockReservationsRepository,
     @Inject(EVENT_DELIVERIES) private readonly deliveries: EventDeliveriesPort,
     @Inject(CLOCK) private readonly clock: ClockPort
   ) {}
@@ -30,6 +36,7 @@ export class GetQueueStatusUseCase implements UseCase<void, QueueStatusResult> {
     const events = await this.deliveries.stats(now);
     return {
       pending: stats.pending,
+      overdueReservations: await this.reservations.overdueCount(now),
       oldestPendingAgeSeconds: oldest
         ? seconds(Math.max(0, now.getTime() - oldest.getTime()))
         : null,

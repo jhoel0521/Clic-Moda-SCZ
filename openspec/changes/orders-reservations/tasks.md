@@ -684,7 +684,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Verifica: 1) `pnpm --dir services/api test src/inventory/infrastructure/queue/reservation-sweeper.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/inventory-wiring.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 6.2.
 
-- [ ] 6.4 [application] `overdueReservations` en el estado de la cola.
+- [x] 6.4 [application] `overdueReservations` en el estado de la cola.
   - Archivos: modifica `services/api/src/inventory/application/dtos/stock.dtos.ts` (`QueueStatusResult`, líneas 143-147), `services/api/src/inventory/application/use-cases/get-queue-status.use-case.ts` (constructor, líneas 20-24, y `execute`), `services/api/src/inventory/application/use-cases/inventory.use-cases.spec.ts` (función `setup`, línea 61, y el caso de `GetQueueStatusUseCase`, líneas 200-204) y `services/api/test/inventory/inventory-api.e2e-spec.ts`.
   - Hace (D4 «Vigilancia»):
     - `QueueStatusResult` suma `readonly overdueReservations: number`.

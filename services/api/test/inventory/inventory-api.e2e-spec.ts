@@ -7,7 +7,12 @@ import { ReservationCommand } from '../../src/inventory/domain/entities/reservat
 import { RESERVATION_COMMANDS_REPOSITORY } from '../../src/inventory/domain/reservation-commands.repository.port.js';
 import { ReservationId, VariantId } from '../../src/inventory/domain/value-objects/ids.vo.js';
 import { HolderRef } from '../../src/inventory/domain/value-objects/reservation-values.js';
+import { CLOCK } from '../../src/shared/application/clock.port.js';
+import { FakeClock } from '../../src/shared/testing/fake-clock.js';
+import { StockReservation } from '../../src/inventory/domain/entities/stock-reservation.entity.js';
 import { call, resetCatalog, seedTokens, startApp, type StaffTokens } from '../support/http.js';
+import { stockedVariant } from '../support/work.js';
+import { insertReservation } from './inventory-sql.js';
 
 let app: INestApplication<App>;
 let tokens: StaffTokens;
@@ -388,5 +393,39 @@ describe('Inventario: revisión de entregas (solo el Gerente)', () => {
       lastError: 'falla de prueba',
       eventType: 'stock.applied',
     });
+  });
+});
+
+describe('Inventario: reservas vencidas en el estado de la cola', () => {
+  it('el estado de la cola trae overdueReservations en 0 sin reservas vencidas', async () => {
+    const res = await call(app, 'get', '/inventory/queue', tokens.gerente).expect(200);
+    expect(res.body.overdueReservations).toBe(0);
+  });
+});
+
+describe('Inventario: reserva vencida sin barrer', () => {
+  const fakeClock = new FakeClock();
+  let clocked: INestApplication<App>;
+
+  beforeAll(async () => {
+    clocked = await startApp({ overrides: [{ token: CLOCK, useValue: fakeClock }] });
+  });
+
+  afterAll(async () => {
+    await clocked.close();
+  });
+
+  it('Gerente, Despacho y Atención ven overdueReservations en 1', async () => {
+    const input = {
+      ...{ id: ReservationId.generate(), holderRef: HolderRef.of('pedido-vencido'), lineNo: 1 },
+      ...{ variantId: VariantId.of(await stockedVariant(clocked, 1)), units: 1 },
+    };
+    const started = new Date(fakeClock.now().getTime() - 61_000);
+    await insertReservation(app.get(DataSource), StockReservation.activate(input, started, 1));
+
+    for (const token of [tokens.gerente, tokens.despacho, tokens.atencion]) {
+      const res = await call(clocked, 'get', '/inventory/queue', token).expect(200);
+      expect(res.body.overdueReservations).toBe(1);
+    }
   });
 });

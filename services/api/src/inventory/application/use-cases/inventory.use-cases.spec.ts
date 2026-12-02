@@ -5,7 +5,7 @@ import {
   VariantInactiveError,
   VariantUnavailableError,
 } from '../../domain/errors/inventory.errors.js';
-import { CommandId, VariantId } from '../../domain/value-objects/ids.vo.js';
+import { CommandId, ReservationId, VariantId } from '../../domain/value-objects/ids.vo.js';
 import { InMemoryEventDeliveries } from '../../../shared/testing/in-memory-event-deliveries.js';
 import { FakeClock } from '../../../shared/testing/fake-clock.js';
 import { InMemoryVariantLookup } from '../../testing/fakes.js';
@@ -13,6 +13,12 @@ import { InMemoryMovementTypesRepository } from '../../testing/in-memory-movemen
 import { InMemoryStockCommandsRepository } from '../../testing/in-memory-stock-commands.repository.js';
 import { InMemoryStockLevelsRepository } from '../../testing/in-memory-stock-levels.repository.js';
 import { InMemoryStockProcessing } from '../../testing/in-memory-stock-processing.js';
+import { InMemoryReservationCommands } from '../../testing/in-memory-reservation-commands.repository.js';
+import { InMemoryStockReservations } from '../../testing/in-memory-stock-reservations.js';
+import { alwaysThrows } from '../../testing/test-deciders.js';
+import { ReservationCommand } from '../../domain/entities/reservation-command.entity.js';
+import { StockReservation } from '../../domain/entities/stock-reservation.entity.js';
+import { HolderRef } from '../../domain/value-objects/reservation-values.js';
 import { InMemoryStockQuery } from '../../testing/in-memory-stock-query.js';
 import { InMemoryStockStore } from '../../testing/in-memory-stock-store.js';
 import {
@@ -59,7 +65,9 @@ function setup() {
     enqueue: new EnqueueStockCommandUseCase(commands, types, variants, clock),
     process: new ProcessNextStockCommandUseCase(new InMemoryStockProcessing(store), clock),
     get: new GetStockCommandUseCase(commands),
-    queue: new GetQueueStatusUseCase(commands, new InMemoryEventDeliveries(), clock),
+    queue: new GetQueueStatusUseCase(
+      ...[commands, new InMemoryStockReservations(store), new InMemoryEventDeliveries(), clock]
+    ),
     settings: new UpdateStockSettingsUseCase(levels, variants),
     list: new ListStockUseCase(new InMemoryStockQuery(store)),
     low: new ListLowStockUseCase(new InMemoryStockQuery(store)),
@@ -200,6 +208,7 @@ describe('GetQueueStatusUseCase', () => {
     const idle = { pending: 0, needsReview: 0, oldestPendingAgeSeconds: null };
     expect(await world.queue.execute()).toEqual({
       pending: 0,
+      overdueReservations: 0,
       oldestPendingAgeSeconds: null,
       events: idle,
     });
@@ -207,6 +216,31 @@ describe('GetQueueStatusUseCase', () => {
     world.clock.advance(90_000);
 
     expect(await world.queue.execute()).toMatchObject({ pending: 1, oldestPendingAgeSeconds: 90 });
+  });
+});
+
+describe('GetQueueStatusUseCase: reservas retenidas', () => {
+  it('un RELEASE agotado deja la reserva retenida: se cuenta y no se publica nada', async () => {
+    const world = setup();
+    const input = {
+      ...{ id: ReservationId.generate(), holderRef: HolderRef.of('pedido-1'), lineNo: 1 },
+      ...{ variantId: VariantId.of(world.variantId), units: 1 },
+    };
+    const row = StockReservation.activate(input, world.clock.now(), 1800);
+    world.store.reservations.set(row.id.value, row);
+    const release = ReservationCommand.release(
+      { ...input, reservationId: row.id },
+      world.clock.now()
+    );
+    await new InMemoryReservationCommands(world.store).enqueueAll([release]);
+    const processing = new InMemoryStockProcessing(world.store);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      world.clock.advance(10_000);
+      await processing.processNext(alwaysThrows, world.clock.now());
+    }
+
+    expect((await world.queue.execute()).overdueReservations).toBe(1);
+    expect(world.store.published).toEqual([]);
   });
 });
 
