@@ -18,35 +18,46 @@ El sistema SHALL recibir sin sesión las variantes y cantidades de un carrito y 
 - **THEN** el precio se descarta y al leer el código la línea muestra el precio real de la variante
 
 ### Requirement: An issued cart is validated
-El sistema MUST rechazar con 422, sin guardar nada, un carrito vacío, uno que supera el máximo de líneas o de unidades (10 y 10 por defecto, configurables), uno con una variante que no existe o no está publicada (la variante pedida activa, y su producto y su categoría activos), o uno con un `ref` que no cumple `^[a-z0-9_-]{1,32}$`.
+El sistema MUST rechazar con 422 por campo, sin guardar nada, un carrito vacío o que supera el máximo de líneas o de unidades (10 y 10 por defecto, configurables) en `lines`, una variante que no existe o no está publicada (la variante activa, y su producto y su categoría activos) en `lines[i].variantId`, o un `ref` que no cumple `^[a-z0-9_-]{1,32}$` en `ref`. Un cuerpo con otra forma MUST responder 400.
 
 #### Scenario: Empty cart
 - **WHEN** la tienda envía un carrito sin líneas
-- **THEN** el sistema responde 422 y no emite código
+- **THEN** el sistema responde 422 con el error en `lines` y no emite código
 
 #### Scenario: Unpublished variant
 - **WHEN** el carrito incluye una variante de un producto inactivo
-- **THEN** el sistema responde 422 y no emite código
+- **THEN** el sistema responde 422 con el error en `lines[0].variantId` y no emite código
 
 #### Scenario: Variant of an inactive category
 - **WHEN** el carrito incluye una variante activa cuyo producto está activo pero cuya categoría está inactiva
 - **THEN** el sistema responde 422 y no emite código
 
-#### Scenario: Code collision is retried
-- **WHEN** el generador de códigos de la prueba devuelve dos veces un código ya existente y después uno libre
-- **THEN** el carrito se emite con el tercer código; si los cuatro intentos chocan, la emisión falla sin guardar nada
+#### Scenario: Inactive variant of a published product
+- **WHEN** el carrito incluye una variante inactiva de un producto activo que tiene otra variante activa
+- **THEN** el sistema responde 422 con el error en `lines[0].variantId` y no emite código
 
 #### Scenario: Unknown variant
 - **WHEN** el carrito incluye un id de variante que no existe
 - **THEN** el sistema responde 422 y no emite código
 
 #### Scenario: Cart too large
-- **WHEN** el carrito tiene 11 líneas, o 11 unidades en total, con los máximos por defecto
-- **THEN** el sistema responde 422 y no emite código
+- **WHEN** el carrito tiene 11 líneas, y en otra prueba 11 unidades en total, con los máximos por defecto
+- **THEN** en las dos el sistema responde 422 con el error en `lines` y no emite código
 
 #### Scenario: Invalid ref
 - **WHEN** el carrito llega con el `ref` "Live Nov!"
-- **THEN** el sistema responde 422 y no emite código
+- **THEN** el sistema responde 422 con el error en `ref` y no emite código
+
+### Requirement: A colliding cart code is regenerated
+Si el código generado ya existe, el sistema MUST generar otro, hasta 4 intentos en total. Si los cuatro chocan, MUST responder 500 con el código `CART_CODE_UNAVAILABLE` sin guardar ningún carrito.
+
+#### Scenario: Code collision is retried
+- **WHEN** el repositorio de carritos de la prueba reporta choque en los dos primeros intentos de guardar y acepta el tercero
+- **THEN** el carrito se emite con 201 y queda guardado un solo carrito
+
+#### Scenario: Every attempt collides
+- **WHEN** el repositorio de carritos de la prueba reporta choque en los cuatro intentos de guardar
+- **THEN** el sistema responde 500 con `error` `CART_CODE_UNAVAILABLE` y el mensaje «Error interno», y no queda guardado ningún carrito
 
 ### Requirement: Cart issuing is rate limited per client IP
 El sistema MUST limitar los carritos que emite una misma IP de clienta (20 por 600 s por defecto, configurable) y responder 429 al pasarse. La IP MUST ser la de la clienta que reenvía en `X-Forwarded-For` un origen de confianza (por defecto, la misma máquina), no la del servidor de la tienda. El límite de inicio de sesión MUST NOT cambiar.
@@ -72,11 +83,19 @@ El sistema MUST limitar los carritos que emite una misma IP de clienta (20 por 6
 - **THEN** el sexto intento recibe 429, y un inicio de sesión correcto con otro correo entra
 
 ### Requirement: Reading a code recalculates on the server and does not consume it
-Atención y Gerente SHALL poder leer un código. El sistema MUST responder 200 con cada línea (nombre, talla, color, SKU, precio, subtotal, disponible y si alcanza para las unidades) calculados en ese momento, o 200 con `NOT_FOUND`, `EXPIRED` o `CONSUMED`, este último con el pedido que lo usó. Leerlo MUST NOT gastarlo. La lectura normaliza mayúsculas y las letras `O`, `I` y `L`.
+Atención y Gerente SHALL poder leer un código; sin sesión MUST responder 401 y con otro rol 403. El sistema MUST responder 200 con cada línea (variante, nombre, talla, color, SKU, unidades, precio, subtotal, disponible y si alcanza para las unidades) calculados en cada lectura, o 200 con `NOT_FOUND`, `EXPIRED` o `CONSUMED`, este último con el pedido que lo usó. Leerlo MUST NOT gastarlo. La lectura normaliza mayúsculas y las letras `O`, `I` y `L`.
 
 #### Scenario: Read twice before reserving
 - **WHEN** se lee dos veces el mismo código vigente y después se crea el pedido con él
 - **THEN** las dos lecturas devuelven las líneas y el pedido se crea con esas líneas
+
+#### Scenario: Line details
+- **WHEN** se lee un código vigente de un carrito con 2 unidades de una variante de 350 Bs que tiene 1 disponible
+- **THEN** la línea trae nombre, talla, color, SKU, 2 unidades, precio 350 Bs, subtotal 700 Bs, disponible 1 y que no alcanza
+
+#### Scenario: Availability changes between reads
+- **WHEN** se lee un código vigente de 1 unidad de una variante con 1 disponible, después otro pedido aparta ese par, y se lee otra vez el código
+- **THEN** la primera lectura trae disponible 1 y que alcanza, y la segunda disponible 0 y que no alcanza
 
 #### Scenario: Unknown code
 - **WHEN** se lee un código que no existe
@@ -87,7 +106,7 @@ Atención y Gerente SHALL poder leer un código. El sistema MUST responder 200 c
 - **THEN** el sistema responde 200 con el estado `CONSUMED` y el id de ese pedido
 
 #### Scenario: Expired code
-- **WHEN** se lee un código emitido hace más de 24 horas (con un reloj inyectado)
+- **WHEN** se lee un código emitido hace 24 horas o más (con un reloj inyectado que avanza exactamente 24 horas)
 - **THEN** el sistema responde 200 con el estado `EXPIRED`
 
 #### Scenario: Ambiguous letters
@@ -97,6 +116,10 @@ Atención y Gerente SHALL poder leer un código. El sistema MUST responder 200 c
 #### Scenario: Dispatch cannot read a code
 - **WHEN** Despacho intenta leer un código
 - **THEN** el sistema responde 403
+
+#### Scenario: Reading a code without a session
+- **WHEN** se intenta leer un código sin sesión
+- **THEN** el sistema responde 401
 
 ### Requirement: A cart code is consumed once when the order is created
 Al crear un pedido con un código, el sistema SHALL gastarlo en la misma transacción que crea el pedido. Un código usado, vencido o inexistente MUST rechazarse con 409 `CART_CODE_CONSUMED`, `CART_CODE_EXPIRED` o `CART_CODE_NOT_FOUND`, sin crear pedido. Si el pedido no se crea, el código MUST seguir vigente; si luego se rechaza por stock, queda gastado.
@@ -118,7 +141,7 @@ Al crear un pedido con un código, el sistema SHALL gastarlo en la misma transac
 - **THEN** leer el código responde `CONSUMED` con el id de ese pedido, y crear otro pedido con él responde 409 `CART_CODE_CONSUMED`
 
 #### Scenario: Expired code
-- **WHEN** se crea un pedido con un código emitido hace más de 24 horas (con un reloj inyectado)
+- **WHEN** se crea un pedido con un código emitido hace 24 horas o más (con un reloj inyectado que avanza exactamente 24 horas)
 - **THEN** el sistema responde 409 `CART_CODE_EXPIRED`
 
 #### Scenario: Unknown code on create
@@ -131,3 +154,10 @@ El sistema SHALL borrar, cada vez que emite un carrito, hasta 100 carritos venci
 #### Scenario: Purge on issue
 - **WHEN** se emite un carrito y existen 150 carritos vencidos sin usar
 - **THEN** se borran 100, el carrito nuevo se emite igual y los carritos consumidos siguen existiendo
+
+### Requirement: Cart settings are bounded
+Cada variable de configuración de los carritos MUST estar dentro de sus límites para que la API arranque: `CART_MAX_LINES` de 1 a 50, `CART_MAX_UNITS` de 1 a 50, `CART_TTL_SECONDS` de 60 a 604800, `CART_ISSUE_LIMIT` de 1 a 1000, `CART_ISSUE_WINDOW_SECONDS` de 1 a 86400, y `TRUST_PROXY` un número de saltos, `true`, `false` o una lista de direcciones, subredes o nombres de Express. Un valor fuera de rango MUST impedir el arranque con un error que nombra la variable.
+
+#### Scenario: Out-of-range cart settings stop the start
+- **WHEN** la API arranca, una vez por cada valor, con `CART_MAX_LINES` en 0 y en 51, `CART_MAX_UNITS` en 0 y en 51, `CART_TTL_SECONDS` en 59 y en 604801, `CART_ISSUE_LIMIT` en 0 y en 1001, `CART_ISSUE_WINDOW_SECONDS` en 0 y en 86401, y `TRUST_PROXY` en `no-es-una-direccion`
+- **THEN** en cada caso la API no arranca y el error nombra esa variable

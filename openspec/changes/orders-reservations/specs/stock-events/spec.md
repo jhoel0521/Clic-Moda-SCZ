@@ -24,15 +24,15 @@ El sistema SHALL guardar un evento de cambio de stock en la misma transacción q
 - **THEN** no queda ni movimiento ni evento ni cambio de stock
 
 ### Requirement: A duplicate or out-of-order delivery is harmless
-El sistema MUST NOT volver a entregar una entrega ya ejecutada y SHALL entregar cada evento a cada suscriptor al menos una vez. Un suscriptor cuyo efecto no se confirme junto con la marca de ejecución MUST ser idempotente. Cada evento de cambio de stock SHALL llevar el estado resultante y su número de orden, y cada evento de reserva o de pedido sus identificadores, para que un suscriptor pueda ignorar uno viejo.
+El sistema MUST NOT volver a entregar una entrega ya ejecutada y SHALL entregar cada evento a cada suscriptor al menos una vez. Un suscriptor cuyo efecto no se confirme junto con la marca de ejecución MUST ser idempotente. Cada evento de cambio de stock SHALL llevar el estado resultante y su número de orden, y cada evento de reserva o de pedido sus identificadores. Un evento de reserva repetido o viejo MUST NOT cambiar el resultado del pedido, que concilia con el estado real.
 
 #### Scenario: Redelivery
 - **WHEN** una entrega ya ejecutada se vuelve a presentar al despachador
 - **THEN** no se entrega de nuevo, el efecto no se aplica otra vez y queda marcada como duplicada
 
 #### Scenario: Reservation fact delivered twice
-- **WHEN** el suscriptor de pedidos recibe dos entregas del mismo `reservation.activated`
-- **THEN** el pedido cambia una sola vez, porque la segunda ya no es un hecho vigente
+- **WHEN** el suscriptor de pedidos recibe dos entregas del mismo `reservation.activated` de la única línea de un pedido `RESERVING`
+- **THEN** se publica un solo `order.reserved` y `statusSince` del pedido no cambia con la segunda entrega
 
 ## ADDED Requirements
 

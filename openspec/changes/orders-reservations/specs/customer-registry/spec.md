@@ -18,7 +18,7 @@ El sistema SHALL registrar a una clienta por su teléfono en formato internacion
 - **THEN** existe una sola clienta y las dos llamadas devuelven su identificador
 
 ### Requirement: A customer's name is kept once known
-El nombre SHALL tener de 1 a 80 caracteres sin espacios al inicio ni al final. Registrar otra vez un teléfono que ya tiene nombre MUST conservar el nombre que tenía; si no tenía nombre, MUST guardar el nuevo. Un nombre fuera de ese largo MUST rechazarse como inválido.
+El sistema SHALL recortar los espacios al inicio y al final del nombre y después validar que tenga de 1 a 80 caracteres. Registrar otra vez un teléfono que ya tiene nombre MUST conservar el nombre que tenía; si no tenía nombre, MUST guardar el nuevo. Un nombre fuera de ese largo MUST rechazarse como inválido.
 
 #### Scenario: Name kept
 - **WHEN** se registra otra vez un teléfono que ya tiene nombre, con un nombre distinto
@@ -27,6 +27,14 @@ El nombre SHALL tener de 1 a 80 caracteres sin espacios al inicio ni al final. R
 #### Scenario: Missing name completed
 - **WHEN** se registra otra vez, con el nombre "Ana", un teléfono que se registró sin nombre
 - **THEN** la clienta queda con el nombre "Ana"
+
+#### Scenario: Name trimmed
+- **WHEN** se registra un teléfono nuevo con el nombre "  Ana  "
+- **THEN** la clienta queda con el nombre "Ana"
+
+#### Scenario: Name of only spaces
+- **WHEN** se registra un teléfono con el nombre "   "
+- **THEN** el sistema lo rechaza como inválido y no crea ninguna clienta
 
 #### Scenario: Name too long
 - **WHEN** se registra un teléfono con un nombre de 81 caracteres

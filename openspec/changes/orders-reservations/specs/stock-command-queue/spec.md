@@ -35,7 +35,7 @@ Cada comando SHALL pasar solo del estado `PENDING` a `APPLIED` o a `REJECTED`, y
 - **THEN** el sistema no lo cambia ni genera otro movimiento
 
 ### Requirement: Failures are retried without double application
-Si el procesamiento de un comando falla por un error transitorio, el sistema SHALL reintentarlo hasta un máximo de intentos sin aplicar el cambio dos veces. Agotados los intentos el comando MUST quedar `REJECTED` con motivo `PROCESSING_FAILED` y registrarse para revisión. Si es un `RESERVE` o un `SELL`, el sistema MUST además publicar en la misma transacción que no se aplicó, para que el pedido que lo espera no quede sin respuesta. Un `RELEASE` o un `EXPIRE` agotado no publica nada.
+Si el procesamiento de un comando falla por un error transitorio, el sistema SHALL reintentarlo hasta un máximo de intentos sin aplicar el cambio dos veces. Agotados los intentos el comando MUST quedar `REJECTED` con motivo `PROCESSING_FAILED` y registrarse para revisión. Un `RESERVE` o un `SELL` agotado MUST además quedar registrado en su reserva y publicar su aviso en la misma transacción. Un `RELEASE` o un `EXPIRE` agotado no publica nada.
 
 #### Scenario: Transient failure
 - **WHEN** el procesamiento se interrumpe a mitad de un comando (caída del proceso o de la conexión)
@@ -51,7 +51,7 @@ Si el procesamiento de un comando falla por un error transitorio, el sistema SHA
 
 #### Scenario: Sale retries exhausted
 - **WHEN** un comando `SELL` falla en todos sus intentos (con un decisor de prueba que siempre falla)
-- **THEN** queda REJECTED con PROCESSING_FAILED, el stock no cambia y se publica `reservation.sale_rejected` con ese motivo, de modo que el pedido sale de `CONFIRMING`
+- **THEN** queda REJECTED con PROCESSING_FAILED, el stock no cambia, la reserva queda marcada con la venta fallida y se publica `reservation.sale_rejected` con ese motivo, de modo que el pedido, al conciliar, sale de `CONFIRMING`
 
 ### Requirement: The outcome of a command can be consulted
 El sistema SHALL permitir consultar un comando de movimiento por su id y devolver su estado, motivo de rechazo si lo hay, fechas de aceptación y resolución y el movimiento resultante. Un comando inexistente o de reserva MUST responder no encontrado.
@@ -97,10 +97,10 @@ La cola SHALL aceptar además los comandos `RESERVE`, `RELEASE`, `EXPIRE` y `SEL
 - **THEN** solo el `SELL` crea un movimiento en el historial de la variante
 
 ### Requirement: The queue status reports retained reservations
-El estado de la cola (`GET /inventory/queue`) SHALL incluir `overdueReservations`: las reservas `ACTIVE` o `FROZEN` vencidas hace más de 60 s y las `ACTIVE` o `FROZEN` cuyo `RELEASE` quedó `REJECTED` con `PROCESSING_FAILED`.
+El estado de la cola (`GET /inventory/queue`) SHALL incluir `overdueReservations`: las reservas `ACTIVE` o `FROZEN` vencidas hace 60 s o más y las `ACTIVE` o `FROZEN` cuyo `RELEASE` quedó `REJECTED` con `PROCESSING_FAILED`.
 
 #### Scenario: Overdue reservation in the status
-- **WHEN** una reserva `ACTIVE` lleva 61 s vencida sin procesar (con un reloj inyectado y el barrido apagado) y el personal consulta `GET /inventory/queue`
+- **WHEN** una reserva `ACTIVE` lleva 60 s vencida sin procesar (con un reloj inyectado y el barrido apagado) y el personal consulta `GET /inventory/queue`
 - **THEN** la respuesta trae `overdueReservations` igual a 1
 
 ### Requirement: Reservation commands are idempotent by reservation
