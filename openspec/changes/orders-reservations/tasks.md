@@ -730,6 +730,13 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Verifica: 1) `pnpm --dir services/api test src/inventory/application/use-cases/holder-reservations.use-cases.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/inventory-wiring.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 6.3.
 
+- [ ] 6.8 [testing] Las ayudas que vacían la base reintentan ante un interbloqueo.
+  - Archivos: modifica `services/api/test/support/db.ts` (`truncateAll` y una función nueva `retryOnDeadlock`), `services/api/test/support/http.ts` (`resetCatalog`), `services/api/test/support/db.e2e-spec.ts` y `services/api/test/inventory/many-overdue.e2e-spec.ts`.
+  - Hace: una e2e que arranca con algún trabajador encendido (la cola, el despachador, el barrido o la conciliación) vacía la base con ellos ya corriendo, y un `TRUNCATE` puede perder un interbloqueo contra la transacción de un trabajador; pasó en la tarea 6.6, que lo resolvió con un reintento local. `db.ts` exporta `retryOnDeadlock<T>(run: () => Promise<T>, attempts = 5): Promise<T>`: ejecuta `run` y, si lanza un interbloqueo de Postgres (un error con `code` `40P01` o cuyo mensaje contiene `deadlock detected`), lo repite, hasta `attempts` ejecuciones en total. Cualquier otro error, y el interbloqueo de la última ejecución, se relanzan tal cual. `truncateAll` envuelve con ella su sentencia `TRUNCATE`, y `resetCatalog` envuelve cada una de sus dos sentencias `TRUNCATE`. `many-overdue.e2e-spec.ts` borra `resetCatalogRetrying` y llama a `resetCatalog(app)`. El trabajador que pierde el interbloqueo no necesita nada: su bucle sigue en la vuelta siguiente.
+  - Pruebas: en `db.e2e-spec.ts`, un `describe('retryOnDeadlock')` que no usa la base: «repite tras dos interbloqueos y devuelve el resultado» (una función que lanza dos veces un error con `code: '40P01'` y después devuelve 7: el resultado es 7 y se llamó 3 veces); «reconoce el interbloqueo por su mensaje» (lanza una vez `new Error('deadlock detected')` y después devuelve un valor); «otro error no se repite» (un error con `code: '23505'` se relanza y la función se llamó 1 vez); «el quinto interbloqueo se relanza» (siempre lanza `40P01`: rechaza con ese error y se llamó 5 veces).
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/support/db.e2e-spec.ts` (base levantada); 2) `pnpm --dir services/api test:e2e test/support/harness.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/inventory/many-overdue.e2e-spec.ts`; 4) el cierre.
+  - Depende de: 6.6.
+
 ## 7. Clientas
 
 - [ ] 7.1 [domain] Clienta, teléfono y nombre.
