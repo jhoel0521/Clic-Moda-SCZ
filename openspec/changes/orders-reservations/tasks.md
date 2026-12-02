@@ -47,12 +47,14 @@
 
 - [ ] 0.2 [infrastructure] `startApp` con variables propias y un gancho antes de iniciar.
   - Archivos: modifica `services/api/test/support/http.ts` (función `startApp`, líneas 17-22) y amplía `services/api/test/support/harness.e2e-spec.ts`.
-  - Hace: nueva firma `startApp(options: { env?: Record<string, string>; beforeInit?: (app: INestApplication<App>) => void | Promise<void> } = {}): Promise<INestApplication<App>>`.
+  - Hace: nueva firma `startApp(options: { env?: Record<string, string>; overrides?: (builder: TestingModuleBuilder) => TestingModuleBuilder; beforeInit?: (app: INestApplication<App>) => void | Promise<void> } = {}): Promise<INestApplication<App>>`.
     - Con `env`, compila con `.overrideProvider(ConfigService).useValue(new ConfigService(envSchema.parse({ ...process.env, ...options.env })))`. `ConfigService.get` busca primero en su configuración interna, así que todo `useFactory` que inyecta `ConfigService` recibe esos valores: la base de datos, los trabajadores, `RESERVATION_SETTINGS`, `ORDER_SETTINGS` y el throttler. Se comprobó que así `STOCK_QUEUE_WORKER='on'` arranca `StockCommandProcessor`.
+    - `overrides` recibe el `TestingModuleBuilder` antes de `compile()`, para `overrideProvider(CLOCK).useValue(fakeClock)` (design, «Puertos nuevos y firmas», último punto) o para cambiar un suscriptor por uno de prueba que falla (escenarios de OL con una entrega en «necesita revisión»).
     - Después de `createNestApplication` y antes de `app.init()` llama a `await options.beforeInit?.(app)`.
     - Sin opciones se comporta igual que hoy.
   - Pruebas: `harness.e2e-spec.ts`:
     - «startApp con env cambia la configuración que ve la app»: `startApp({ env: { STOCK_QUEUE_WORKER: 'on', STOCK_QUEUE_POLL_MS: '777' } })`, `app.get(ConfigService).get('STOCK_QUEUE_WORKER')` es `'on'` (el entorno de prueba lo fuerza a `off`, así que la prueba falla si la anulación no funciona) y `get('STOCK_QUEUE_POLL_MS')` es `777`. Cierra la app.
+    - «overrides se aplica antes de compilar»: con `overrides: (b) => b.overrideProvider(EventSubscriberRegistry).useValue(registroDePrueba)`, `app.get(EventSubscriberRegistry)` es `registroDePrueba`.
     - «beforeInit corre antes de iniciar»: con `vi.spyOn(EventDispatcher.prototype, 'onApplicationBootstrap')` que anota `'bootstrap'` en una lista y un `beforeInit` que anota `'beforeInit'`, la lista queda `['beforeInit', 'bootstrap']`.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/support/harness.e2e-spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts`; 3) el hook.
   - Depende de: 0.1.
@@ -75,31 +77,31 @@
 
 - [ ] 1.1 [shared] Variables nuevas del entorno.
   - Archivos: modifica `services/api/src/shared/infrastructure/config/env.schema.ts` (objeto `envSchema`) y `services/api/src/shared/infrastructure/config/env.schema.spec.ts` (constante `DEFAULTS` y casos nuevos).
-  - Hace: agrega las 14 variables de D12, cada una con un comentario de una línea:
+  - Hace: agrega las 13 variables de D12, cada una con un comentario de una línea (un valor fuera de rango o de otro tipo impide arrancar y el error nombra la variable):
     - `RESERVATION_TTL_SECONDS: z.coerce.number().int().min(1).max(86400).default(1800)`.
     - `RESERVATION_CONFIRM_HOLD_SECONDS: …min(60).max(3600).default(900)`.
     - `RESERVATION_SWEEPER: z.enum(['on', 'off']).default('on')`.
     - `RESERVATION_SWEEP_MS: …min(100).max(30000).default(15000)`.
     - `ORDER_MAX_PAIRS_PER_CUSTOMER: …min(1).max(20).default(2)`.
     - `ORDER_SETTLE_WAIT_MS: …min(0).max(15000).default(5000)`.
-    - `ORDER_RESERVING_TIMEOUT_SECONDS: …min(5).max(3600).default(120)` y `ORDER_CONFIRMING_TIMEOUT_SECONDS: …min(5).max(3600).default(120)`.
+    - `ORDER_RESERVING_TIMEOUT_SECONDS: …min(5).max(3600).default(120)`.
     - `CART_MAX_LINES: …min(1).max(50).default(10)` y `CART_MAX_UNITS: …min(1).max(50).default(10)`.
     - `CART_TTL_SECONDS: …min(60).max(604800).default(86400)`.
     - `CART_ISSUE_LIMIT: …min(1).max(1000).default(20)` y `CART_ISSUE_WINDOW_SECONDS: …min(1).max(86400).default(600)`.
-    - `TRUST_PROXY: z.string().min(1).default('loopback')`. Su interpretación la hace la tarea 1.2.
-  - Pruebas: en `env.schema.spec.ts`, `DEFAULTS` suma las 14 con sus valores por defecto: el caso existente compara el objeto entero con `toEqual` y falla si falta una. Casos nuevos: `RESERVATION_SWEEP_MS` de 30001 y de 99 se rechazan y 30000 y 100 se aceptan; `ORDER_SETTLE_WAIT_MS` de 0 se acepta y de 15001 se rechaza; `RESERVATION_TTL_SECONDS` de 0 se rechaza; `RESERVATION_SWEEPER` de `'x'` se rechaza. En `test/config.e2e-spec.ts`, SR «Out-of-range period stops the start»: con `process.env.RESERVATION_SWEEP_MS = '31000'` (y la variable en la lista `KEYS` que restaura `snapshotEnv`), `compileConfig()` rechaza con un error cuyo texto contiene `RESERVATION_SWEEP_MS`.
+    - `TRUST_PROXY: z.string().min(1).default('loopback')`. Su interpretación y la validación de la lista las agrega la tarea 1.2.
+  - Pruebas: en `env.schema.spec.ts`, `DEFAULTS` suma las 13 con sus valores por defecto: el caso existente compara el objeto entero con `toEqual` y falla si falta una. Casos nuevos: `RESERVATION_SWEEP_MS` de 30001 y de 99 se rechazan y 30000 y 100 se aceptan; `ORDER_SETTLE_WAIT_MS` de 0 se acepta y de 15001 se rechaza; `RESERVATION_TTL_SECONDS` de 0 se rechaza; `RESERVATION_SWEEPER` de `'x'` se rechaza. En `test/config.e2e-spec.ts` (cada variable en la lista `KEYS` que restaura `snapshotEnv`), un `it.each` por valor: `compileConfig()` rechaza con un error cuyo texto contiene el nombre de la variable. SR «Out-of-range reservation settings stop the start» (`RESERVATION_TTL_SECONDS` 0 y 86401, `RESERVATION_CONFIRM_HOLD_SECONDS` 59 y 3601, `RESERVATION_SWEEP_MS` 99 y 30001, `RESERVATION_SWEEPER` `x`), OL «Out-of-range order settings stop the start» (`ORDER_MAX_PAIRS_PER_CUSTOMER` 0 y 21, `ORDER_SETTLE_WAIT_MS` -1 y 15001, `ORDER_RESERVING_TIMEOUT_SECONDS` 4 y 3601) y CC «Out-of-range cart settings stop the start» (los límites de las cinco `CART_*`), comprobando los valores que nombre cada escenario en su spec.
   - Verifica: 1) `pnpm --dir services/api test src/shared/infrastructure/config/env.schema.spec.ts`; 2) `pnpm --dir services/api test:e2e test/config.e2e-spec.ts`; 3) el hook.
   - Depende de: ninguna.
 
 - [ ] 1.2 [shared] `configureHttp` compartida entre `main.ts` y las pruebas, con `TRUST_PROXY`.
   - Archivos: crea `services/api/src/shared/infrastructure/http/configure-http.ts`, `services/api/src/shared/infrastructure/http/configure-http.spec.ts` y `services/api/test/shared/configure-http.e2e-spec.ts`. Modifica `services/api/src/main.ts` (función `bootstrap`, líneas 7-12) y `services/api/test/support/http.ts` (función `startApp`).
   - Hace (D9 «IP de la clienta»):
-    - `parseTrustProxy(raw: string): boolean | number | string[]`: si es un entero (`/^\d+$/`), el número de saltos; `'true'` y `'false'`, el booleano; cualquier otro valor, la lista separada por comas, recortada y sin vacíos (incluye nombres de Express como `loopback`).
+    - `parseTrustProxy(raw: string): boolean | number | string[]`: si es un entero (`/^\d+$/`), el número de saltos; `'true'` y `'false'`, el booleano; cualquier otro valor, la lista separada por comas y recortada (incluye nombres de Express como `loopback`). Una lista vacía o con una entrada que no es dirección IP (`net.isIP`), subred (`dirección/prefijo`) ni nombre de Express (`loopback`, `linklocal`, `uniquelocal`) lanza. En `env.schema.ts`, `TRUST_PROXY` suma un `.refine` que usa `parseTrustProxy`, así ese valor impide arrancar (D9 y D12).
     - `configureHttp(app: NestExpressApplication, config: ConfigService<Env, true>): void` hace `app.set('trust proxy', parseTrustProxy(config.get('TRUST_PROXY', { infer: true })))`. Además registra con `app.use` un middleware: si la petición trae `x-forwarded-for` y `app.getHttpAdapter().getInstance().get('trust proxy fn')(req.socket.remoteAddress, 0)` es falso, escribe un `Logger.warn` una sola vez por proceso (una bandera a nivel de módulo).
     - `main.ts` crea la app con `NestFactory.create<NestExpressApplication>(AppModule)` y llama a `configureHttp(app, config)` antes de `setupDocs` y de `listen`.
     - `startApp` crea la app con `createNestApplication<NestExpressApplication>()` y llama a `configureHttp(app, app.get(ConfigService))` antes de `beforeInit`.
   - Pruebas:
-    - `configure-http.spec.ts`: `'2'` da `2`; `'true'` da `true`; `'false'` da `false`; `'loopback'` da `['loopback']`; `'10.0.0.1, 10.0.0.0/8'` da `['10.0.0.1', '10.0.0.0/8']`.
+    - `configure-http.spec.ts`: `' , '` y `'loopback, nada'` lanzan; `'2'` da `2`; `'true'` da `true`; `'false'` da `false`; `'loopback'` da `['loopback']`; `'10.0.0.1, 10.0.0.0/8'` da `['10.0.0.1', '10.0.0.0/8']`.
     - `configure-http.e2e-spec.ts`, con `startApp({ env, beforeInit: (app) => app.use('/__ip', (req, res) => res.json({ ip: req.ip })) })`, una app por valor de `TRUST_PROXY`:
       - «con el valor por defecto se confía en la misma máquina»: `GET /__ip` con `X-Forwarded-For: 203.0.113.7` responde `ip: '203.0.113.7'`.
       - CC «How TRUST_PROXY is read»: con `TRUST_PROXY: '1'` y `X-Forwarded-For: 198.51.100.1, 203.0.113.7`, la IP es `'203.0.113.7'` (un salto); con `'false'`, la IP no es ninguna de las dos; con `'10.0.0.0/8'`, la petición llega desde la misma máquina, que está fuera de la subred, y la IP no es `'203.0.113.7'`.
@@ -144,20 +146,20 @@
       - `ADD COLUMN "reservation_id" uuid`, `ADD COLUMN "holder_ref" character varying(64)` y `ADD COLUMN "line_no" smallint`.
       - `ALTER COLUMN "type_code" DROP NOT NULL`.
       - `CK_stock_commands_reservation`: `CHECK (("reservation_id" IS NOT NULL) = ("type" IN ('RESERVE','RELEASE','EXPIRE','SELL')))`.
-      - `CK_stock_commands_holder`: `CHECK ("type" <> 'RESERVE' OR ("holder_ref" IS NOT NULL AND "line_no" IS NOT NULL))`.
+      - `CK_stock_commands_holder`: `CHECK (("holder_ref" IS NOT NULL AND "line_no" IS NOT NULL) = ("type" IN ('RESERVE','SELL')) OR ("holder_ref" IS NULL AND "line_no" IS NULL AND "type" NOT IN ('RESERVE','SELL')))`, es decir: no nulos en `RESERVE` y `SELL`, nulos en los demás (D2 «Esquema»).
       - `CK_stock_commands_type_code`: `CHECK (("type_code" IS NULL) = ("type" IN ('RESERVE','RELEASE','EXPIRE')))`.
       - `CREATE INDEX "IDX_stock_commands_reservation" ON "stock_commands" ("reservation_id")`.
     - `stock_reservations`:
-      - Columnas: `id uuid` (`PK_stock_reservations`); `variant_id uuid NOT NULL` con `FK_stock_reservations_variant` a `product_variants(id)` `ON DELETE RESTRICT`; `holder_ref character varying(64)`; `line_no smallint`; `units integer NOT NULL` con `CK_stock_reservations_units CHECK ("units" >= 0)`; `status character varying(10) NOT NULL` con `CK_stock_reservations_status CHECK ("status" IN ('ACTIVE','FROZEN','SOLD','RELEASED','EXPIRED','REJECTED'))`; `expires_at`, `frozen_until` y `resolved_at` (`timestamptz`, nulos); `created_at` y `updated_at` (`timestamptz NOT NULL DEFAULT now()`).
-      - CHECK de coherencia: `CK_stock_reservations_active CHECK ("status" <> 'ACTIVE' OR "expires_at" IS NOT NULL)`, `CK_stock_reservations_frozen CHECK ("status" <> 'FROZEN' OR "frozen_until" IS NOT NULL)` y `CK_stock_reservations_holder CHECK (("holder_ref" IS NOT NULL AND "line_no" IS NOT NULL) OR ("status" = 'RELEASED' AND "units" = 0))`.
+      - Columnas: `id uuid` (`PK_stock_reservations`); `variant_id uuid NOT NULL` con `FK_stock_reservations_variant` a `product_variants(id)` `ON DELETE RESTRICT`; `holder_ref character varying(64)`; `line_no smallint`; `units integer NOT NULL` con `CK_stock_reservations_units CHECK ("units" >= 0)`; `status character varying(10) NOT NULL` con `CK_stock_reservations_status CHECK ("status" IN ('ACTIVE','FROZEN','SOLD','RELEASED','EXPIRED','REJECTED'))`; `reject_reason character varying(20)` (nulo) con `CK_stock_reservations_reject_reason CHECK ("reject_reason" IS NULL OR "reject_reason" IN ('INSUFFICIENT_STOCK','LINE_ALREADY_HELD','PROCESSING_FAILED'))`; `sale_failed boolean NOT NULL DEFAULT false`; `expires_at`, `frozen_until` y `resolved_at` (`timestamptz`, nulos); `created_at` y `updated_at` (`timestamptz NOT NULL DEFAULT now()`).
+      - CHECK de coherencia: `CK_stock_reservations_rejected CHECK (("reject_reason" IS NOT NULL) = ("status" = 'REJECTED'))`, `CK_stock_reservations_active CHECK ("status" <> 'ACTIVE' OR "expires_at" IS NOT NULL)`, `CK_stock_reservations_frozen CHECK ("status" <> 'FROZEN' OR "frozen_until" IS NOT NULL)` y `CK_stock_reservations_holder CHECK (("holder_ref" IS NOT NULL AND "line_no" IS NOT NULL) OR ("status" = 'RELEASED' AND "units" = 0))`.
       - Índices: `IDX_stock_reservations_due_active ("expires_at") WHERE "status" = 'ACTIVE'`, `IDX_stock_reservations_due_frozen ("frozen_until") WHERE "status" = 'FROZEN'`, `IDX_stock_reservations_holder ("holder_ref")` y el único `UQ_stock_reservations_line ("holder_ref", "line_no") WHERE "status" IN ('ACTIVE','FROZEN','SOLD')`.
     - `down`: primero `SELECT count(*)::int AS n FROM stock_commands WHERE type IN ('RESERVE','RELEASE','EXPIRE','SELL')`. Si `n > 0`, lanza `new Error(\`No se puede deshacer AddStockReservations: hay ${n} comandos de reserva\`)`. Si no, borra `stock_reservations`, el índice, los tres CHECK nuevos y las tres columnas; vuelve a `type_code SET NOT NULL`; y restaura `CK_stock_commands_type` con `('RECEIVE','WITHDRAW','ADJUST')` (texto de `1794400000003-CreateStockCommands.ts:26`).
   - Pruebas: `reservation-migrations.e2e-spec.ts`, con `newDataSource`, `undoUntil` y `restoreMigrations` de `test/inventory/legacy-migrations.ts`, `insertVariant` de `test/inventory/inventory-sql.ts` y `restoreMigrations` en `afterAll`. Una ayuda local `insertCommand(db, overrides)` inserta en `stock_commands` con todas las columnas obligatorias. Casos:
     - «los comandos anteriores quedan iguales»: `undoUntil(db, 'AddStockReservations1794900000001')`, `legacyPair(db, variant, ['RECEIVE', 4], true)`, foto de `SELECT id, type, type_code, quantity, status FROM stock_commands`, `restoreMigrations` y la misma foto.
     - «un RESERVE sin reservation_id se rechaza»: el error menciona `CK_stock_commands_reservation`.
-    - «un RESERVE sin holder_ref se rechaza»: el error menciona `CK_stock_commands_holder`.
+    - «titular y línea»: un `RESERVE` y un `SELL` sin `holder_ref` se rechazan, y un `RELEASE` con `holder_ref` también, con `CK_stock_commands_holder`.
     - «type_code nulo solo en RESERVE, RELEASE y EXPIRE»: un `RECEIVE` sin `type_code` y un `RESERVE` con `type_code = 'SALE'` se rechazan con `CK_stock_commands_type_code`; un `SELL` con `'SALE'` se acepta.
-    - «coherencia de stock_reservations»: una `ACTIVE` sin `expires_at` se rechaza; una `ACTIVE` sin `holder_ref` se rechaza; una `RELEASED` con 0 unidades y sin titular se acepta; dos `ACTIVE` con el mismo `(holder_ref, line_no)` se rechazan con `UQ_stock_reservations_line`.
+    - «coherencia de stock_reservations»: una `REJECTED` sin `reject_reason` y una `ACTIVE` con `reject_reason` se rechazan; `sale_failed` vale `false` por defecto; una `ACTIVE` sin `expires_at` se rechaza; una `ACTIVE` sin `holder_ref` se rechaza; una `RELEASED` con 0 unidades y sin titular se acepta; dos `ACTIVE` con el mismo `(holder_ref, line_no)` se rechazan con `UQ_stock_reservations_line`.
     - «el down se niega con un comando de reserva y restaura sin ellos»: con un `RESERVE` válido, `undoUntil(db, 'AddStockReservations1794900000001')` falla con `/1 comandos de reserva/`; tras borrarlo, deshace, y `information_schema.columns` dice `is_nullable = 'NO'` para `stock_commands.type_code`.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/inventory/reservation-migrations.e2e-spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/stock-migrations.e2e-spec.ts` (deshace por encima de esta migración); 3) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 4) el hook.
   - Depende de: ninguna.
@@ -170,16 +172,16 @@
     - `orders`:
       - Identidad, clienta y origen: `id uuid` (PK); `number bigint GENERATED ALWAYS AS IDENTITY` (`UQ_orders_number`); `customer_id uuid NOT NULL` con FK a `customers(id)` `ON DELETE RESTRICT`; `source varchar(5) NOT NULL CHECK (IN ('AGENT','STAFF'))`.
       - Estado y entrega: `status varchar(10) NOT NULL CHECK (IN ('RESERVING','RESERVED','CONFIRMING','PAID','CANCELLED','EXPIRED','REJECTED'))`; `delivery_mode varchar(8) NOT NULL CHECK (IN ('DELIVERY','PICKUP'))`; `ref varchar(32)` con `CHECK ("ref" IS NULL OR "ref" ~ '^[a-z0-9_-]{1,32}$')`; `recipient_name varchar(80)`.
-      - Intento y pago: `attempt smallint NOT NULL CHECK (>= 1)`; `status_since timestamptz NOT NULL` (cada cambio de estado lo fija, D6 «Acciones directas»); `payment_claimed_at timestamptz`; `payment_claimed_by text`; `paid_at timestamptz`.
+      - Intento y pago: `attempt smallint NOT NULL CHECK (>= 1)`; `status_since timestamptz NOT NULL` (cada cambio de estado lo fija, D6 «Tabla de conciliación»); `payment_claimed_at timestamptz`; `payment_claimed_by uuid`; `paid_at timestamptz`.
       - Motivos: `reject_reason varchar(30)` con `CHECK (IS NULL OR IN ('INSUFFICIENT_STOCK','PROCESSING_FAILED'))`; `expire_reason varchar(30)` con `CHECK (IS NULL OR IN ('TTL','SALE_NOT_APPLIED','LATE_PAYMENT_NO_STOCK','STOCK_PROCESSING_FAILED','RESERVING_TIMEOUT'))`; `attention_reason varchar(30)` con `CHECK (IS NULL OR IN ('PAYMENT_TO_CONFIRM','LATE_PAYMENT_NO_STOCK','SALE_NOT_APPLIED','STOCK_PROCESSING_FAILED','RESERVING_TIMEOUT','EXPIRED_WITH_PAYMENT','SALE_AFTER_CLOSE','CANCELLED_WITH_PAYMENT'))`.
-      - Origen del pedido e idempotencia: `cart_code char(8)`; `created_by text NOT NULL`; `idempotency_key varchar(64)` (`UQ_orders_idempotency`, nula si no llegó clave); `request_hash char(64) NOT NULL`.
+      - Origen del pedido e idempotencia: `cart_code char(8)`; `created_by uuid` (nulo si lo creó el agente, D11); `idempotency_key varchar(64) NOT NULL` (`UQ_orders_idempotency`, D8: clave obligatoria); `request_hash char(64) NOT NULL`.
       - Fechas: `created_at` y `updated_at`.
-      - Índices: `IDX_orders_customer_status ("customer_id", "status")` y `IDX_orders_transit ("status_since") WHERE "status" IN ('RESERVING','CONFIRMING')`, para la conciliación (D6).
+      - Índices: `IDX_orders_customer_status ("customer_id", "status")` y `IDX_orders_reconcile ("id") WHERE "status" IN ('RESERVING','RESERVED','CONFIRMING','EXPIRED')`, para el recorrido de la conciliación periódica (D12).
     - `order_lines`:
-      - Columnas: `order_id uuid NOT NULL` con FK a `orders(id)`; `line_no smallint NOT NULL CHECK (>= 1)`; `variant_id uuid NOT NULL` con FK a `product_variants(id)` `ON DELETE RESTRICT`; `units integer NOT NULL CHECK (> 0)`; `price_cents integer NOT NULL CHECK (> 0)`; `sku citext NOT NULL` (mismo tipo que `product_variants.sku`); `reservation_id uuid NOT NULL` (`UQ_order_lines_reservation`); `reservation_status varchar(10) NOT NULL CHECK (IN ('REQUESTED','ACTIVE','SOLD','RELEASED','EXPIRED','REJECTED'))`.
+      - Columnas: `order_id uuid NOT NULL` con FK a `orders(id)`; `line_no smallint NOT NULL CHECK (>= 1)`; `variant_id uuid NOT NULL` con FK a `product_variants(id)` `ON DELETE RESTRICT`; `units integer NOT NULL CHECK (> 0)`; `price_cents integer NOT NULL CHECK (> 0)`; `sku citext NOT NULL` (mismo tipo que `product_variants.sku`); `reservation_id uuid NOT NULL` (`UQ_order_lines_reservation`); `reservation_status varchar(10) NOT NULL CHECK (IN ('REQUESTED','ACTIVE','SOLD','RELEASED','EXPIRED','REJECTED'))`; `reject_reason varchar(20)` (nulo) con `CHECK (IS NULL OR IN ('INSUFFICIENT_STOCK','LINE_ALREADY_HELD','PROCESSING_FAILED'))`.
       - PK `(order_id, line_no)`.
     - `carts`:
-      - Columnas: `code char(8)` (PK); `lines jsonb NOT NULL`; `ref varchar(32)` con el mismo CHECK que `orders.ref`; `expires_at timestamptz NOT NULL`; `consumed_at timestamptz`; `order_id uuid` (D12 no le da FK); `created_at timestamptz NOT NULL DEFAULT now()`.
+      - Columnas: `code char(8)` (PK); `lines jsonb NOT NULL`; `ref varchar(32)` con el mismo CHECK que `orders.ref`; `expires_at timestamptz NOT NULL`; `consumed_at timestamptz`; `order_id uuid` sin FK (D12 explica por qué: el código se consume antes de insertar el pedido); `created_at timestamptz NOT NULL DEFAULT now()`.
       - Índice `IDX_carts_expires ("expires_at")`.
     - `down`: borra en orden inverso.
     - `CATALOG_TABLES` suma `'customers'`, `'orders'` y `'carts'`, porque `resetCatalog` hace un solo `TRUNCATE … CASCADE` y `CASCADE` solo vacía las tablas que *referencian* a las listadas:
@@ -211,6 +213,7 @@
   - Verifica: 1) `pnpm --dir services/api test src/shared/infrastructure/events/event-dispatcher.spec.ts`; 2) `pnpm --dir services/api test:e2e test/events/subscriber-registration.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/events/typeorm-events.e2e-spec.ts`; 4) el hook.
   - Depende de: 0.2.
 
+
 ## 4. Dominio de la reserva
 
 - [ ] 4.1 [domain] Tipos de comando de reserva, estados, motivos e identificadores.
@@ -227,11 +230,12 @@
 - [ ] 4.2 [domain] Entidad `StockReservation`.
   - Archivos: crea `services/api/src/inventory/domain/entities/stock-reservation.entity.ts` y `services/api/src/inventory/domain/entities/stock-reservation.entity.spec.ts`. Agrega `IllegalReservationTransitionError` (extiende `ConflictError`, como `IllegalCommandTransitionError`) a `services/api/src/inventory/domain/errors/inventory.errors.ts`.
   - Hace (D2 «La fila de la reserva», D3, D5):
-    - Propiedades: `{ id: ReservationId; holderRef: HolderRef | null; lineNo: number | null; variantId: VariantId; units: number; status: ReservationStatus; expiresAt: Date | null; frozenUntil: Date | null; createdAt: Date; updatedAt: Date; resolvedAt: Date | null }`.
+    - Propiedades: `{ id: ReservationId; holderRef: HolderRef | null; lineNo: number | null; variantId: VariantId; units: number; status: ReservationStatus; rejectReason: 'INSUFFICIENT_STOCK' | 'LINE_ALREADY_HELD' | 'PROCESSING_FAILED' | null; saleFailed: boolean; expiresAt: Date | null; frozenUntil: Date | null; createdAt: Date; updatedAt: Date; resolvedAt: Date | null }` (D2 «La fila de la reserva»).
     - Fábricas:
       - `static restore(props)`.
       - `static activate(input: { id; holderRef; lineNo; variantId; units }, now, ttlSeconds)`: `ACTIVE`, con `expiresAt = now + ttlSeconds * 1000`.
-      - `static rejected(input, now)`: `REJECTED`, con `resolvedAt = now`.
+      - `static rejected(input, reason, now)`: `REJECTED`, con `rejectReason = reason` y `resolvedAt = now`.
+      - `markSaleFailed(now)`: fija `saleFailed = true` (lo usa `failed()` en la tarea 5.8).
       - `static preClosed(id, variantId, now)`: `RELEASED`, con 0 unidades, `holderRef` y `lineNo` nulos y `resolvedAt = now` (cierre previo, D2).
     - Lecturas: `get isLive` (`ACTIVE` o `FROZEN`); `dueAt(): Date | null` (`expiresAt` si está `ACTIVE`, `frozenUntil` si está `FROZEN`, si no `null`); `isDue(now)` (`dueAt() <= now`); `canFreeze(now)` (`ACTIVE` con `expiresAt > now`, o `FROZEN` con `frozenUntil > now`).
     - Cambios:
@@ -248,9 +252,9 @@
     - Propiedades: `{ id: CommandId; seq: number | null; reservationId: ReservationId; variantId: VariantId; type: ReservationCommandType; holderRef: HolderRef | null; lineNo: number | null; units: Quantity; reason: Reason; operator: Operator; typeCode: TypeCode | null; idempotencyKey: IdempotencyKey; requestHash: string; status: CommandStatus; rejectReason: RejectReason | null; attempts: number; availableAt: Date; acceptedAt: Date; resolvedAt: Date | null; movementId: MovementId | null }`.
     - Fábricas, todas con `now` como último argumento. Dejan el comando `PENDING`, con `attempts = 0`, `availableAt = acceptedAt = now` y `units = Quantity.positive(units)`.
       - `reserve({ reservationId, holderRef, lineNo, variantId, units }, now)`: clave `RESERVE:<reserva>`, motivo `Reserva`, operador `system:orders`, `typeCode` nulo.
-      - `release({ reservationId, variantId, units }, now)`: clave `RELEASE:<reserva>`, motivo `Liberación de reserva`, operador `system:orders`, `typeCode` nulo.
+      - `release({ reservationId, variantId, units }, now)`: sin titular ni línea; clave `RELEASE:<reserva>`, motivo `Liberación de reserva`, operador `system:orders`, `typeCode` nulo.
       - `expire({ reservationId, variantId, units, dueAt, generation }, now)`: clave `EXPIRE:<reserva>:<dueAt.getTime()>`, más `:<generation>` si `generation > 0`. Motivo `Vencimiento de reserva`, operador `system:sweeper`, `typeCode` nulo.
-      - `sell({ reservationId, variantId, units, orderNumber, confirmedBy }, now)`: clave `SELL:<reserva>`, motivo `Venta pedido ${orderNumber}`, operador `confirmedBy`, `typeCode = TypeCode.of('SALE')`.
+      - `sell({ reservationId, holderRef, lineNo, variantId, units, orderNumber, confirmedBy }, now)`: lleva titular y línea (D2 «Esquema»); clave `SELL:<reserva>`, motivo `Venta pedido ${orderNumber}`, operador `confirmedBy`, `typeCode = TypeCode.of('SALE')`.
     - `requestHash`: `sha256` hexadecimal de `JSON.stringify([clave, unidades, idVariante])`.
     - `static restore(props)`, `snapshot`, `reject(reason, now)`, `apply(now, movementId: MovementId | null)` y `scheduleRetry(attempts, retryAt)`, con la misma máquina `PENDING → APPLIED | REJECTED` que `StockCommand` (`stock-command.entity.ts:85-100`).
   - Pruebas: `reservation-command.entity.spec.ts`: las cuatro claves exactas; un `expire` con `generation` 999999 da una clave de 64 caracteres que `IdempotencyKey.of` acepta (D2: 7 + 36 + 13 + 2 + 6); los motivos y operadores exactos; `typeCode` nulo en `reserve`, `release` y `expire` y `SALE` en `sell` (parte de dominio de SCQ «Reservation commands and the type»); la misma entrada da el mismo `requestHash` y otras unidades dan otro; `apply` desde `REJECTED` lanza `IllegalCommandTransitionError`.
@@ -261,8 +265,9 @@
   - Archivos: crea `services/api/src/inventory/domain/events/reservation-events.ts` y `services/api/src/inventory/domain/events/reservation-events.spec.ts`.
   - Hace (D2 «Eventos de reserva»; Ubicación, `inventory` *domain*):
     - Constantes de tipo: `RESERVATION_ACTIVATED = 'reservation.activated'`, `RESERVATION_REJECTED = 'reservation.rejected'`, `RESERVATION_RELEASED = 'reservation.released'`, `RESERVATION_EXPIRED = 'reservation.expired'`, `RESERVATION_SOLD = 'reservation.sold'` y `RESERVATION_SALE_REJECTED = 'reservation.sale_rejected'`, con la unión `ReservationEventType`.
-    - Payload: `ReservationEventPayload { reservationId: string; holderRef: string | null; lineNo: number | null; variantId: string; units: number; status: ReservationStatus; availableAfter: number; reason: RejectReason | null; occurredAt: string }`.
+    - Payload: `ReservationEventPayload { reservationId: string; holderRef: string | null; lineNo: number | null; variantId: string; units: number; status: ReservationStatus | null; availableAfter: number; reason: RejectReason | null; occurredAt: string }`.
     - Una clase base `ReservationEvent` con `type`, `aggregateId` (el id de la reserva), `occurredAt` y `toPayload()`. Seis subclases (`ReservationActivated`, `ReservationRejected`, `ReservationReleased`, `ReservationExpired`, `ReservationSold` y `ReservationSaleRejected`), cada una con `static of(input: { reservationId; holderRef; lineNo; variantId; units; status }, availableAfter: number, occurredAt: Date, reason: RejectReason | null = null)`.
+    - `status` es `null` solo en un `reservation.sale_rejected` de un `SELL` sin fila, que lleva el titular y la línea del comando (D2 «Eventos de reserva»).
     - No llevan datos de personas, como `StockApplied`.
   - Pruebas: `reservation-events.spec.ts`: las claves de `toPayload()` de cada uno de los seis son exactamente las de `ReservationEventPayload` (lista blanca, parte de dominio de SR «Activated reservation event»); `type` es la constante y `aggregateId`, el id de la reserva.
   - Verifica: 1) `pnpm --dir services/api test src/inventory/domain/events/reservation-events.spec.ts`; 2) el hook.
@@ -277,8 +282,9 @@
       - `ReservationDecision { outcome: 'APPLIED' | 'REJECTED'; rejectReason: RejectReason | null; write: 'INSERT' | 'UPDATE' | 'NONE'; reservation: StockReservation | null; reservedDelta: number; onHandDelta: number; fact: ReservationEventType | null }`. `reservation` es la fila a guardar, nueva o cambiada; nunca muta `state.reservation`, sino que la copia con `StockReservation.restore`.
     - `ReservationPolicy.decide(command: ReservationCommand, state: ReservationState, now: Date, settings: ReservationSettings): ReservationDecision` despacha a `decideReserve`, `decideRelease`, `decideExpire` y `decideSell`, de 25 líneas como máximo cada una. Las filas de la tabla «Efecto de cada comando» de D2:
       - `RESERVE` sin fila, línea libre y `u <= disponible`: `INSERT` `ACTIVE` (`activate` con `settings.ttlSeconds`), `reservedDelta = +u`, `APPLIED`, `reservation.activated`.
-      - `RESERVE` sin fila, línea libre y `u > disponible`: `INSERT` `REJECTED`, `REJECTED` `INSUFFICIENT_STOCK`, `reservation.rejected`.
-      - `RESERVE` sin fila y `lineHeld`: `INSERT` `REJECTED`, `REJECTED` `LINE_ALREADY_HELD`, `reservation.rejected`. La línea ocupada se mira antes que el stock.
+      - `RESERVE` sin fila, línea libre y `u > disponible`: `INSERT` `REJECTED` con `rejectReason` `INSUFFICIENT_STOCK`, comando `REJECTED` `INSUFFICIENT_STOCK`, `reservation.rejected`.
+      - `RESERVE` sin fila y `lineHeld`: `INSERT` `REJECTED` con `rejectReason` `LINE_ALREADY_HELD`, comando `REJECTED` `LINE_ALREADY_HELD`, `reservation.rejected`. La línea ocupada se mira antes que el stock.
+      - `RELEASE`, `EXPIRE` y `SELL` usan `u = reservation.units` (las unidades de la fila), nunca las del comando (D2 «Columnas obligatorias compartidas»); solo `RESERVE` usa las del comando.
       - `RESERVE` con fila: `NONE`, `REJECTED` `NOT_APPLICABLE`, sin evento.
       - `RELEASE` sobre `ACTIVE` o `FROZEN`: `UPDATE` a `RELEASED`, `reservedDelta = -u`, `APPLIED`, `reservation.released`.
       - `RELEASE` sin fila: `INSERT` `preClosed`, `APPLIED`, sin evento.
@@ -288,7 +294,7 @@
       - `EXPIRE` sobre un final o sin fila: `NONE`, `NOT_APPLICABLE`, sin evento.
       - `SELL` sobre `ACTIVE` o `FROZEN`, aunque haya vencido: `UPDATE` a `SOLD`, `reservedDelta = -u`, `onHandDelta = -u`, `APPLIED`, `reservation.sold`. El adaptador escribe el movimiento y `stock.applied` porque `onHandDelta ≠ 0`.
       - `SELL` sobre `SOLD`: `NONE`, `NOT_APPLICABLE`, sin evento.
-      - `SELL` sobre `RELEASED`, `EXPIRED`, `REJECTED` o sin fila: `NONE`, `NOT_APPLICABLE`, `reservation.sale_rejected`.
+      - `SELL` sobre `RELEASED`, `EXPIRED`, `REJECTED` o sin fila: `NONE`, `NOT_APPLICABLE`, `reservation.sale_rejected` (sin fila: con el titular y la línea del comando y `status: null`).
   - Pruebas: `reservation-policy.spec.ts`, un `it` por cada una de las 13 filas, cuyo nombre empieza con «D2:», más:
     - «RESERVE fija el vencimiento con el TTL de settings» (con `ttlSeconds: 1`, `expiresAt = now + 1 s`);
     - «SELL vende una ACTIVE vencida» (parte de dominio de SR «Sale of an overdue reservation not yet swept»);
@@ -301,11 +307,11 @@
   - Archivos: crea `services/api/src/inventory/domain/stock-reservations.repository.port.ts`, `services/api/src/inventory/domain/reservation-commands.repository.port.ts`, `services/api/src/inventory/application/ports/inventory.ports.spec.ts` y `services/api/test/inventory/inventory-wiring.e2e-spec.ts`. Modifica `services/api/src/inventory/application/ports/inventory.ports.ts` y `services/api/src/inventory/inventory.module.ts` (arreglo `providers`, líneas 67-77).
   - Hace («Puertos nuevos y firmas»; D12 «La aplicación no puede leer `ConfigService`»):
     - `stock-reservations.repository.port.ts`:
-      - `DueReservation { reservationId: string; variantId: string; units: number; dueAt: Date; generation: number }`. `generation` es la generación siguiente a encolar: 0 si no hubo fallos (D4, «con la generación siguiente»).
-      - `ReservationView { reservationId: string; status: ReservationStatus; expiresAt: Date | null; frozenUntil: Date | null; rejectReason: RejectReason | null }`.
-      - `interface StockReservationsRepository { findDue(now: Date, limit: number): Promise<DueReservation[]>; freezeAll(holderRef: string, reservationIds: string[], now: Date, holdSeconds: number): Promise<boolean>; statusOf(reservationIds: string[]): Promise<ReservationView[]>; overdueCount(now: Date): Promise<number> }`.
+      - `DueReservation { reservationId: string; variantId: string; units: number; dueAt: Date; generation: number }` («Puertos nuevos y firmas»).
+      - `HolderReservationRow { reservationId: string; lineNo: number; status: ReservationStatus; rejectReason: string | null; expiresAt: Date | null; frozenUntil: Date | null; saleFailed: boolean }`, las columnas de `ReservationSnapshot` (D3).
+      - `interface StockReservationsRepository { findDue(now: Date, limit: number): Promise<DueReservation[]>; freezeAll(holderRef: string, reservationIds: string[], now: Date, holdSeconds: number): Promise<boolean>; findByHolder(holderRef: string): Promise<HolderReservationRow[]>; overdueCount(now: Date): Promise<number> }`.
       - `STOCK_RESERVATIONS_REPOSITORY = Symbol('StockReservationsRepository')`. No se exporta fuera de `inventory` («Puertos nuevos y firmas»).
-    - `reservation-commands.repository.port.ts`: `interface ReservationCommandsRepository { enqueueAll(commands: ReservationCommand[]): Promise<void> }` y `RESERVATION_COMMANDS_REPOSITORY`.
+    - `reservation-commands.repository.port.ts`: `interface ReservationCommandsRepository { enqueueAll(commands: ReservationCommand[]): Promise<number> }` (cuántos creó; una clave que ya existía no cuenta) y `RESERVATION_COMMANDS_REPOSITORY`.
     - `inventory.ports.ts`: `export type ReservationDecider = (command: ReservationCommand, state: ReservationState, now: Date, settings: ReservationSettings) => ReservationDecision`; reexporta `ReservationSettings`; `export const RESERVATION_SETTINGS = Symbol('ReservationSettings')`. Los tipos viven en el dominio (tarea 4.5) porque `ReservationPolicy` los usa y el dominio no importa la aplicación.
     - `InventoryModule`: `{ provide: RESERVATION_SETTINGS, inject: [ConfigService], useFactory: (config: ConfigService<Env, true>) => ({ ttlSeconds: config.get('RESERVATION_TTL_SECONDS', { infer: true }), confirmHoldSeconds: config.get('RESERVATION_CONFIRM_HOLD_SECONDS', { infer: true }) }) }`.
     - Los dos puertos de repositorio quedan sin implementación hasta las tareas 5.1 y 5.3: son solo tipos y no rompen el lint.
@@ -329,7 +335,8 @@
     - `enqueueAll(commands)` corre todo en un `dataSource.transaction`.
     - Toma `SELECT pg_advisory_xact_lock($1, hashtext($2))` con `NS_ENQUEUE` (de `advisory-locks.ts`) para cada variante distinta, en orden de id de variante (comparación de texto).
     - Inserta en el orden recibido: `INSERT INTO stock_commands (id, variant_id, type, quantity, reason, operator, idempotency_key, request_hash, status, attempts, available_at, accepted_at, type_code, reservation_id, holder_ref, line_no) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'PENDING', 0, $9, $9, $10, $11, $12, $13) ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`.
-    - Si no inserta, lee `SELECT type, request_hash FROM stock_commands WHERE idempotency_key = $1`. Si el tipo no es de reserva, o si `request_hash.trim()` difiere, lanza `IdempotencyConflictError` y la transacción entera se deshace. Si no, la omite: es una repetición.
+    - Si no inserta, lee `SELECT type, request_hash FROM stock_commands WHERE idempotency_key = $1`. Si el tipo no es de reserva, o si `request_hash.trim()` difiere, lanza `IdempotencyConflictError` y la transacción entera se deshace. Si no, la omite: es una repetición y no cuenta.
+    - Devuelve cuántos comandos creó («Puertos nuevos y firmas»).
     - El fake hace lo mismo sobre el almacén en memoria: revisa todo el lote antes de guardar nada y busca la clave en `store.commands` y en `store.reservationCommands`.
   - Pruebas: `reservationCommandsRepositoryContract(label, make)`. El mundo es `{ commands: ReservationCommandsRepository; movements: StockCommandsRepository; newVariant(): Promise<VariantId>; pendingOf(variantId): Promise<{ type: string; key: string | null }[]> }`; `pendingOf` lista los `PENDING` de los dos grupos por `seq`: en el fake, desde el almacén; en Postgres, con `SELECT type, idempotency_key AS key FROM stock_commands WHERE variant_id = $1 AND status = 'PENDING' ORDER BY seq`. Casos:
     - SCQ «Same reservation requested twice»: dos `enqueueAll` del mismo `RESERVE` dejan uno solo.
@@ -337,6 +344,8 @@
     - «orden con los comandos de movimiento»: `RECEIVE` (con `movements.enqueue`), un `RESERVE` y un `WITHDRAW` quedan en ese orden.
     - «conflicto entre grupos»: una salida con la clave `RESERVE:<id>` y después `enqueueAll([release nuevo, ese reserve])` lanzan `IdempotencyConflictError`, y el `RELEASE` no queda.
     - «misma clave con otro contenido»: lanza conflicto.
+    - «cuenta los creados sin las claves repetidas»: un lote de 3 con 1 ya existente devuelve 2.
+    - «titular y línea obligatorios en RESERVE y SELL», solo en `typeorm-inventory.e2e-spec.ts`: un `INSERT` directo de un `SELL` sin `holder_ref` falla por `CK_stock_commands_holder`.
     - SCQ «Reservation commands and the type», solo en `typeorm-inventory.e2e-spec.ts`: tras encolar un `RESERVE` y un `SELL`, `type_code` es nulo y `'SALE'`.
     - PC «Change a SKU», en `catalog-api.e2e-spec.ts` con el patrón de los casos de SKU que ya tiene: una variante sin movimientos y con un `RESERVE` encolado (`app.get(RESERVATION_COMMANDS_REPOSITORY).enqueueAll(...)`) rechaza el cambio de SKU con 409.
   - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/catalog/catalog-api.e2e-spec.ts`; 4) el hook.
@@ -358,14 +367,14 @@
   - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts`; 4) el hook.
   - Depende de: 5.1.
 
-- [ ] 5.3 [infrastructure] `StockReservationsRepository`: congelar y leer estados.
+- [ ] 5.3 [infrastructure] `StockReservationsRepository`: congelar y leer por titular.
   - Archivos: crea `services/api/src/inventory/infrastructure/persistence/typeorm-stock-reservations.repository.ts`, `services/api/src/inventory/testing/in-memory-stock-reservations.ts` (clase `InMemoryStockReservations`, sobre `InMemoryStockStore.reservations`) y `services/api/src/inventory/testing/stock-reservations-repository.contract.ts` (`stockReservationsRepositoryContract`). Modifica `inventory.rows.ts` (suma `ReservationRow` y `toReservation(row)`), `services/api/test/inventory/inventory-sql.ts` (suma `insertReservation(db, reservation: StockReservation)`), `in-memory-stock.spec.ts`, `typeorm-inventory.e2e-spec.ts` e `inventory.module.ts` (provider `{ provide: STOCK_RESERVATIONS_REPOSITORY, useClass: TypeOrmStockReservationsRepository }`, sin agregarlo a `exports`: `orders` usa los casos de uso de la tarea 6.7).
-  - Hace (D3 «Congelar» y «Todas o ninguna»):
+  - Hace (D3 «Congelar», «Todas o ninguna» y `listByHolder`):
     - `freezeAll(holderRef, ids, now, holdSeconds)`, en una transacción:
-      - `SELECT id, status, expires_at, frozen_until FROM stock_reservations WHERE id = ANY($1::uuid[]) AND holder_ref = $2 ORDER BY id FOR UPDATE`.
-      - Devuelve `false` sin cambiar nada si faltan filas o si alguna no cumple «`ACTIVE` con `expires_at > now`» ni «`FROZEN` con `frozen_until > now`».
+      - Quita los ids repetidos y corre `SELECT id, status, expires_at, frozen_until FROM stock_reservations WHERE id = ANY($1::uuid[]) AND holder_ref = $2 ORDER BY id FOR UPDATE`.
+      - Devuelve `false` sin cambiar nada si faltan filas (sin fila o de otro titular) o si alguna no cumple «`ACTIVE` con `expires_at > now`» ni «`FROZEN` con `frozen_until > now`».
       - Si todas cumplen, corre `UPDATE stock_reservations SET status = 'FROZEN', frozen_until = $2, updated_at = $3 WHERE id = ANY($1::uuid[]) AND status = 'ACTIVE'`, con `frozen_until = now + holdSeconds`, y devuelve `true`. Una `FROZEN` vigente no se toca.
-    - `statusOf(ids)`: `SELECT r.id, r.status, r.expires_at, r.frozen_until, c.reject_reason FROM stock_reservations r LEFT JOIN stock_commands c ON c.reservation_id = r.id AND c.type = 'RESERVE' WHERE r.id = ANY($1::uuid[])`. `rejectReason` vale `c.reject_reason` solo si la reserva está `REJECTED`. Una reserva sin fila no aparece (D3).
+    - `findByHolder(holderRef)`: `SELECT id, line_no, status, reject_reason, expires_at, frozen_until, sale_failed FROM stock_reservations WHERE holder_ref = $1 ORDER BY line_no, created_at`, por el índice `IDX_stock_reservations_holder`. La fila de un cierre previo no tiene titular y no aparece (D3).
     - `findDue` y `overdueCount` lanzan `new Error('no implementado: tarea 5.4')`, en el adaptador y en el fake, hasta la tarea 5.4.
     - El fake usa `StockReservation.canFreeze` y `freeze`.
   - Pruebas: `stockReservationsRepositoryContract(label, make)`. El mundo es `{ reservations: StockReservationsRepository; commands: ReservationCommandsRepository; newVariant(): Promise<VariantId>; seed(reservation: StockReservation): Promise<void> }`; en Postgres, `seed` usa `insertReservation`. Casos:
@@ -373,9 +382,9 @@
     - SR «One of two reservations already overdue»: devuelve `false` y ninguna cambia.
     - SR «Freezing again keeps the hold»: `true` y `frozenUntil` igual.
     - SR «Frozen reservation past its hold»: `false`.
-    - «otro titular»: una reserva de otro `holder_ref` da `false`.
-    - «un id que no existe»: da `false`.
-    - «statusOf devuelve estado y fechas, el motivo de una REJECTED y omite una reserva sin fila».
+    - SR «Freezing with a foreign, missing or ended reservation»: un id de otro titular, uno sin fila, una `SOLD` y una `RELEASED` dan `false` y ninguna cambia.
+    - SR «Repeated ids»: el mismo id dos veces congela una vez y da `true`.
+    - SR «Holder read»: `findByHolder` devuelve las reservas vigentes y de intentos anteriores con línea, estado, motivo de rechazo, vencimientos y `saleFailed`, sin la fila de un cierre previo.
   - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 3) el hook.
   - Depende de: 5.1.
 
@@ -383,21 +392,22 @@
   - Archivos: modifica `typeorm-stock-reservations.repository.ts`, `in-memory-stock-reservations.ts`, `stock-reservations-repository.contract.ts` y sus dos fábricas.
   - Hace (D4 punto 1 y «Vigilancia»; «Puertos nuevos y firmas»):
     - `findDue(now, limit)`:
-      - Toma las reservas `ACTIVE` con `expires_at <= $1` o `FROZEN` con `frozen_until <= $1`, sin un `EXPIRE` `PENDING` con su `reservation_id` (`NOT EXISTS`).
-      - Para cada una cuenta los fallos de su vencimiento: `EXPIRE` `REJECTED` con `reject_reason = 'PROCESSING_FAILED'` de esa reserva cuya clave empieza con `'EXPIRE:' || id || ':' || <dueAt en epoch ms>`. Ese número es la `generation` siguiente.
-      - Salta las que esperan su turno tras un fallo: `generation >= 4` y el mayor `resolved_at` de esos fallos posterior a `now - 10 min` (D4 punto 1). Así no ocupan el lote.
-      - Ordena por la hora de vencimiento (`expires_at` o `frozen_until`, según el estado) y aplica `LIMIT $2` después de saltar las que esperan.
-    - `overdueCount(now)`: cantidad de reservas distintas `ACTIVE` o `FROZEN` que cumplen una de dos condiciones: su vencimiento es anterior o igual a `now - 60 s`, o tienen un `RELEASE` `REJECTED` con `PROCESSING_FAILED`.
+      - Toma las reservas `ACTIVE` con `expires_at <= $1` o `FROZEN` con `frozen_until <= $1`. `dueAt` es `expires_at` o `frozen_until` según el estado.
+      - Para cada una busca su último `EXPIRE` de ese vencimiento: el de mayor `seq` entre los de esa reserva cuya clave es `'EXPIRE:' || id || ':' || <dueAt en epoch ms>` o empieza con eso más `':'` (D4 «Generaciones»). Su generación `g` sale del sufijo (0 sin sufijo).
+      - Decide con ese último `EXPIRE` (D4 punto 1): ninguno, `generation = 0`; `PENDING`, no la devuelve; `REJECTED` con `NOT_DUE`, `generation = g + 1`; `REJECTED` con `PROCESSING_FAILED`, `generation = g + 1` si `g + 1 <= 3`, y desde la 4 solo si `resolved_at <= now - 10 min` (si no, no la devuelve).
+      - Ordena por `dueAt` y aplica `LIMIT $2` después de saltar las que no devuelve, así no ocupan el lote.
+    - `overdueCount(now)`: cantidad de reservas distintas `ACTIVE` o `FROZEN` que cumplen una de dos condiciones: su vencimiento es anterior o igual a `now - 60 s` (vencida hace 60 s o más, D4 «Vigilancia»), o tienen un `RELEASE` `REJECTED` con `PROCESSING_FAILED`.
     - El fake hace lo mismo sobre `store.reservations` y `store.reservationCommands`.
     - El mundo del contrato suma `rejectCommand(key: string, reason: RejectReason, at: Date): Promise<void>`: en el fake cambia el comando; en Postgres, `UPDATE stock_commands SET status = 'REJECTED', reject_reason = $2, resolved_at = $3 WHERE idempotency_key = $1`.
   - Pruebas: en el contrato:
     - «findDue en orden de vencimiento y con límite»: tres vencidas, `limit` 2.
     - «salta las que tienen un EXPIRE pendiente».
     - «una FROZEN vence por frozen_until».
-    - «generation cuenta solo los fallidos de ese vencimiento».
-    - «una reserva con 4 fallos espera 10 minutos desde el último y después vuelve a aparecer».
+    - SR «Sweep in order of due time».
+    - «sin EXPIRE da la generación 0; tras un NOT_DUE, la siguiente; tras fallos, la 1 a la 3 enseguida; desde la 4, solo pasados 10 minutos desde que se resolvió la anterior».
+    - «un EXPIRE de otro vencimiento (anterior al congelamiento) no cuenta para el vencimiento actual».
     - Parte de repositorio de SR «Reservations waiting after a failure do not block the sweep»: con `limit` 100, 100 reservas que esperan y una vencida nueva, `findDue` devuelve solo la nueva.
-    - «overdueCount: vencida hace 61 s cuenta, hace 59 s no».
+    - «overdueCount: vencida hace 60 s cuenta, hace 59 s no».
     - Parte de repositorio de SR «Release that exhausted its retries»: una `ACTIVE` no vencida con su `RELEASE` rechazado por `PROCESSING_FAILED` cuenta.
   - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 3) el hook.
   - Depende de: 5.3.
@@ -412,7 +422,7 @@
     - `services/api/src/inventory/testing/stock-command-processing.contract.ts`: constantes `decide` (línea 50) y `boom` (51-53), y llamadas en las líneas 59, 69, 76, 90, 180, 197, 209 y 223.
   - Hace (D2 «Firmas»):
     - `type ProcessingDeciders = { stock: StockDecider; reservation: ReservationDecider }` y `processNext(deciders: ProcessingDeciders, now: Date): Promise<ProcessedCommand | null>`.
-    - `ProcessedCommand = { kind: 'MOVEMENT'; command: StockCommand; movement: StockMovement | null; outcome: ProcessOutcome } | { kind: 'RESERVATION'; command: ReservationCommand; reservation: StockReservation | null; movement: StockMovement | null; outcome: ProcessOutcome }`. Las dos ramas llevan `command` y `movement`, porque `SELL` escribe movimiento; así siguen compilando `result?.movement?.delta` del contrato y `processed?.command.status` de `inventory.use-cases.spec.ts:155`.
+    - `ProcessedCommand` es la unión de D2 «Firmas»: `{ kind: 'MOVEMENT'; command: StockCommand; movement: StockMovement | null; outcome: ProcessOutcome }` o `{ kind: 'RESERVATION'; command: ReservationCommand; reservation: StockReservation | null; outcome: ProcessOutcome }`. `processed?.command.status` de `inventory.use-cases.spec.ts:155` sigue compilando; los accesos a `.movement` del contrato (líneas 76-90 y las demás que lo lean) pasan a estrechar antes con `result?.kind === 'MOVEMENT'`.
     - En el adaptador:
       - Después de `CLAIM` decide por `rows[0].type`. Un tipo de movimiento sigue igual que hoy con `deciders.stock`.
       - Un tipo de reserva se convierte con `toReservationCommand`, cuenta su intento y lanza `new Error('Comando de reserva sin manejador (tarea 5.6)')`. Cae en `failed()`, que reintenta: hoy no se encola ningún comando de reserva fuera de los contratos.
@@ -420,7 +430,7 @@
       - `failed()` convierte la fila según su tipo y devuelve la rama que corresponde, todavía sin transacción (la tarea 5.8 la reescribe).
     - En el fake: `candidate` une `store.commands` y `store.reservationCommands` por `seq`, el más antiguo de cada variante; la rama de reserva lanza igual que en el adaptador; `failed` maneja los dos tipos.
     - El caso de uso llama a `processNext({ stock: StockPolicy.decide, reservation: ReservationPolicy.decide }, now)`. `ProcessedResult` pasa a `{ kind: 'MOVEMENT'; command: StockCommandResult; outcome } | { kind: 'RESERVATION'; command: ReservationCommandResult; outcome }`.
-    - `reservation.dtos.ts` define `ReservationCommandResult { id; type; reservationId; variantId; status; rejectReason }` y `toReservationCommandResult(command)`.
+    - `reservation.dtos.ts` define `ReservationCommandResult = { id, type, reservationId, status, rejectReason }` (D2 «Firmas») y `toReservationCommandResult(command)`.
     - `StockCommandProcessor` y `src/seed/seed-catalog.ts:117` solo comparan con `null` y no cambian.
   - Pruebas: el contrato existente pasa sin cambios de expectativas. Caso nuevo: «un ingreso devuelve kind MOVEMENT».
   - Verifica: 1) `pnpm --dir services/api test`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts`; 4) el hook.
@@ -447,20 +457,21 @@
     - Hecho: lo publica con `outbox.publish(manager, …)`, con `availableAfter = on_hand - reserved` tomado del `RETURNING` (o de la fila bloqueada si no hubo `UPDATE`).
     - Fake: `InMemoryStockProcessing(store, settings: ReservationSettings = { ttlSeconds: 1800, confirmHoldSeconds: 900 })` arma el mismo estado desde el almacén, aplica la decisión y guarda el hecho en `store.published`.
     - El mundo del contrato suma `reservationCommands: ReservationCommandsRepository`, `reservations: StockReservationsRepository` y `eventsOfAggregate(id: string): Promise<{ type: string; payload: Record<string, unknown> }[]>` (en Postgres, `SELECT type, payload FROM domain_events WHERE aggregate_id = $1 ORDER BY seq`).
-  - Pruebas: casos nuevos del contrato, que corren contra el fake y contra Postgres:
-    - las siete filas `RESERVE` y `RELEASE` de la tabla de D2, con estado y motivo del comando, estado de la reserva (`statusOf`), nivel y evento;
+  - Pruebas: casos nuevos del contrato, que corren contra el fake y contra Postgres (el mundo lee la reserva con `reservations.findByHolder` y el nivel con `levels`):
+    - SR «RESERVE in every state» y SR «RELEASE in every state»: las filas `RESERVE` y `RELEASE` de la tabla de D2, con estado y motivo del comando, estado y `rejectReason` de la reserva, nivel y evento;
+    - SR «Units come from the reservation row», para `RELEASE` (un `RELEASE` con otras unidades en el comando baja `reserved` en las de la fila);
+    - SR «Reservation of a variant without a stock level» (el manejador crea la fila de nivel);
     - SR «Last pair under contention»: 50 `RESERVE` de 1 par encolados a la vez (`Promise.all` de 50 `enqueueAll`) sobre 1 disponible dejan, tras vaciar, 1 `ACTIVE`, 49 `REJECTED` con `INSUFFICIENT_STOCK` y `reserved = 1`; el `availableAfter` de cada evento de reserva publicado es 0 o más;
     - SR «Reservation behind a pending withdraw»;
     - SCQ «Mixed lane» (`RECEIVE`, `RESERVE` y `WITHDRAW` se procesan en ese orden y `queueStats` cuenta 3 antes);
-    - SR «Release that arrives before its reservation» (cierre previo: el `RELEASE` queda `APPLIED` sin publicar ningún evento);
-    - «línea ocupada por una ACTIVE» (`LINE_ALREADY_HELD` y `reservation.rejected`);
-    - SR «Release of a frozen reservation» (congela con `reservations.freezeAll`) y «Cancelled order releases its pair»;
-    - SR «Reservation accepted» y «Reservation rejected»; SR «Release of a sold reservation» llega en la tarea 5.7, porque necesita `SELL`;
-    - SR «Reserve over an existing row»;
-    - SR «Activated reservation event» y «Rejected reservation event»;
+    - SR «Release that arrives before its reservation» (el `RELEASE` queda `APPLIED` sin evento y el `RESERVE` posterior, `NOT_APPLICABLE` sin apartar);
+    - SR «New reservation for a held line», con la línea ocupada por una `ACTIVE` y por una `FROZEN` (la `SOLD` la suma la tarea 5.7);
+    - SR «Cancelled order releases its pair»;
+    - SR «Reservation accepted» y SR «Reservation rejected»;
+    - SR «Activated reservation event» y SR «Rejected reservation event»;
     - SE «Rejected reservation» (ningún `stock.applied`);
     - SCQ «Applied reservation command» (ningún movimiento);
-    - WS «Reservation without a movement» (reservar y liberar no crean movimiento);
+    - WS «Reservation without a movement»;
     - WS «Count adjusted below the reserved units» (`RECEIVE 3`, `RESERVE 2`, `ADJUST 1` queda `BELOW_RESERVED`).
   - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 3) el hook.
   - Depende de: 5.3, 5.5.
@@ -477,19 +488,14 @@
     - El fake hace lo mismo.
     - El mundo del contrato suma `deactivateType(code: string): Promise<void>`: en Postgres, `UPDATE movement_types SET active = false WHERE code = $1`; en el fake no hace nada, porque el procesamiento nunca mira si el tipo está activo.
   - Pruebas: casos nuevos del contrato:
-    - las seis filas `EXPIRE` y `SELL` de D2;
+    - SR «EXPIRE in every state» y SR «SELL in every state»: las filas `EXPIRE` y `SELL` de D2, también `EXPIRE` sobre una `ACTIVE` y una `FROZEN` que no vencen (`NOT_DUE`) y `SELL` sin fila (`reservation.sale_rejected` con el titular y la línea del comando y `status: null`);
+    - SR «Units come from the reservation row», para `EXPIRE` y `SELL`;
+    - SR «New reservation for a held line», con la línea ocupada por una `SOLD`;
     - SR «Sale of a frozen reservation» (3 físicas y 1 reservada quedan en 2 y 0; movimiento `WITHDRAW`/`SALE` con saldo 2);
     - SR «Sale of the last reserved pair» (1 y 1 quedan en 0 y 0);
     - SR «Sale requested twice» (un solo movimiento; la segunda queda `NOT_APPLICABLE` sin evento);
     - SR «Sale with the type deactivated»;
-    - SR «Sale of an expired reservation» (`reservation.sale_rejected`);
     - SR «Sale of an overdue reservation not yet swept» (`SELL` y luego `EXPIRE`, que da `NOT_APPLICABLE`) y el orden inverso (`EXPIRE` y luego `SELL`, que da `NOT_APPLICABLE` y `sale_rejected`);
-    - SR «Release of a sold reservation» y SR «Release over other final states» (`RELEASE` de una `RELEASED`, una `EXPIRED` y una `REJECTED`: `NOT_APPLICABLE` y ningún evento);
-    - SR «Expiry over a final state or a missing row»;
-    - SR «Sale over a released, rejected or missing reservation» (un `reservation.sale_rejected` por cada uno);
-    - SR «Due reservation»;
-    - SR «Expiry that is not due» (procesa con un `now` anterior al vencimiento, una vez con una `ACTIVE` y otra con una `FROZEN`);
-    - SR «New reservation for a sold line»;
     - SE «Sale of a reserved pair» (un `stock.applied` con -1 y clase `WITHDRAW`, más un `reservation.sold`);
     - SCQ «Only movements and sales write the history»;
     - parte de contrato de WS «Attention confirms a payment» (el operador del movimiento es el `confirmedBy` del `SELL`).
@@ -503,16 +509,18 @@
     - `failed(id, attempts, now)` pasa a `this.dataSource.transaction(async (manager) => …)`, partida en `markExhausted`, `scheduleRetry` y `publishExhausted`, de 25 líneas como máximo cada una.
     - Agotado: `UPDATE stock_commands SET status = 'REJECTED', reject_reason = 'PROCESSING_FAILED', resolved_at = $2 WHERE id = $1 AND status = 'PENDING' RETURNING *`. Conserva la guarda `status = 'PENDING'`.
     - Solo si ese `UPDATE` tocó una fila de un comando de reserva:
-      - `RESERVE`: `INSERT INTO stock_reservations (id, holder_ref, line_no, variant_id, units, status, created_at, updated_at, resolved_at) VALUES ($1, $2, $3, $4, $5, 'REJECTED', $6, $6, $6) ON CONFLICT (id) DO NOTHING` y publica `reservation.rejected` con motivo `PROCESSING_FAILED`.
-      - `SELL`: lee la fila de la reserva (`holder_ref`, `line_no`, `status`) y publica `reservation.sale_rejected` con motivo `PROCESSING_FAILED`.
-      - `RELEASE` y `EXPIRE` no publican.
+      - `RESERVE`: `INSERT INTO stock_reservations (id, holder_ref, line_no, variant_id, units, status, reject_reason, created_at, updated_at, resolved_at) VALUES ($1, $2, $3, $4, $5, 'REJECTED', 'PROCESSING_FAILED', $6, $6, $6) ON CONFLICT (id) DO NOTHING` (una fila de cierre previo no se toca) y publica `reservation.rejected` con motivo `PROCESSING_FAILED`.
+      - `SELL`: `UPDATE stock_reservations SET sale_failed = true, updated_at = $2 WHERE id = $1` si la fila existe, y publica `reservation.sale_rejected` con motivo `PROCESSING_FAILED`; con fila, con su estado; sin fila, con el titular y la línea del comando y `status: null` (D2 «Reintentos agotados» y «Eventos de reserva»).
+      - `RELEASE` y `EXPIRE` no publican. Un `EXPIRE` agotado escribe `this.logger.error` con la reserva y la generación de su clave (D4 punto 3).
       - `availableAfter` sale de `SELECT on_hand - reserved FROM stock_levels WHERE variant_id = $1` (0 si no hay fila).
     - No agotado: `UPDATE stock_commands SET available_at = $2 WHERE id = $1 AND status = 'PENDING'`.
     - El fake hace lo mismo.
-  - Pruebas: casos nuevos del contrato, con `boom` en los dos decisores y el reloj avanzando entre intentos, como el caso existente de la línea 223:
-    - SCQ «Reservation retries exhausted» (comando `REJECTED`/`PROCESSING_FAILED`, reserva `REJECTED` y `reservation.rejected` con ese motivo);
-    - SCQ «Sale retries exhausted» (stock sin cambio y `reservation.sale_rejected` con ese motivo);
+  - Pruebas: casos nuevos del contrato, con el decisor de prueba que siempre lanza (`alwaysThrows`, en `src/inventory/testing/`, design Ubicación «testing») en los dos decisores y el reloj avanzando entre intentos, como el caso existente de la línea 223:
+    - SCQ «Reservation retries exhausted» (comando `REJECTED`/`PROCESSING_FAILED`, reserva `REJECTED` con `rejectReason` `PROCESSING_FAILED` y `reservation.rejected` con ese motivo);
+    - SCQ «Sale retries exhausted» (stock sin cambio y `reservation.sale_rejected` con ese motivo) y SR «Exhausted sale marks the reservation» (`findByHolder` trae `saleFailed: true`);
+    - SR «Exhausted command already resolved by another process»: si el comando ya no está `PENDING` cuando corre `failed()` (el mundo del contrato suma `resolveCommand(commandId)`, un `UPDATE` directo a `REJECTED`, y lo llama entre dos intentos), no se guarda ni se publica nada.
     - «un RELEASE agotado no publica y la reserva sigue ACTIVE».
+    - «un EXPIRE agotado registra un error con la reserva y la generación» (con `vi.spyOn(Logger.prototype, 'error')`, solo contra el adaptador de Postgres; el fake no registra), parte de SR «Expiry that failed is retried until it applies».
     - SR «Exhausted reserve with a pre-closed row»: con la fila `RELEASED` de 0 unidades de un cierre previo, el `RESERVE` agotado queda `REJECTED`/`PROCESSING_FAILED`, la fila sigue `RELEASED` con 0 unidades y se publica un solo `reservation.rejected`.
     - Los casos existentes de reintentos siguen pasando: SCQ «Retries exhausted» y «Transient failure».
   - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 3) el hook.
@@ -523,8 +531,8 @@
 - [ ] 6.1 [application] `EnqueueReservationCommandUseCase`.
   - Archivos: crea `services/api/src/inventory/application/use-cases/enqueue-reservation-command.use-case.ts` y `services/api/src/inventory/application/use-cases/enqueue-reservation-command.use-case.spec.ts`. Amplía `services/api/src/inventory/application/dtos/reservation.dtos.ts`. En `inventory.module.ts`, lo agrega a `providers` fuera de `USE_CASES`, así no entra en `exports` (D2 «Encolado»: no se exporta).
   - Hace:
-    - `ReservationCommandRequest` es una de tres formas: `{ type: 'RESERVE'; reservationId; holderRef; lineNo; variantId; units }`, `{ type: 'RELEASE'; reservationId; variantId; units }` o `{ type: 'SELL'; reservationId; variantId; units; orderNumber: number; confirmedBy: string }`. Va dentro de `EnqueueReservationCommands { commands: readonly ReservationCommandRequest[] }`.
-    - `execute(input)` arma cada `ReservationCommand` con la fábrica de su tipo y `clock.now()` (`CLOCK` de `shared`), y llama una sola vez a `RESERVATION_COMMANDS_REPOSITORY.enqueueAll(commands)`, en el orden recibido.
+    - `ReservationCommandRequest` es una de tres formas: `{ type: 'RESERVE'; reservationId; holderRef; lineNo; variantId; units }`, `{ type: 'RELEASE'; reservationId; variantId; units }` o `{ type: 'SELL'; reservationId; holderRef; lineNo; variantId; units; orderNumber: number; confirmedBy: string }`. Va dentro de `EnqueueReservationCommands { commands: readonly ReservationCommandRequest[] }`.
+    - `execute(input)` arma cada `ReservationCommand` con la fábrica de su tipo y `clock.now()` (`CLOCK` de `shared`), y llama una sola vez a `RESERVATION_COMMANDS_REPOSITORY.enqueueAll(commands)`, en el orden recibido; devuelve `{ created }` con lo que devolvió `enqueueAll`.
   - Pruebas: con `InMemoryReservationCommands` y `FakeClock`:
     - «conserva el orden RELEASE antes que RESERVE»;
     - «repetir la misma entrada no crea nada nuevo» (parte de aplicación de SCQ «Same reservation requested twice»);
@@ -535,17 +543,22 @@
 - [ ] 6.2 [application] `SweepDueReservationsUseCase`.
   - Archivos: crea `services/api/src/inventory/application/use-cases/sweep-due-reservations.use-case.ts` y `services/api/src/inventory/application/use-cases/sweep-due-reservations.use-case.spec.ts`. Amplía `reservation.dtos.ts` con `SweepResult`. Registra el caso de uso en `inventory.module.ts`.
   - Hace (D4 pasos 1 a 3):
-    - Constante del archivo: `SWEEP_BATCH = 100`. La espera de 10 minutos desde la generación 4 la aplica `findDue` (tarea 5.4).
+    - Constante del archivo: `SWEEP_BATCH = 100`. Las reglas de generación las resuelve `findDue` (tarea 5.4).
     - `execute()`:
       - Lee `findDue(now, SWEEP_BATCH)`.
-      - Arma `ReservationCommand.expire({ reservationId, variantId, units, dueAt, generation }, now)` por cada vencida (la generación 0 no lleva sufijo).
-      - Llama una vez a `enqueueAll` con todos.
-    - Devuelve `SweepResult { enqueued: number; batchFull: boolean; failures: { reservationId: string; generation: number }[] }`. `batchFull` vale `enqueued === SWEEP_BATCH`: el lote lleno se cuenta por comandos encolados, no por filas leídas (D4 «Sin esperar cuando hay trabajo»). `failures` lista la generación fallida (`generation - 1`) de cada reserva que se vuelve a encolar con `generation > 0`. El registro del error lo hace el barrido (tarea 6.3), porque la aplicación no registra.
+      - Por cada vencida arma `ReservationCommand.expire({ reservationId, variantId, units, dueAt, generation }, now)` y llama a `enqueueAll([comando])`, una reserva por llamada (D4 punto 2). Un error al encolar una reserva se guarda en el resultado y la pasada sigue con la siguiente.
+    - Devuelve `SweepResult { created: number; batchFull: boolean; enqueueErrors: { reservationId: string; error: string }[] }`.
+      - `created` suma lo que devolvió cada `enqueueAll`: una clave que ya existía no cuenta, ni una reserva cuyo encolado falló. `batchFull` vale `created === SWEEP_BATCH` (D4 «Sin esperar cuando hay trabajo»).
+      - El error por generación fallida (D4 punto 3) lo registra `failed()` al agotar un `EXPIRE` (tarea 5.8), que conoce la reserva y la generación por la clave.
+      - El barrido registra los errores (tarea 6.3), porque la aplicación no registra.
     - El reloj solo encola y nunca cambia un estado.
   - Pruebas: con `InMemoryStockStore`, `InMemoryStockReservations`, `InMemoryReservationCommands`, `InMemoryStockProcessing` y `FakeClock`:
-    - SR «Sweep repeated» (dos pasadas antes de procesar dejan un solo `EXPIRE`).
+    - SR «Sweep repeated» (dos pasadas antes de procesar dejan un solo `EXPIRE`; la segunda devuelve `created: 0`).
+    - SR «Sweep in order of due time» (150 vencidas con horas distintas: la pasada encola las 100 que vencieron primero).
     - Parte de aplicación de SR «Many overdue reservations at once»: 250 vencidas dan pasadas de 100, 100 y 50, con `batchFull` `true`, `true` y `false`, y 250 claves distintas.
-    - SR «Expiry that failed is retried until it applies»: se procesa con `boom`; las generaciones 1, 2 y 3 salen en pasadas seguidas, la 4 no sale antes de 10 min desde el último fallo y sí después, y `failures` trae cada generación. Con el decisor real, la siguiente generación la deja `EXPIRED`.
+    - SR «Expiry not due is enqueued again»: con un decisor de prueba que decide `NOT_DUE`, la pasada siguiente encola la generación 1, con la clave terminada en `:1`.
+    - SR «Expiry that failed is retried until it applies»: se procesa con el decisor que siempre lanza; la generación 0 no lleva sufijo, las 1, 2 y 3 salen en las pasadas siguientes a cada fallo, la 4 no sale antes de 10 min desde que se resolvió la anterior y sí después, y `failed()` registró un error por cada generación fallida (eso se prueba en la tarea 5.8). Con el decisor real, la siguiente generación la deja `EXPIRED`.
+    - Parte de aplicación de SR «An enqueue error does not stop the pass»: con un repositorio de comandos de prueba que lanza para la segunda de 3 reservas, se encolan la primera y la tercera y `enqueueErrors` trae la segunda.
     - SR «Frozen reservation reaches the end of its hold».
     - SR «Reservations waiting after a failure do not block the sweep»: 100 reservas que esperan su generación siguiente y una vencida nueva: la pasada encola solo la nueva y devuelve `batchFull: false`.
     - SCQ «Expiry after freezing»: una reserva con un `EXPIRE` de su vencimiento original que quedó `NOT_DUE` se congela; al pasar `frozenUntil`, el barrido encola un `EXPIRE` con otra clave y la reserva queda `EXPIRED`.
@@ -556,15 +569,14 @@
   - Archivos: crea `services/api/src/inventory/infrastructure/queue/reservation-sweeper.ts` y `services/api/src/inventory/infrastructure/queue/reservation-sweeper.spec.ts`. Modifica `inventory.module.ts` (provider `ReservationSweeper`) y amplía `services/api/test/inventory/inventory-wiring.e2e-spec.ts`.
   - Hace (D4 «Sin esperar cuando hay trabajo»), con el patrón de `StockCommandProcessor`:
     - `onApplicationBootstrap()` es síncrono y no arranca si `RESERVATION_SWEEPER` es `off`. `onApplicationShutdown` espera el ciclo.
-    - `sweepUntilIdle(): Promise<number>` llama a `SweepDueReservationsUseCase.execute()` mientras `batchFull` sea `true` y devuelve las pasadas. Por cada elemento de `failures` escribe `this.logger.error(\`Vencimiento fallido: reserva ${reservationId}, generación ${generation}\`)`.
+    - `sweepUntilIdle(): Promise<number>` llama a `SweepDueReservationsUseCase.execute()` mientras `batchFull` sea `true` y devuelve las pasadas. Por cada elemento de `enqueueErrors` escribe `this.logger.error` con la reserva y el error.
     - `run()` alterna `sweepUntilIdle()` y `sleep(RESERVATION_SWEEP_MS)`. Un error se registra, espera 1 s y sigue.
   - Pruebas:
-    - `reservation-sweeper.spec.ts`, con un caso de uso falso que devuelve `batchFull` `true`, `true` y `false`: `sweepUntilIdle()` hace 3 llamadas; con `vi.spyOn(Logger.prototype, 'error')`, se registra un error por cada `failure`; con `RESERVATION_SWEEPER` en `off`, `onApplicationBootstrap()` no llama al caso de uso.
+    - `reservation-sweeper.spec.ts`, con un caso de uso falso que devuelve `batchFull` `true`, `true` y `false`: `sweepUntilIdle()` hace 3 llamadas; con `vi.spyOn(Logger.prototype, 'error')`, se registra un error por cada `enqueueErrors` (SR «An enqueue error does not stop the pass», con el logger de prueba); con `RESERVATION_SWEEPER` en `off`, `onApplicationBootstrap()` no llama al caso de uso.
     - `inventory-wiring.e2e-spec.ts`:
       - `app.get` resuelve `RESERVATION_COMMANDS_REPOSITORY`, `STOCK_RESERVATIONS_REPOSITORY`, `ReservationCommandHandler`, `EnqueueReservationCommandUseCase`, `SweepDueReservationsUseCase` y `ReservationSweeper`.
       - `Reflect.getMetadata('exports', InventoryModule)` no contiene `STOCK_RESERVATIONS_REPOSITORY` ni `EnqueueReservationCommandUseCase`.
       - Con `startApp({ env: { RESERVATION_SWEEPER: 'on', RESERVATION_SWEEP_MS: '100' } })` y una reserva `ACTIVE` vencida sembrada con `insertReservation`, en menos de 3 s aparece un `EXPIRE` `PENDING` de esa reserva (sondeo cada 100 ms; plazo de la prueba, 10 s).
-      - SR «Sweep turned off»: con `startApp()` (barrido apagado por `useTestDatabase`) y la misma siembra, después de esperar 1 s no hay ningún `EXPIRE` y la reserva sigue `ACTIVE`.
   - Verifica: 1) `pnpm --dir services/api test src/inventory/infrastructure/queue/reservation-sweeper.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/inventory-wiring.e2e-spec.ts`; 3) el hook.
   - Depende de: 6.1, 6.2.
 
@@ -576,8 +588,8 @@
     - `toQueueResponse` (`inventory.dto.ts:73`) copia el objeto, así que el campo sale por `GET /inventory/queue` sin otro cambio.
   - Pruebas:
     - En `inventory.use-cases.spec.ts`, `setup` construye `new GetQueueStatusUseCase(commands, new InMemoryStockReservations(store), new InMemoryEventDeliveries(), clock)`. El `toEqual` de las líneas 200-204 suma `overdueReservations: 0`: es la prueba que compara el objeto entero y falla sin este cambio.
-    - Caso nuevo, SR «Release that exhausted its retries»: una reserva `ACTIVE` y su `RELEASE` procesado con `boom` hasta agotarse dan `overdueReservations` igual a 1.
-    - En `inventory-api.e2e-spec.ts`, `GET /inventory/queue` incluye `overdueReservations: 0`. SCQ «Overdue reservation in the status»: con una reserva `ACTIVE` sembrada con `insertReservation` y `expires_at` 61 s en el pasado (el barrido está apagado), la respuesta trae `overdueReservations: 1`.
+    - Caso nuevo, SR «Release that exhausted its retries»: una reserva `ACTIVE` y su `RELEASE` procesado con el decisor que siempre lanza hasta agotarse dan `overdueReservations` igual a 1.
+    - En `inventory-api.e2e-spec.ts`, `GET /inventory/queue` incluye `overdueReservations: 0`. SCQ «Overdue reservation in the status»: con una reserva `ACTIVE` sembrada con `insertReservation` y `expires_at` 61 s en el pasado según la hora de la base (el barrido está apagado), la respuesta trae `overdueReservations: 1`.
   - Verifica: 1) `pnpm --dir services/api test src/inventory/application/use-cases/inventory.use-cases.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts`; 3) el hook.
   - Depende de: 5.8.
 
@@ -587,34 +599,35 @@
     - Corre `UPDATE stock_reservations SET expires_at = CASE WHEN status = 'ACTIVE' THEN now() - interval '1 second' ELSE expires_at END, frozen_until = CASE WHEN status = 'FROZEN' THEN now() - interval '1 second' ELSE frozen_until END WHERE status IN ('ACTIVE','FROZEN')`, más `AND id = ANY($1::uuid[])` si llegan ids.
     - Después corre `await app.get(SweepDueReservationsUseCase).execute()` y `await drainAll(app)`.
     - Es el camino de las e2e con los trabajadores apagados. La puerta del vencimiento real (tarea 14.2) usa `RESERVATION_TTL_SECONDS=1` con el barrido encendido.
-  - Pruebas: `reservation-expiry.e2e-spec.ts`: `startApp()`, `resetCatalog`, `stockedVariant(app, 1)`, un `RESERVE` con `app.get(EnqueueReservationCommandUseCase)` y `drainAll`. La reserva queda `ACTIVE` y `reserved = 1`. Después `expireNow(app)` y queda `EXPIRED`, con `reserved = 0` y un `reservation.expired` en `domain_events` (e2e de SR «Due reservation»).
+  - Pruebas: `reservation-expiry.e2e-spec.ts`: `startApp()`, `resetCatalog`, `stockedVariant(app, 1)`, un `RESERVE` con `app.get(EnqueueReservationCommandUseCase)` y `drainAll`. La reserva queda `ACTIVE` y `reserved = 1`. Después `expireNow(app)` y queda `EXPIRED`, con `reserved = 0` y un `reservation.expired` en `domain_events` (e2e de la fila de `EXPIRE` vencido de SR «EXPIRE in every state»).
   - Verifica: 1) `pnpm --dir services/api test:e2e test/inventory/reservation-expiry.e2e-spec.ts`; 2) el hook.
   - Depende de: 6.3, 0.3.
 
 - [ ] 6.6 [infrastructure] e2e de 250 reservas vencidas a la vez.
   - Archivos: crea `services/api/test/inventory/many-overdue.e2e-spec.ts`.
   - Hace: arranca con `startApp({ env: { STOCK_QUEUE_WORKER: 'on', RESERVATION_SWEEPER: 'on', RESERVATION_SWEEP_MS: '30000', RESERVATION_TTL_SECONDS: '1' } })`, con `beforeAll` de 60 s.
-  - Pruebas: SR «Many overdue reservations at once», con un plazo de 120 000 ms en el `it`:
+  - Pruebas: SR «Many overdue reservations at once», con un plazo de 90 000 ms en el `it`:
     - siembra `stockedVariant(app, 250)` y encola 250 `RESERVE` de 1 par, con 250 reservas y titulares distintos, en una llamada a `EnqueueReservationCommandUseCase`;
     - sondea cada 500 ms hasta ver 250 `ACTIVE` (como mucho 20 s);
     - sondea cada 500 ms hasta ver 250 `EXPIRED`;
     - afirma que el momento en que se vio la última `EXPIRED` menos el menor `expires_at` es de 60 000 ms o menos;
     - afirma que `SELECT count(*), count(DISTINCT reservation_id) FROM stock_commands WHERE type = 'EXPIRE'` da 250 y 250;
     - afirma que `reserved` vuelve a 0.
-    - Las tres pasadas seguidas sin espera las mide la tarea 6.3.
+    - ordenados por `seq`, los 250 `EXPIRE` se parten en tres grupos de 100, 100 y 50 por `accepted_at` (la hora de encolado), y el primero de la segunda y de la tercera pasada está a menos de 30 s del último de la pasada anterior: corrieron sin esperar el periodo.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/inventory/many-overdue.e2e-spec.ts`; 2) el hook.
   - Depende de: 6.3.
 
 - [ ] 6.7 [application] Casos de uso que `inventory` exporta para `orders`.
-  - Archivos: crea `services/api/src/inventory/application/use-cases/freeze-holder-reservations.use-case.ts`, `services/api/src/inventory/application/use-cases/get-reservation-status.use-case.ts` y `services/api/src/inventory/application/use-cases/holder-reservations.use-cases.spec.ts`. Modifica `inventory.module.ts` (los dos en `USE_CASES`, que también es la lista de `exports`) y amplía `services/api/test/inventory/inventory-wiring.e2e-spec.ts`.
+  - Archivos: crea `services/api/src/inventory/application/use-cases/freeze-holder-reservations.use-case.ts`, `services/api/src/inventory/application/use-cases/list-holder-reservations.use-case.ts` y `services/api/src/inventory/application/use-cases/holder-reservations.use-cases.spec.ts`. Amplía `reservation.dtos.ts` con `HolderReservationView`. Modifica `inventory.module.ts` (los dos en `USE_CASES`, que también es la lista de `exports`) y amplía `services/api/test/inventory/inventory-wiring.e2e-spec.ts`.
   - Hace (D3 «Puerto en `orders`»; «Puertos nuevos y firmas», servicios; D1):
     - `FreezeHolderReservationsUseCase.execute({ holderRef, reservationIds, now }): Promise<boolean>` llama a `STOCK_RESERVATIONS_REPOSITORY.freezeAll(holderRef, reservationIds, now, settings.confirmHoldSeconds)`, con `RESERVATION_SETTINGS` inyectado: el plazo solo lo conoce inventario.
-    - `GetReservationStatusUseCase.execute(reservationIds): Promise<ReservationView[]>` llama a `statusOf`.
+    - `ListHolderReservationsUseCase.execute(holderRef): Promise<HolderReservationView[]>` llama a `findByHolder` y convierte cada fila a `HolderReservationView = { reservationId, lineNo, status, rejectReason, expiresAt, frozenUntil, saleFailed }`.
   - Pruebas:
-    - `holder-reservations.use-cases.spec.ts`, con `InMemoryStockReservations` y `FakeClock`: «congela con el plazo de RESERVATION_SETTINGS» (`confirmHoldSeconds: 900` da `frozenUntil` 15 min después); «devuelve false si una ya venció»; «el estado trae el motivo de una REJECTED y omite una reserva sin fila».
-    - `inventory-wiring.e2e-spec.ts`: `Reflect.getMetadata('exports', InventoryModule)` contiene `FreezeHolderReservationsUseCase` y `GetReservationStatusUseCase`.
+    - `holder-reservations.use-cases.spec.ts`, con `InMemoryStockReservations` y `FakeClock`: «congela con el plazo de RESERVATION_SETTINGS» (`confirmHoldSeconds: 900` da `frozenUntil` 15 min después); «devuelve false si una ya venció»; «la lectura por titular trae línea, estado, motivo de rechazo, vencimientos y venta fallida».
+    - `inventory-wiring.e2e-spec.ts`: `Reflect.getMetadata('exports', InventoryModule)` contiene `FreezeHolderReservationsUseCase` y `ListHolderReservationsUseCase`.
   - Verifica: 1) `pnpm --dir services/api test src/inventory/application/use-cases/holder-reservations.use-cases.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/inventory-wiring.e2e-spec.ts`; 3) el hook.
   - Depende de: 6.3.
+
 
 ## 7. Clientas
 
@@ -629,7 +642,7 @@
     - CR «Local format» (`'70000001'` lanza);
     - CR «Spaces and hyphens» (`'+591 700-00001'` da `'+59170000001'`);
     - parte de dominio de CR «Name too long» (81 caracteres lanzan y 80 se aceptan);
-    - `'  Ana  '` da `'Ana'`.
+    - CR «Name trimmed» (`'  Ana  '` da `'Ana'`) y CR «Name of only spaces» (`'   '` lanza).
   - Verifica: 1) `pnpm --dir services/api test src/customers/domain/value-objects/value-objects.spec.ts`; 2) el hook.
   - Depende de: ninguna.
 
@@ -661,771 +674,358 @@
 - [ ] 8.1 [domain] Valores, errores del pedido y código fijo por clase.
   - Archivos:
     - Crea `services/api/src/orders/domain/value-objects/order-values.ts`, `services/api/src/orders/domain/value-objects/ref.vo.ts`, `services/api/src/orders/domain/value-objects/units.vo.ts`, `services/api/src/orders/domain/errors/order.errors.ts` y `services/api/src/orders/domain/value-objects/value-objects.spec.ts`.
-    - Modifica `services/api/src/shared/domain/errors/domain.error.ts`: en `ValidationError`, `NotFoundError`, `ConflictError`, `ForbiddenError`, `UnauthenticatedError` y `FieldValidationError`, `readonly code = '…'` pasa a `readonly code: string = '…'`. Sin la anotación, TypeScript infiere el literal y una subclase no puede fijar otro código (error TS2416, comprobado).
+    - Modifica `services/api/src/shared/domain/errors/domain.error.ts`: en `ValidationError`, `NotFoundError`, `ConflictError`, `ForbiddenError`, `UnauthenticatedError` y `FieldValidationError`, `readonly code = '…'` pasa a `readonly code: string = '…'`, con el mismo valor (D11, «Cambio en `shared`»).
     - Amplía `services/api/src/shared/infrastructure/http/domain-error.filter.spec.ts`.
-  - Hace (D6, D8, D9, D11 «Errores del pedido»):
-    - Uniones `as const` en `order-values.ts`:
-      - `ORDER_STATUSES` (`RESERVING`, `RESERVED`, `CONFIRMING`, `PAID`, `CANCELLED`, `EXPIRED`, `REJECTED`) y `OPEN_STATUSES = ['RESERVING', 'RESERVED', 'CONFIRMING']`.
-      - `ORDER_SOURCES` (`AGENT`, `STAFF`) y `DELIVERY_MODES` (`DELIVERY`, `PICKUP`).
-      - `LINE_STATUSES` (`REQUESTED`, `ACTIVE`, `SOLD`, `RELEASED`, `EXPIRED`, `REJECTED`).
-      - `ATTENTION_REASONS`, los ocho de D6 «Caso abierto».
-      - `EXPIRY_REASONS` (`TTL`, `SALE_NOT_APPLIED`, `LATE_PAYMENT_NO_STOCK`, `STOCK_PROCESSING_FAILED`, `RESERVING_TIMEOUT`), que es también el `expireReason` del pedido, y `ORDER_REJECT_REASONS` (`INSUFFICIENT_STOCK`, `PROCESSING_FAILED`).
-    - `Ref.of(raw)` exige `^[a-z0-9_-]{1,32}$`; si no, lanza `InvalidRefError`. `Units.of(n)` exige un entero de 1 o más; si no, lanza `InvalidUnitsError`. Los dos errores son `ValidationError`.
-    - Errores con su código fijo:
-      - Extienden `ConflictError`: `PairLimitExceededError` (`PAIR_LIMIT_EXCEEDED`), `CartCodeConsumedError` (`CART_CODE_CONSUMED`), `CartCodeExpiredError` (`CART_CODE_EXPIRED`), `CartCodeNotFoundError` (`CART_CODE_NOT_FOUND`), `OrderTransitionConflictError` (`ORDER_TRANSITION_CONFLICT`) y `OrderIdempotencyConflictError` (`ORDER_IDEMPOTENCY_CONFLICT`).
-      - Extiende `NotFoundError`: `OrderNotFoundError` (`ORDER_NOT_FOUND`).
-  - Pruebas:
-    - `value-objects.spec.ts`: `Ref.of('Live Nov!')` lanza y `'live-nov'` se acepta; `Units.of(0)` lanza.
-    - `domain-error.filter.spec.ts`: cada uno de los siete errores sale con su estado (409 o 404) y con `error` igual a su código.
+  - Hace (D6, D8, D9, D11):
+    - Uniones `as const` en `order-values.ts`: `ORDER_STATUSES` (los siete de D6) y `OPEN_STATUSES = ['RESERVING', 'RESERVED', 'CONFIRMING']`; `ORDER_SOURCES` (`AGENT`, `STAFF`); `DELIVERY_MODES` (`DELIVERY`, `PICKUP`); `LINE_STATUSES` (`REQUESTED`, `ACTIVE`, `SOLD`, `RELEASED`, `EXPIRED`, `REJECTED`) con el tipo `LineStatus`; `ATTENTION_REASONS` (los ocho de D6 «Caso abierto»); `EXPIRE_REASONS` (`TTL`, `SALE_NOT_APPLIED`, `LATE_PAYMENT_NO_STOCK`, `STOCK_PROCESSING_FAILED`, `RESERVING_TIMEOUT`) con el tipo `ExpireReason`; `ORDER_REJECT_REASONS` (`INSUFFICIENT_STOCK`, `PROCESSING_FAILED`, `LINE_ALREADY_HELD`, D6 «Motivo de rechazo») con el tipo `OrderRejectReason`.
+    - `Ref.of(raw)` exige `^[a-z0-9_-]{1,32}$` (`InvalidRefError`); `Units.of(n)`, un entero de 1 o más (`InvalidUnitsError`). Los dos son `ValidationError`.
+    - Errores de D11: `PairLimitExceededError` (`PAIR_LIMIT_EXCEEDED`), `CartCodeConsumedError`, `CartCodeExpiredError`, `CartCodeNotFoundError` (`CART_CODE_CONSUMED`, `CART_CODE_EXPIRED`, `CART_CODE_NOT_FOUND`), `OrderTransitionConflictError` (`ORDER_TRANSITION_CONFLICT`) y `OrderIdempotencyConflictError` (`ORDER_IDEMPOTENCY_CONFLICT`) extienden `ConflictError`; `OrderNotFoundError` (`ORDER_NOT_FOUND`) extiende `NotFoundError`; `CartCodeUnavailableError` (`CART_CODE_UNAVAILABLE`) extiende `DomainError` sin clase base de estado (D9).
+  - Pruebas: `value-objects.spec.ts`: `Ref.of('Live Nov!')` lanza y `'live-nov'` se acepta; `Units.of(0)` lanza. `domain-error.filter.spec.ts`: cada error sale con su estado (409, 404) y su código, y `CartCodeUnavailableError` sale con 500 y `{ statusCode: 500, error: 'CART_CODE_UNAVAILABLE', message: 'Error interno' }`.
   - Verifica: 1) `pnpm --dir services/api test src/orders/domain/value-objects/value-objects.spec.ts src/shared/infrastructure/http/domain-error.filter.spec.ts`; 2) `pnpm --dir services/api test` (ningún error existente cambia de código); 3) el hook.
   - Depende de: ninguna.
 
 - [ ] 8.2 [domain] Eventos del pedido.
   - Archivos: crea `services/api/src/orders/domain/events/order-events.ts` y `services/api/src/orders/domain/events/order-events.spec.ts`.
-  - Hace (D6 «Eventos del pedido»):
-    - Payloads:
-      - Base `{ orderId: string; number: number; customerId: string; attempt: number; status: OrderStatus }`.
-      - `ReservationRef { reservationId; variantId; units }` y `LineRef { reservationId; lineNo; variantId; units }`.
-    - Clases, con `type`, `aggregateId` (el id del pedido), `occurredAt` y `toPayload()`:
-      - `OrderPlaced` (`order.placed`, `lines: LineRef[]`, `release: ReservationRef[]`).
-      - `OrderReserved` (`order.reserved`).
-      - `OrderPaymentConfirmed` (`order.payment_confirmed`, `lines: LineRef[]`, `confirmedBy: string`).
-      - `OrderPaid` (`order.paid`), sin `release`: con todas las líneas `SOLD` no queda nada que liberar (D6 «Liberar al salir»).
-      - `OrderCancelled` (`order.cancelled`, `release`) y `OrderRejected` (`order.rejected`, `release`).
-      - `OrderExpired` (`order.expired`, `release`, `reason: ExpiryReason`).
-      - `OrderAttentionRequired` (`order.attention_required`, `reason: AttentionReason`).
-    - Unión `OrderEvent`. Nunca llevan teléfono ni nombre.
-  - Pruebas: `order-events.spec.ts`: las claves de cada payload son exactamente las de su lista blanca y ninguna es `phone` ni `name`. Es la parte de dominio de CR «Order event», OL «No phone in any order event», OL «Paid carries nothing to release» y OL «Shape of order.placed and order.payment_confirmed».
+  - Hace (D6 «Eventos del pedido»): payload base `{ orderId, number, customerId, attempt, status }`; `ReservationRef { reservationId, variantId, units }` y `LineRef { reservationId, lineNo, variantId, units }`. Clases con `type`, `aggregateId` (el id del pedido), `occurredAt` y `toPayload()`: `OrderPlaced` (`lines: LineRef[]`, `release: ReservationRef[]`), `OrderReserved`, `OrderPaymentConfirmed` (`lines: LineRef[]`, `confirmedBy`), `OrderPaid` (sin `release`), `OrderCancelled` y `OrderRejected` (`release`), `OrderExpired` (`release`, `reason: ExpireReason`) y `OrderAttentionRequired` (`reason: AttentionReason`). Unión `OrderEvent`. Nunca llevan teléfono ni nombre.
+  - Pruebas: las claves de cada payload son exactamente las de su lista blanca y ninguna es `phone` ni `name` (parte de dominio de CR «Order event», OL «No phone in any order event» y OL «Paid carries nothing to release»).
   - Verifica: 1) `pnpm --dir services/api test src/orders/domain/events/order-events.spec.ts`; 2) el hook.
   - Depende de: 8.1.
 
 - [ ] 8.3 [domain] `CartCode`, `Cart` y el puerto `CartsRepository`.
   - Archivos: crea `services/api/src/orders/domain/value-objects/cart-code.vo.ts`, `services/api/src/orders/domain/entities/cart.entity.ts`, `services/api/src/orders/domain/carts.repository.port.ts`, `services/api/src/orders/domain/value-objects/cart-code.vo.spec.ts` y `services/api/src/orders/domain/entities/cart.entity.spec.ts`. Suma `InvalidCartCodeError` (`ValidationError`) a `order.errors.ts`.
-  - Hace (D9 «Código», «Purga»; «Puertos nuevos y firmas»):
-    - `CartCode`:
-      - Alfabeto de Crockford: `0123456789ABCDEFGHJKMNPQRSTVWXYZ`.
-      - `CartCode.generate(random: (size: number) => Uint8Array = randomBytes)` toma 5 bytes (40 bits) y los parte en 8 grupos de 5 bits. `randomBytes` es de `node:crypto`, que el dominio ya usa en `stock-command.entity.ts`.
-      - `CartCode.parse(raw)` recorta, pasa a mayúsculas y cambia `O` por `0` e `I` y `L` por `1`; si no quedan 8 caracteres del alfabeto, lanza `InvalidCartCodeError`.
-    - `Cart`:
-      - Propiedades: `{ code: CartCode; lines: { variantId: string; units: number }[]; ref: Ref | null; expiresAt: Date; consumedAt: Date | null; orderId: string | null; createdAt: Date }`.
-      - `Cart.issue({ code, lines, ref }, now, limits: { maxLines: number; maxUnits: number; ttlSeconds: number })` valida: sin líneas, más de `maxLines` líneas o más de `maxUnits` unidades en total lanzan `FieldValidationError([{ field: 'lines', message }])`. Fija `expiresAt = now + ttlSeconds`.
-      - `statusAt(now)` da `'CONSUMED' | 'EXPIRED' | 'ACTIVE'`. También `restore` y `snapshot`.
-    - Puerto: `interface CartsRepository { insert(cart: Cart): Promise<boolean>; purgeExpired(now: Date, limit: number): Promise<number>; findByCode(code: CartCode): Promise<Cart | null> }` y `CARTS_REPOSITORY`. `insert` devuelve `false` si el código choca.
-  - Pruebas:
-    - CC «Ambiguous letters» (`parse('abcdoefg')` y `parse('ABCD0EFG')` son iguales);
-    - un código generado tiene 8 caracteres del alfabeto, y con bytes fijos da un valor fijo;
-    - CC «Empty cart» y CC «Cart too large» (11 líneas; 11 unidades), en el dominio;
-    - parte de dominio de CC «Cart issued» (vence 24 h después con `ttlSeconds` 86400);
-    - `statusAt`.
+  - Hace (D9 «Código» y «Consumo»):
+    - `CartCode`: alfabeto de Crockford `0123456789ABCDEFGHJKMNPQRSTVWXYZ`; `CartCode.generate(random: (size: number) => Uint8Array = randomBytes)` toma 5 bytes (40 bits) y los parte en 8 grupos de 5 bits (`randomBytes` de `node:crypto`, que el dominio ya usa en `stock-command.entity.ts`); `CartCode.parse(raw)` recorta, pasa a mayúsculas y cambia `O` por `0` e `I` y `L` por `1`; si no quedan 8 caracteres del alfabeto, `InvalidCartCodeError`.
+    - `Cart`: `{ code; lines: { variantId; units }[]; ref: Ref | null; expiresAt; consumedAt; orderId; createdAt }`. `Cart.issue({ code, lines, ref }, now, limits: { maxLines; maxUnits; ttlSeconds })` lanza `FieldValidationError([{ field: 'lines', message }])` si no hay líneas o se pasa de `maxLines` líneas o `maxUnits` unidades (D11 «400 o 422»), y fija `expiresAt = now + ttlSeconds`. `statusAt(now)` da `CONSUMED`, `EXPIRED` (si `expiresAt <= now`, D9) o `ACTIVE`.
+    - Puerto `CartsRepository` de «Puertos nuevos y firmas» y `CARTS_REPOSITORY`.
+  - Pruebas: CC «Ambiguous letters» en el dominio (`parse('abcdoefi')` y `parse('ABCD0EF1')` son iguales); un código generado tiene 8 caracteres del alfabeto y con bytes fijos da un valor fijo; CC «Empty cart» y CC «Cart too large» en el dominio; parte de dominio de CC «Cart issued» (vence 24 h después); `statusAt` en el límite exacto de `expiresAt` da `EXPIRED`.
   - Verifica: 1) `pnpm --dir services/api test src/orders/domain`; 2) el hook.
   - Depende de: 8.1.
 
-- [ ] 8.4 [domain] `Order` al crearse, `OrderLine`, el hecho de reserva y el puerto `OrdersRepository`.
-  - Archivos: crea `services/api/src/orders/domain/entities/order-line.ts`, `services/api/src/orders/domain/entities/order.entity.ts`, `services/api/src/orders/domain/reservation-fact.ts`, `services/api/src/orders/domain/orders.repository.port.ts` y `services/api/src/orders/domain/entities/order.entity.spec.ts`.
+- [ ] 8.4 [domain] `Order` al crearse, `OrderLine`, `ReservationSnapshot` y el puerto `OrdersRepository`.
+  - Archivos: crea `services/api/src/orders/domain/entities/order-line.ts`, `services/api/src/orders/domain/entities/order.entity.ts`, `services/api/src/orders/domain/reservation-snapshot.ts`, `services/api/src/orders/domain/orders.repository.port.ts` y `services/api/src/orders/domain/entities/order.entity.spec.ts`.
   - Hace (D6 «Líneas», tabla de acciones, fila «Crear»; «Puertos nuevos y firmas»):
-    - `OrderLine`: `{ lineNo; variantId; sku; units; priceCents; reservationId; status: LineStatus }`. `advanceTo(status)` solo avanza: desde `REQUESTED` a cualquiera, y desde `ACTIVE` a `SOLD`, `RELEASED` o `EXPIRED`; si no, no cambia y devuelve `false`. Una línea `SOLD` no cambia nunca más. Getter `isSold`.
-    - `Order`:
-      - Propiedades: `{ id; number: number | null; customerId; source; status; statusSince: Date; deliveryMode; ref: Ref | null; recipientName: string | null; attempt; paymentClaimedAt; paymentClaimedBy; paidAt; rejectReason; expireReason: ExpiryReason | null; attentionReason; cartCode: string | null; createdBy; lines: OrderLine[]; createdAt; updatedAt }`.
-      - Todo cambio de estado pasa por un método privado `moveTo(status, now)` que fija `statusSince = now` (D6 «Acciones directas»).
-      - `Order.place(input: { customerId; source; deliveryMode; ref; recipientName; cartCode; createdBy; lines: { variantId; sku; units; priceCents }[] }, now)`: id `randomUUID()`, `lineNo` de 1 a n, un `reservationId` nuevo por línea, todas `REQUESTED`, `status = 'RESERVING'`, `statusSince = now`, `attempt = 1`. Deja pendiente `order.placed` con `lines` y `release = []`.
-      - `assignNumber(n)`: lo llama el repositorio al insertar.
-      - `pullEvents(): OrderEvent[]` arma los payloads con el `number` actual (lanza si es `null`) y vacía la lista.
-      - `unsoldLines()`. `restore` y `snapshot`.
-    - `ReservationFact { type: 'activated' | 'rejected' | 'released' | 'expired' | 'sold' | 'sale_rejected'; reservationId: string; holderRef: string; lineNo: number; reason: string | null }`.
-    - Puerto:
-      - `interface OrdersRepository { create(order: Order, guard: OrderGuard, now: Date): Promise<{ order: Order; replayed: boolean }>; findByIdempotencyKey(key: string): Promise<Order | null>; findOpenByCustomer(customerId: string): Promise<Order[]>; modify(id: string, fn: (order: Order) => void, now: Date): Promise<Order>; findById(id: string): Promise<Order | null>; findInTransitSince(reservingBefore: Date, confirmingBefore: Date, limit: number): Promise<string[]> }`.
-      - `OrderGuard = { idempotency: { key: string; requestHash: string } | null; pairLimit: number | null; cartCode: CartCode | null }`.
-      - `ORDERS_REPOSITORY`.
-  - Pruebas: `order.entity.spec.ts`:
-    - parte de dominio de OL «Order from lines» (`RESERVING`, intento 1, líneas numeradas, `reservationId` distintos);
-    - `pullEvents()` da un `order.placed` con las líneas nuevas y `release` vacío, y una segunda llamada da `[]`;
-    - `pullEvents()` sin número lanza;
-    - reglas de `OrderLine.advanceTo` (`SOLD` no cambia; `ACTIVE` no vuelve a `REQUESTED`).
+    - `OrderLine`: `{ lineNo; variantId; sku; units; priceCents; reservationId; status: LineStatus; rejectReason: OrderRejectReason | null }`. `advanceTo(status, reservationId?, rejectReason?)` solo avanza (D6 «Líneas»): `REQUESTED`, después `ACTIVE`, después `RELEASED`, `EXPIRED` o `REJECTED`; desde `REQUESTED` puede saltar a cualquiera; a `SOLD` se llega desde cualquiera (con el `reservationId` vendido); `SOLD` nunca retrocede. Devuelve `false` si no avanza. `restartWith(reservationId)` deja la línea `REQUESTED` con una reserva nueva; es la única excepción y solo la usa el intento nuevo.
+    - `ReservationSnapshot = { reservationId; lineNo; status; rejectReason; expiresAt; frozenUntil; saleFailed }` (D3).
+    - `Order`: `{ id; number: number | null; customerId; source; status; statusSince; deliveryMode; ref; recipientName; attempt; paymentClaimedAt; paymentClaimedBy; paidAt; rejectReason; expireReason; attentionReason; cartCode; createdBy: string | null; lines; createdAt; updatedAt }`. `Order.place(input, now)`: id `randomUUID()`, `lineNo` de 1 a n, un `reservationId` nuevo por línea, todas `REQUESTED`, `RESERVING`, `statusSince = now`, `attempt = 1`, `createdBy` nulo si el origen es `AGENT` (D11); deja pendiente `order.placed` con `lines` y `release = []`. `assignNumber(n)` (lo llama el repositorio). `pullEvents()` arma los payloads con el `number` actual (lanza si es `null`) y vacía la lista. `restore` y `snapshot`.
+    - Puerto `OrdersRepository` con las siete firmas de «Puertos nuevos y firmas» (`create` con la guarda de idempotencia obligatoria, `findByIdempotencyKey`, `findOpenByCustomer`, `modify<T>(id, fn, now): Promise<{ order; result: T }>`, `findById`, `findIdByReservationId` y `findForReconciliation(afterId, expiredSince, limit)`) y `ORDERS_REPOSITORY`.
+  - Pruebas: parte de dominio de OL «Order from lines» (intento 1, líneas numeradas, `reservationId` distintos) y de OL «Agent order has no creator»; `pullEvents()` da `order.placed` con las líneas y `release` vacío, y otra llamada da `[]`; reglas de `advanceTo` (parte de dominio de OL «A sold line never goes back»).
   - Verifica: 1) `pnpm --dir services/api test src/orders/domain/entities`; 2) el hook.
   - Depende de: 8.2, 8.3.
 
-- [ ] 8.5 [domain] Acciones del pedido: confirmar el pago, cancelar y cortar un `RESERVING` sin resolver.
-  - Archivos: modifica `services/api/src/orders/domain/entities/order.entity.ts`. Crea `services/api/src/orders/domain/entities/order-actions.spec.ts`.
-  - Hace (D6, tabla «Acciones de una persona y de la conciliación», «Liberar al salir», «Caso abierto» y «Motivo de vencimiento»):
-    - `confirmPayment(input: { by: string; freeze: 'FROZEN' | 'NOT_FROZEN' | 'NOT_ATTEMPTED'; now: Date })`, una función por estado:
-      - `RESERVING`: anota el pago (`paymentClaimedAt`, `paymentClaimedBy`) si no estaba y no cambia el estado.
-      - `RESERVED` o `EXPIRED` con todas las líneas `SOLD`: `PAID`, `paidAt`, limpia `attentionReason` y `expireReason`, y `order.paid`.
-      - `RESERVED` con `freeze === 'FROZEN'`: `CONFIRMING`, anota el pago, limpia `attentionReason` y deja `order.payment_confirmed` con las líneas no vendidas y `confirmedBy`.
-      - `RESERVED` con otro valor, y `EXPIRED`: pago tardío (abajo).
-      - `CONFIRMING` y `PAID`: no cambian.
-      - `CANCELLED` y `REJECTED`: lanzan `OrderTransitionConflictError` sin cambiar nada.
-    - Pago tardío (`startNewAttempt`, privado): anota el pago si no estaba; `attempt + 1`; limpia `expireReason`; un `reservationId` nuevo para cada línea no vendida, que vuelve a `REQUESTED` con `OrderLine.restartWith(reservationId)` (la única excepción a «solo avanza», D6 «Líneas»; una línea `SOLD` nunca retrocede); `status = 'RESERVING'`; y deja `order.placed` con esas líneas y `release` = las reservas del intento que deja cuyas líneas estaban `REQUESTED` o `ACTIVE`.
-    - `cancel(now)`:
-      - Desde `RESERVING`, `RESERVED` y `EXPIRED`: `CANCELLED` y `order.cancelled` con `release`. Si hay pago anotado (siempre lo hay si alguna línea está `SOLD`), cambia el motivo a `CANCELLED_WITH_PAYMENT` y deja `order.attention_required`; si no, limpia `attentionReason`. `expireReason` se conserva como historia.
-      - `CANCELLED` no cambia. `CONFIRMING`, `PAID` y `REJECTED` lanzan `OrderTransitionConflictError`.
-    - `timeOutReserving(now)`: la usa la conciliación después de aplicar los hechos leídos (tarea 10.7). Solo desde `RESERVING`: pasa a `EXPIRED` con `expireReason` y `attentionReason` en `RESERVING_TIMEOUT`, `order.expired` (con `release` y `reason: 'RESERVING_TIMEOUT'`) y `order.attention_required`. Desde otro estado no cambia.
-    - Todo paso a `EXPIRED` guarda `expireReason` con el mismo `reason` de `order.expired`.
-    - `paymentClaimedAt` y `paymentClaimedBy` se fijan una vez y nunca se borran. Un motivo nuevo reemplaza al anterior.
-  - Pruebas: `order-actions.spec.ts`, un caso por fila de la tabla de acciones, con estos escenarios en su parte de dominio:
-    - OL «Confirm a cancelled order» y OL «Confirm a rejected order».
-    - OL «Confirm an order whose lines are all sold».
-    - OL «Confirm while still reserving».
-    - OL «Reason cleared by a confirmation» (conserva el primer `paymentClaimedAt`).
-    - OL «Late payment with the pair free»: hasta el intento 2.
-    - OL «Cancel twice», OL «Cancel a paid order», OL «Cancel a confirming order» y OL «Cancel a rejected order».
-    - OL «Cancel an order with a sold line» y OL «Cancel an order with a claimed payment».
-    - OL «Cancel without a claimed payment clears the reason» (`EXPIRED` con `RESERVING_TIMEOUT` y sin pago queda sin motivo) y OL «Cancel with a claimed payment changes the reason» (`EXPIRED` con `LATE_PAYMENT_NO_STOCK` pasa a `CANCELLED_WITH_PAYMENT`).
-    - «statusSince cambia en cada cambio de estado y no cambia si el estado sigue igual».
-    - OL «Cancel releases the attempt»: `release` lleva la reserva `ACTIVE` y la `REQUESTED`.
-    - Parte de dominio de OL «Reservation command never answered» (`timeOutReserving`).
+- [ ] 8.5 [domain] `Order.reconcile`: reglas de líneas, `release` y la tabla de `RESERVING`.
+  - Archivos: crea `services/api/src/orders/domain/entities/order-reconcile.ts` (funciones puras que llama `Order.reconcile`, de 25 líneas como máximo) y `services/api/src/orders/domain/entities/order-reconcile-reserving.spec.ts`. Modifica `order.entity.ts`.
+  - Hace (D6 «Las reservas avisan; el pedido lee», «Reglas de líneas», «Tabla de conciliación», «`release`»):
+    - `reconcile(reservations: ReservationSnapshot[], now: Date, reservingTimeoutSeconds: number): void`: primero las reglas (a) y (b) por número de línea, después la primera regla de la tabla para el estado del pedido. Un cambio de línea que no la hace avanzar se ignora.
+    - Toda transición a `EXPIRED` o `REJECTED` (y `CANCELLED`, tarea 8.7) arma `release` desde la lectura: las reservas leídas `ACTIVE` o `FROZEN` que el pedido deja, más las vigentes sin fila. A `PAID`: `paidAt`, limpia `attentionReason` y `expireReason`, `order.paid`. A `EXPIRED`: guarda `expireReason`. A `REJECTED`: guarda `rejectReason` (el de la primera línea rechazada, por menor `lineNo`). Cada cambio de estado fija `statusSince = now`; sin cambio de estado no lo toca.
+    - Esta tarea cubre la tabla de `RESERVING` (reglas 1 a 6); en los demás estados `reconcile` aplica solo las reglas de líneas hasta la tarea 8.6.
+  - Pruebas: una por regla, con el estado construido y `ReservationSnapshot` fijos:
+    - OL «Line without a row does not change», OL «Reserving, nothing decided yet».
+    - OL «Reserving, all lines sold», OL «Reserving, a line rejected without payment», OL «Reserving, a line rejected for stock with payment», OL «Reserving, a line rejected by processing with payment», OL «Reserving, line held by a live reservation of a previous attempt», OL «Reserving, line held by a sold reservation of a previous attempt», OL «Reserving, a reservation expired without payment», OL «Reserving, a reservation expired with payment», OL «Reserving, a reservation released», OL «Reserving, all unsold lines active without payment», OL «Reserving, all unsold lines active with payment», OL «Reserving past its deadline».
+    - Partes de dominio de OL «Pairs reserved», OL «Multi-variant cart with one sold out» y OL «Cancel releases the attempt» (el `release` lleva la vigente `ACTIVE` y la vigente sin fila).
   - Verifica: 1) `pnpm --dir services/api test src/orders/domain/entities`; 2) el hook.
   - Depende de: 8.4.
 
-- [ ] 8.6 [domain] Hechos de reserva en el pedido: activada, rechazada y liberada.
-  - Archivos: crea `services/api/src/orders/domain/entities/order-facts.ts`, con funciones puras que llama `Order.applyFact`, para no pasar de 25 líneas por función. Modifica `order.entity.ts` (`applyFact(fact: ReservationFact, now: Date)`). Crea `services/api/src/orders/domain/entities/order-facts-a.spec.ts`.
-  - Hace (D6 «Hechos de reserva», matriz de 6 × 7 y tabla de motivos):
-    - Hecho vigente: su `reservationId` es el vigente de la línea `lineNo` y hace avanzar el estado de la línea. Un hecho no vigente no cambia nada (`reservation.sold` es la excepción y llega en la tarea 8.7).
-    - «Evaluar el apartado» (`evaluateReserving`), tras cambiar una línea con el pedido en `RESERVING`:
-      - todas `SOLD`: `PAID`, `paidAt`, sin motivo de atención, y `order.paid`;
-      - si no, todas las no vendidas `ACTIVE`: `RESERVED` y `order.reserved`; con pago anotado, además `PAYMENT_TO_CONFIRM` y `order.attention_required`.
-    - Filas de `reservation.activated`, `reservation.rejected` y `reservation.released` en los siete estados. En `RESERVING`, `reservation.rejected` sigue la tabla de motivos:
-      - `INSUFFICIENT_STOCK` sin pago: `REJECTED` con ese motivo y `order.rejected` con `release`.
-      - `INSUFFICIENT_STOCK` con pago: `EXPIRED` con `LATE_PAYMENT_NO_STOCK`, `order.expired` y `order.attention_required`.
-      - `PROCESSING_FAILED` sin pago: `REJECTED` con `PROCESSING_FAILED`.
-      - `PROCESSING_FAILED` con pago: `EXPIRED` con `STOCK_PROCESSING_FAILED` y el caso abierto.
-      - `LINE_ALREADY_HELD`: no cambian ni el pedido ni la línea.
-    - Todo evento que deja el pedido en un estado final o en `EXPIRED` lleva en `release` las reservas no finales del intento.
-  - Pruebas: `order-facts-a.spec.ts`, un `it.each` por cada celda de las tres filas (21 celdas) y las seis de la tabla de motivos, con estos escenarios en su parte de dominio:
-    - OL «Pairs reserved».
-    - OL «Repeated fact»: el mismo `activated` dos veces deja un solo cambio y un solo evento.
-    - OL «Reservation activated after cancelling»: el pedido sigue `CANCELLED`.
-    - OL «Multi-variant cart with one sold out»: `REJECTED`, y `release` lleva las otras dos.
-    - OL «Reservation processing failed without payment».
-    - OL «Stock processing failed with a claimed payment».
-    - OL «Line already held does not close the order», en la parte de `LINE_ALREADY_HELD`.
-    - OL «Late payment without stock», en la parte de dominio.
-    - Parte de OL «Facts that arrive at closed orders»: un `reservation.rejected` vigente a un `EXPIRED` y un `reservation.released` vigente a un `REJECTED` marcan la línea y no cambian el pedido ni publican.
+- [ ] 8.6 [domain] `Order.reconcile`: tabla de `RESERVED`, `CONFIRMING`, `PAID`, `EXPIRED`, `CANCELLED` y `REJECTED`, y lecturas viejas.
+  - Archivos: modifica `order-reconcile.ts` y crea `services/api/src/orders/domain/entities/order-reconcile-others.spec.ts`.
+  - Hace (D6 «Tabla de conciliación», filas de los demás estados): `PAID` no cambia; `CANCELLED` y `REJECTED` con alguna línea vendida ahora guardan `SALE_AFTER_CLOSE` y publican `order.attention_required` sin cambiar de estado; `EXPIRED` 1 y 2; `RESERVED` 1 y 2; `CONFIRMING` 1 y 2 (también con `saleFailed` en la reserva vigente).
+  - Pruebas: una por regla y los casos de lectura de D6 («Además de los contratos…»):
+    - OL «Reserved, all lines sold», OL «Reserved, a reservation ended without payment», OL «Reserved, a reservation expired with payment», OL «Reserved, reservations alive».
+    - OL «Confirming, all lines sold», OL «Confirming, a reservation ended», OL «Confirming, a sale failed», OL «Confirming, sales on their way».
+    - OL «Paid does not change», OL «Sale after a cancelled or rejected order», OL «Other changes on a closed order», OL «Expired order with all lines sold», OL «Sale after an expired order», OL «Sale that arrives after the sale rejection» (dos conciliaciones: primero la línea 2 con la venta fallida, después la línea 1 `SOLD`), OL «Expired order without news», OL «Expire reason cleared when paid».
+    - OL «Stale read applied after a newer one», OL «A sold line never goes back», parte de dominio de OL «Repeated notice» y de OL «Notice of a previous attempt».
   - Verifica: 1) `pnpm --dir services/api test src/orders/domain/entities`; 2) el hook.
   - Depende de: 8.5.
 
-- [ ] 8.7 [domain] Hechos de reserva en el pedido: vencida, vendida y venta rechazada.
-  - Archivos: modifica `services/api/src/orders/domain/entities/order-facts.ts`. Crea `services/api/src/orders/domain/entities/order-facts-b.spec.ts`.
-  - Hace (D6, matriz, filas `reservation.expired`, `reservation.sold` y `reservation.sale_rejected`; «Por qué una venta parcial no vende dos veces la misma línea»):
-    - `reservation.expired` vigente:
-      - en `RESERVING` o `RESERVED` sin pago: `EXPIRED`, `order.expired` con `reason: 'TTL'` y `release`;
-      - lo mismo con pago anotado, más `EXPIRED_WITH_PAYMENT` y `order.attention_required`;
-      - en `CONFIRMING`: `EXPIRED` con `SALE_NOT_APPLIED`, `order.expired` y `order.attention_required`.
-    - `reservation.sold` se aplica por `holderRef` y `lineNo`, sea o no la reserva vigente. La línea queda `SOLD` con el `reservationId` vendido, y después:
-      - en `RESERVING`, evalúa el apartado;
-      - en `RESERVED` y `CONFIRMING`, si todas están `SOLD`, `PAID`, `paidAt`, sin motivo de atención ni de vencimiento, y `order.paid`;
-      - en `CANCELLED`, `EXPIRED` y `REJECTED`, `SALE_AFTER_CLOSE` y `order.attention_required`;
-      - en `PAID`, no cambia.
-    - `reservation.sale_rejected` vigente en `CONFIRMING`: `EXPIRED` con `SALE_NOT_APPLIED`. En los demás estados, nada.
-  - Pruebas: `order-facts-b.spec.ts`, un `it.each` por cada una de las 21 celdas, con estos escenarios en su parte de dominio:
-    - OL «Sale applied».
-    - OL «Reservation expires» y OL «Reservation expires while the order is still reserving».
-    - OL «Reservation expires with a claimed payment».
-    - OL «Sale not applied» y OL «Sale never requested».
-    - OL «Sale that arrives at a closed order» (`CANCELLED` y `REJECTED`).
-    - OL «Last line sold while reserving or reserved» y OL «Repeated sale on a paid order».
-    - OL «Reservation expires with a claimed payment while reserving».
-    - Parte de OL «Facts that arrive at closed orders»: un `reservation.expired` vigente a un `CANCELLED` marca la línea y no publica.
-    - OL «Sale that arrives after the sale rejection».
-    - OL «Fact from a previous attempt»: un `expired` del intento 1 no cambia nada en el intento 2.
-    - OL «Line already held does not close the order», completo: tras el `LINE_ALREADY_HELD` llega el `sold` y se vuelve a evaluar el apartado.
-    - OL «Partial sale then late payment»: `confirmPayment` sobre el `EXPIRED` resultante solo da `reservationId` nuevo a la línea 2.
+- [ ] 8.7 [domain] Acciones de una persona: confirmar el pago (pasos 2 y 4), pago tardío y cancelar.
+  - Archivos: modifica `order.entity.ts` y crea `services/api/src/orders/domain/entities/order-actions.spec.ts`.
+  - Hace (D6 «Acciones de una persona», «Confirmar pago, paso a paso», «Caso abierto»):
+    - `claimPayment(by, now): { toFreeze: string[] }` (paso 2, después de `reconcile`): en `PAID` y `CONFIRMING` no hace nada; en `CANCELLED` y `REJECTED` lanza `OrderTransitionConflictError`; en los demás anota el pago si no estaba; en `RESERVING` no cambia de estado; en `EXPIRED` empieza el pago tardío; en `RESERVED` devuelve los `reservationId` vigentes de las líneas no vendidas.
+    - `completeConfirmation(input: { frozen: boolean; frozenIds: string[]; by; now; previousRead: ReservationSnapshot[] })` (paso 4): si sigue `RESERVED` y las vigentes no vendidas son exactamente `frozenIds` con `frozen: true`, pasa a `CONFIRMING`, limpia `attentionReason` y publica `order.payment_confirmed` con las líneas no vendidas y `confirmedBy`; si `frozen: false`, pago tardío con `previousRead` para el `release`; si el estado cambió, aplica la fila de su estado.
+    - Pago tardío (`startNewAttempt`): `attempt + 1`, limpia `expireReason`, `restartWith` de cada línea no vendida, `RESERVING` y `order.placed` con las líneas nuevas y el `release` de D6.
+    - `cancel(now, read)` (después de `reconcile`): desde `RESERVING`, `RESERVED` y `EXPIRED`, `CANCELLED` con `order.cancelled` y `release`; con pago anotado `CANCELLED_WITH_PAYMENT` y `order.attention_required`, sin pago limpia `attentionReason`; `expireReason` se conserva. `CANCELLED` no cambia; `CONFIRMING`, `PAID` y `REJECTED` lanzan `OrderTransitionConflictError`.
+    - `paymentClaimedAt` y `paymentClaimedBy` se fijan una vez y nunca se borran.
+  - Pruebas: un caso por fila de la tabla de acciones, con estos escenarios en su parte de dominio: OL «Confirm a cancelled order», OL «Confirm a rejected order», OL «Confirm an expired order whose lines are all sold», OL «Confirm while still reserving», OL «Reason cleared by a confirmation», OL «Cancel twice», OL «Cancel a paid order», OL «Cancel a confirming order», OL «Cancel a rejected order», OL «Cancel an order with a sold line», OL «Cancel an order with a claimed payment», OL «Cancel without a claimed payment clears the reason», OL «Cancel with a claimed payment changes the reason», OL «Partial sale then late payment» (solo la línea no vendida recibe reserva nueva) y OL «Shape of order.placed and order.payment_confirmed».
   - Verifica: 1) `pnpm --dir services/api test src/orders/domain/entities`; 2) el hook.
   - Depende de: 8.6.
 
 ## 9. Puertos y fakes del pedido
 
-- [ ] 9.1 [domain] `InMemoryCartsRepository` y el contrato de carritos.
-  - Archivos: crea `services/api/src/orders/testing/in-memory-orders-store.ts` (`InMemoryOrdersStore`, con `orders`, `carts`, `published` y el contador de números, que comparten los fakes de pedidos y carritos), `services/api/src/orders/testing/in-memory-carts.repository.ts`, `services/api/src/orders/testing/carts-repository.contract.ts` (`cartsRepositoryContract`) y `services/api/src/orders/testing/in-memory-orders.spec.ts`.
-  - Hace (D9 «Purga»; tabla de contratos, fila `CartsRepository`):
-    - `insert` devuelve `false` si el código existe.
-    - `purgeExpired(now, limit)` borra hasta `limit` vencidos y no consumidos y devuelve cuántos.
-    - `findByCode` no consume.
-    - El fake tiene `collideNext(n: number)`, que hace que los próximos `n` `insert` devuelvan `false`. Lo usa la tarea 10.8.
-    - El mundo del contrato es `{ carts: CartsRepository; consume(code: CartCode, orderId: string, at: Date): Promise<void> }`; `consume` marca un carrito como consumido (en Postgres, con `UPDATE carts SET consumed_at = $3, order_id = $2 WHERE code = $1`).
-  - Pruebas: en el contrato, contra el fake: «emite y lee»; «un código repetido no se inserta»; «leer no consume»; parte de repositorio de CC «Purge on issue» (150 vencidos sin usar y uno consumido vencido: `purgeExpired(now, 100)` da 100, la segunda da 50 y el consumido sigue).
+- [ ] 9.1 [domain] `InMemoryCartsRepository`, `CollidingCartsRepository` y el contrato de carritos.
+  - Archivos: crea `services/api/src/orders/testing/in-memory-orders-store.ts` (`InMemoryOrdersStore`, con `orders`, `carts`, `published` y el contador de números), `services/api/src/orders/testing/in-memory-carts.repository.ts`, `services/api/src/orders/testing/colliding-carts.repository.ts`, `services/api/src/orders/testing/carts-repository.contract.ts` (`cartsRepositoryContract`) y `services/api/src/orders/testing/in-memory-orders.spec.ts`.
+  - Hace (D9 «Código» y «Purga»): `insert` da `false` si el código existe; `purgeExpired(now, limit)` borra hasta `limit` vencidos (`expires_at <= now`) y no consumidos; `findByCode` no consume. `CollidingCartsRepository(inner, n)` envuelve al fake y devuelve `false` en los primeros `n` `insert`. El mundo del contrato es `{ carts; consume(code, orderId, at) }`.
+  - Pruebas: contra el fake: «emite y lee»; «un código repetido no se inserta»; «leer no consume»; parte de repositorio de CC «Purge on issue» (150 vencidos y uno consumido: 100, después 50, y el consumido sigue).
   - Verifica: 1) `pnpm --dir services/api test src/orders/testing/in-memory-orders.spec.ts`; 2) el hook.
   - Depende de: 8.3.
 
 - [ ] 9.2 [domain] `InMemoryOrdersRepository` y el contrato de creación.
-  - Archivos: crea `services/api/src/orders/testing/in-memory-orders.repository.ts` y `services/api/src/orders/testing/orders-repository.contract.ts`, que exporta `ordersCreateContract` y `ordersGuardContract`. Amplía `in-memory-orders.spec.ts`.
-  - Hace (D8 «Orden de los pasos en `OrdersRepository.create`»): el fake implementa los seis métodos del puerto sobre `InMemoryOrdersStore`:
-    - `create` sigue los pasos de D8: 1) la clave de idempotencia, con `OrderIdempotencyConflictError` si la huella es otra; 2) si `pairLimit` no es nulo, suma las unidades de los pedidos `RESERVING`, `RESERVED` y `CONFIRMING` de la clienta y lanza `PairLimitExceededError` si se pasa; 3) consume el código, o lanza `CartCodeConsumedError`, `CartCodeExpiredError` o `CartCodeNotFoundError`; 4) asigna el número creciente y guarda los eventos de `pullEvents()` en `published`.
-    - Una falla en cualquier paso no deja nada guardado.
-    - `modify` aplica `fn` y guarda los eventos, o no guarda nada si `fn` lanza. `failNextModify()` hace que el próximo `modify` lance después de llamar a `fn` sin guardar nada (lo usa la tarea 10.3 para simular una caída).
-    - `findByIdempotencyKey(key)` devuelve el pedido con esa clave o `null`.
-  - Pruebas: el mundo es `{ orders: OrdersRepository; carts: CartsRepository; newCustomer(): Promise<string>; newVariant(): Promise<string>; eventsOf(orderId: string): Promise<{ type: string; payload: Record<string, unknown> }[]> }`. Corren contra el fake.
-    - `ordersCreateContract`:
-      - «crea un pedido RESERVING con número»;
-      - «dos pedidos seguidos tienen números crecientes» (compara dos, sin suponer que empieza en 1);
-      - «guarda order.placed con el cambio».
-    - `ordersGuardContract`:
-      - «findByIdempotencyKey encuentra el pedido por su clave y da null con otra»;
-      - «clave repetida con el mismo contenido devuelve el original con replayed true»;
-      - «clave repetida con otro contenido da conflicto y no crea nada»;
-      - «la repetición no cuenta para el tope ni toca el código»;
-      - «la misma clave a la vez con el mismo código: las dos reciben el mismo pedido» (`Promise.all`);
-      - «límite: 2 abiertos más 1 con límite 2 se rechaza sin crear»;
-      - parte de repositorio de OL «Cart over the limit by itself» (3 pares solos);
-      - «pairLimit null no revisa»;
-      - parte de repositorio de OL «Staff orders count for the cap» (un pedido `STAFF` `RESERVED` de 2 pares cuenta para un `create` con `pairLimit` 2);
-      - «tres a la vez con límite 2: dos se crean y uno se rechaza» (parte de repositorio de OL «Third simultaneous pair from the same phone»);
-      - «consumo del código en la misma transacción»: el carrito queda con `consumed_at` y `order_id`;
-      - parte de repositorio de CC «Consumed code rejected», CC «Expired code» y CC «Unknown code on create»;
-      - parte de repositorio de CC «Order refused by the pair limit» (el código sigue sin consumir);
-      - parte de repositorio de CC «Two orders with the same code at once» (claves distintas: uno se crea y el otro recibe `CartCodeConsumedError`).
+  - Archivos: crea `services/api/src/orders/testing/in-memory-orders.repository.ts` y `services/api/src/orders/testing/orders-repository.contract.ts` (exporta `ordersCreateContract` y `ordersGuardContract`). Amplía `in-memory-orders.spec.ts`.
+  - Hace (D8 «Orden de los pasos en `OrdersRepository.create`»): el fake implementa los siete métodos sobre `InMemoryOrdersStore`. `create` sigue los pasos de D8 (clave, tope si `pairLimit` no es nulo contando `RESERVING`, `RESERVED` y `CONFIRMING` de cualquier origen, consumo del código, número creciente y eventos); una falla no deja nada. `modify<T>` aplica `fn`, guarda y publica, y devuelve `{ order, result }`; si `fn` lanza no guarda nada; `failNextModify()` hace fallar el próximo `modify` después de `fn` (lo usan las tareas 10.4). `findIdByReservationId` busca por la reserva vigente de una línea. `findForReconciliation` según su firma.
+  - Pruebas: mundo `{ orders; carts; newCustomer(); newVariant(); eventsOf(orderId) }`, contra el fake:
+    - `ordersCreateContract`: «crea un pedido RESERVING con número»; «dos pedidos seguidos tienen números crecientes»; «guarda order.placed con el cambio»; «findByIdempotencyKey encuentra el pedido por su clave».
+    - `ordersGuardContract`: misma clave y mismo contenido devuelve el original con `replayed: true`; otro contenido da `OrderIdempotencyConflictError` sin crear; la repetición no cuenta para el tope ni toca el código; la misma clave a la vez con el mismo código da el mismo pedido a las dos; 2 abiertos más 1 con límite 2 se rechaza; 3 pares solos se rechazan; un `STAFF` `RESERVED` de 2 pares cuenta para un `create` con `pairLimit` 2; `PAID` no cuenta; `pairLimit` nulo no revisa; tres a la vez con límite 2 crean dos; consumo del código en la misma transacción (`consumed_at` y `order_id`); consumido, vencido (`expires_at <= now`) e inexistente lanzan su error; con el tope rechazado el código sigue sin consumir; dos claves distintas con el mismo código a la vez: una se crea y la otra recibe `CartCodeConsumedError`.
   - Verifica: 1) `pnpm --dir services/api test src/orders/testing/in-memory-orders.spec.ts`; 2) el hook.
   - Depende de: 9.1, 8.4.
 
 - [ ] 9.3 [domain] Contrato de `modify` y de las lecturas de pedidos.
-  - Archivos: amplía `services/api/src/orders/testing/orders-repository.contract.ts` (exporta `ordersModifyContract`), `in-memory-orders.repository.ts` si alguna lectura falla, e `in-memory-orders.spec.ts`.
-  - Hace (D6 «Acciones directas» y «Conciliación de pedidos en tránsito»; D7 «Pedidos abiertos de una clienta»).
-  - Pruebas: `ordersModifyContract`, contra el fake:
-    - «modify aplica fn, guarda y publica los eventos de la entidad»;
-    - «si fn lanza no se guarda nada ni se publica»;
-    - «modify de un id inexistente lanza OrderNotFoundError»;
-    - «findById devuelve el pedido con sus líneas»;
-    - parte de repositorio de OL «Open orders only» (`findOpenByCustomer` con uno `RESERVED`, uno `PAID` y uno `EXPIRED` devuelve solo el `RESERVED`);
-    - «findInTransitSince devuelve los RESERVING con statusSince anterior o igual a reservingBefore y los CONFIRMING con statusSince anterior o igual a confirmingBefore, ordenados por statusSince y con límite»;
-    - «modify fija statusSince al cambiar de estado»;
-    - «carrera entre un hecho y Confirmar pago»: dos `modify` a la vez sobre el mismo pedido, uno anota el pago y el otro aplica un `activated`, y se conservan los dos efectos.
+  - Archivos: amplía `orders-repository.contract.ts` (exporta `ordersModifyContract`), `in-memory-orders.repository.ts` si alguna lectura falla, e `in-memory-orders.spec.ts`.
+  - Hace (D6 «Acciones directas» y «Conciliación periódica»; D7 «Pedidos abiertos de una clienta»).
+  - Pruebas: `ordersModifyContract`, contra el fake: «modify aplica fn, guarda, publica y devuelve el resultado de fn»; «si fn lanza no se guarda nada»; «modify guarda aunque el caso de uso lance después» (fn devuelve un valor y el llamador lanza: lo guardado queda); «modify de un id inexistente lanza OrderNotFoundError»; «statusSince cambia solo en cada cambio de estado»; «findById devuelve el pedido con sus líneas»; parte de repositorio de OL «Open orders only»; «findIdByReservationId encuentra el pedido por la reserva vigente y da null con otra»; «findForReconciliation trae RESERVING, RESERVED y CONFIRMING, los EXPIRED con statusSince posterior a expiredSince y no los anteriores, por id desde afterId y hasta el límite»; «carrera entre una conciliación y Confirmar pago»: dos `modify` a la vez, uno anota el pago y otro concilia, y se conservan los dos efectos.
   - Verifica: 1) `pnpm --dir services/api test src/orders/testing/in-memory-orders.spec.ts`; 2) el hook.
   - Depende de: 9.2.
 
 - [ ] 9.4 [application] Puertos `OrderReservationsPort` y `CustomerDirectoryPort`, con fakes y contratos.
-  - Archivos: crea `services/api/src/orders/application/ports/order-reservations.port.ts`, `services/api/src/orders/application/ports/customer-directory.port.ts`, `services/api/src/orders/testing/fake-order-reservations.ts`, `services/api/src/orders/testing/fake-customer-directory.ts`, `services/api/src/orders/testing/order-reservations.contract.ts` (`orderReservationsContract`), `services/api/src/orders/testing/customer-directory.contract.ts` (`customerDirectoryContract`) y `services/api/src/orders/testing/fakes.spec.ts`.
-  - Hace (D3 «Puerto en `orders`»; D10; «Puertos nuevos y firmas», servicios):
-    - `OrderReservationsPort`: `freezeAll(orderId: string, reservationIds: string[], now: Date): Promise<boolean>` y `statusOf(reservationIds: string[]): Promise<ReservationView[]>`, con `ReservationView = { reservationId: string; status: string; expiresAt: Date | null; frozenUntil: Date | null; rejectReason: string | null }` y el token `ORDER_RESERVATIONS`. Una reserva sin fila no aparece.
-    - `CustomerDirectoryPort`: `register(phone: string, name: string | null): Promise<string>` y `find(id: string): Promise<{ id: string; phone: string; name: string | null } | null>`, con el token `CUSTOMER_DIRECTORY`. Un teléfono inválido rechaza con `FieldValidationError([{ field: 'customer.phone', message }])` y un nombre inválido con `field: 'customer.name'`.
-    - `FakeOrderReservations` guarda vistas sembradas (`seed(view, holderRef)`), congela todas o ninguna con las reglas de D3 y deja ver qué congeló.
-    - `FakeCustomerDirectory` usa por dentro `RegisterCustomerUseCase` con `InMemoryCustomersRepository` (`testing/` puede importar de otro contexto) y traduce sus errores de validación como arriba.
-  - Pruebas: `fakes.spec.ts` corre los dos contratos contra los fakes:
-    - `orderReservationsContract`: «congela todas o ninguna con el plazo de inventario (900 s)», «congelar de nuevo no mueve el plazo», «statusOf devuelve estado, fechas y el motivo de una REJECTED», «una reserva sin fila no aparece»; el mundo siembra reservas.
-    - `customerDirectoryContract`: «el mismo teléfono da el mismo id», «find devuelve teléfono y nombre», «find de un id desconocido da null», «un teléfono inválido rechaza con el campo customer.phone».
+  - Archivos: crea `services/api/src/orders/application/ports/order-reservations.port.ts`, `services/api/src/orders/application/ports/customer-directory.port.ts`, `services/api/src/orders/testing/fake-order-reservations.ts`, `services/api/src/orders/testing/fake-customer-directory.ts`, `services/api/src/orders/testing/order-reservations.contract.ts`, `services/api/src/orders/testing/customer-directory.contract.ts` y `services/api/src/orders/testing/fakes.spec.ts`.
+  - Hace (D3 «Puerto en `orders`»; D10; «Puertos nuevos y firmas»):
+    - `OrderReservationsPort`: `listByHolder(holderRef): Promise<ReservationSnapshot[]>` y `freezeAll(holderRef, reservationIds, now): Promise<boolean>`; token `ORDER_RESERVATIONS`.
+    - `CustomerDirectoryPort`: `register(phone, name): Promise<string>` y `find(id)`; los errores de validación salen como `FieldValidationError` en `customer.phone` y `customer.name` (D10); token `CUSTOMER_DIRECTORY`.
+    - `FakeOrderReservations`: reservas por titular que la prueba fija o hace avanzar (`set(holderRef, snapshots)`), `freezeAll` con las reglas de D3 y un modo que lanza para un titular dado (lo usa la tarea 10.7).
+    - `FakeCustomerDirectory`: usa `RegisterCustomerUseCase` y `FindCustomerUseCase` con `InMemoryCustomersRepository` y traduce sus errores como el adaptador.
+  - Pruebas, en `fakes.spec.ts` contra los fakes:
+    - `orderReservationsContract` (tabla de contratos): leer por titular vigentes y de intentos anteriores con línea, estado, motivo de rechazo, vencimientos y venta fallida, sin las que no tienen fila; congelar todas o ninguna (otro titular, sin fila, `SOLD`, `RELEASED`, ids repetidos) con el plazo de inventario.
+    - `customerDirectoryContract`: registrar y encontrar; teléfono y nombre inválidos como error por campo.
   - Verifica: 1) `pnpm --dir services/api test src/orders/testing/fakes.spec.ts`; 2) el hook.
-  - Depende de: 7.2, 8.1.
+  - Depende de: 7.2, 8.4.
 
 - [ ] 9.5 [application] Puertos `CatalogPricingPort` y `SettleWaiterPort`, `ORDER_SETTINGS`, fakes y contratos.
-  - Archivos: crea `services/api/src/orders/application/ports/catalog-pricing.port.ts`, `services/api/src/orders/application/ports/settle-waiter.port.ts`, `services/api/src/orders/application/ports/order-settings.ts`, `services/api/src/orders/testing/fake-catalog-pricing.ts`, `services/api/src/orders/testing/immediate-settle-waiter.ts`, `services/api/src/orders/testing/catalog-pricing.contract.ts` (`catalogPricingContract`) y `services/api/src/orders/testing/settle-waiter.contract.ts` (`settleWaiterContract`). Amplía `fakes.spec.ts`.
-  - Hace («Puertos nuevos y firmas»; D7; D12):
-    - `CatalogPricingPort.price(variantIds: string[]): Promise<Map<string, VariantPricing>>`, con `VariantPricing = { variantId; sku; productName; size; color: string | null; priceCents; available; published: boolean }` y el token `CATALOG_PRICING`. Una variante que no existe no está en el mapa.
-    - `SettleWaiterPort.waitUntil(orderId: string, settled: (status: OrderStatus) => boolean, timeoutMs: number): Promise<Order>`, con el token `SETTLE_WAITER`.
-    - `OrderSettings { maxPairsPerCustomer; settleWaitMs; settlePollMs; reservingTimeoutSeconds; confirmingTimeoutSeconds; cartMaxLines; cartMaxUnits; cartTtlSeconds }` y `ORDER_SETTINGS`.
-    - `FakeCatalogPricing.add(pricing)`.
-    - `ImmediateSettleWaiter(orders: OrdersRepository)` devuelve `findById` una sola vez, sin temporizadores, y lanza `OrderNotFoundError` si no existe.
-  - Pruebas: en `fakes.spec.ts`:
-    - `catalogPricingContract`: «una variante no publicada viene con published false»; «el precio es el del servidor»; «available es on_hand menos reserved»; «un id desconocido no está en el mapa». El mundo crea variantes con precio, publicación y stock.
-    - `settleWaiterContract`, con el mundo `{ waiter; orders: OrdersRepository; seedOrder(status): Promise<string> }`: «devuelve enseguida un pedido ya estable»; «con timeoutMs 0 devuelve el pedido en tránsito».
+  - Archivos: crea `services/api/src/orders/application/ports/catalog-pricing.port.ts`, `services/api/src/orders/application/ports/settle-waiter.port.ts`, `services/api/src/orders/application/ports/order-settings.ts`, `services/api/src/orders/testing/fake-catalog-pricing.ts`, `services/api/src/orders/testing/immediate-settle-waiter.ts`, `services/api/src/orders/testing/test-settle-timer.ts` (temporizador de prueba que avanza el `FakeClock` en `ms`, resuelve enseguida y cuenta las pausas), `services/api/src/orders/testing/catalog-pricing.contract.ts` y `services/api/src/orders/testing/settle-waiter.contract.ts`. Amplía `fakes.spec.ts`.
+  - Hace («Puertos nuevos y firmas»; D7; D12): `CatalogPricingPort.price` con `VariantPricing`; `SettleWaiterPort.waitUntil`; `OrderSettings { maxPairsPerCustomer; settleWaitMs; settlePollMs; reservingTimeoutSeconds; expiredWatchSeconds; cartMaxLines; cartMaxUnits; cartTtlSeconds }` y `ORDER_SETTINGS`. `ImmediateSettleWaiter` lee el pedido una vez.
+  - Pruebas: `catalogPricingContract`: solo publicadas; variante inactiva de un producto con otra activa (`published: false`); precio del servidor; disponible con reservadas; un id desconocido no está en el mapa. `settleWaiterContract` (con el `FakeClock` y el temporizador de prueba): devuelve al cumplirse la condición; devuelve el pedido en tránsito al agotar el plazo; con plazo 0 no pide ninguna pausa.
   - Verifica: 1) `pnpm --dir services/api test src/orders/testing/fakes.spec.ts`; 2) el hook.
-  - Depende de: 9.2, 8.1.
+  - Depende de: 9.2, 1.3.
 
 ## 10. Casos de uso del pedido
 
-- [ ] 10.1 [application] `PlaceOrderUseCase` con líneas.
+- [ ] 10.1 [application] `PlaceOrderUseCase` con líneas y clave obligatoria.
   - Archivos: crea `services/api/src/orders/application/dtos/order.dtos.ts`, `services/api/src/orders/application/support/order-request.ts`, `services/api/src/orders/application/use-cases/place-order.use-case.ts` y `services/api/src/orders/application/use-cases/place-order.use-case.spec.ts`.
-  - Hace (D7, D8 «Pasos de `PlaceOrder`», D10; D11 «`POST /orders` recibe»):
-    - DTOs en `order.dtos.ts`:
-      - `PlaceOrderCommand { source: OrderSource; customer: { phone: string; name: string | null }; cartCode: string | null; lines: { variantId: string; units: number }[] | null; deliveryMode: string; ref: string | null; recipientName: string | null; idempotencyKey: string | null; createdBy: string; maxWaitMs?: number }`.
-      - `OrderResult { id; number; status; source; deliveryMode; ref; customerId; attempt; totalCents; paymentClaimedAt; paymentClaimedBy; paidAt; rejectReason; expireReason; attentionReason; createdAt; updatedAt; lines: OrderLineResult[]; settled: boolean; replayed: boolean }`.
-      - `OrderLineResult { lineNo; variantId; sku; units; priceCents; status; reservationId; reservationStatus: string | null; expiresAt: Date | null; frozenUntil: Date | null }`: `status` es el de la línea; `reservationStatus`, `expiresAt` y `frozenUntil` salen de `statusOf` (D6 «Líneas»; `null` si la reserva aún no tiene fila).
-      - El resultado nunca trae `recipientName` ni datos de la clienta (D7 «Resultados sin datos personales»).
-      - `ORDER_RESULT_KEYS`, `ORDER_LINE_RESULT_KEYS` y `toOrderResult(order, views, settled, replayed)`.
-    - `order-request.ts` valida antes de tocar nada, con `FieldValidationError` (422):
-      - exactamente uno de `cartCode` o `lines` (campo `lines`);
-      - `ref` con `Ref.of` (campo `ref`);
-      - `deliveryMode` (campo `deliveryMode`);
-      - `units` con `Units.of` (campo `lines[i].units`).
-    - `execute`, en este orden (la clave y el carrito llegan en la tarea 10.2):
-      1. valida;
-      2. `directory.register(phone, name)`, en su propia transacción (D10);
-      3. `pricing.price(ids)`: una variante ausente, inactiva o no publicada da `FieldValidationError` en `lines[i].variantId`, sin crear nada;
-      4. `Order.place(...)`;
-      5. `orders.create(order, { idempotency: null, pairLimit: source === 'AGENT' ? settings.maxPairsPerCustomer : null, cartCode: null }, now)`;
-      6. `waiter.waitUntil(id, (s) => s !== 'RESERVING', wait)`, con `wait = Math.min(command.maxWaitMs ?? settings.settleWaitMs, settings.settleWaitMs)` (D7);
-      7. `reservations.statusOf(...)`;
-      8. el resultado, con `settled = status !== 'RESERVING'` y `replayed` según `create`.
-  - Pruebas: con `InMemoryOrdersStore`, los fakes de 9.x y `FakeClock`:
-    - OL «Order from lines» (`RESERVING`, origen `STAFF`, número mayor que el del pedido anterior, clienta registrada, precio actual);
-    - OL «Invalid phone» (422 en `customer.phone`, sin pedido ni clienta);
-    - OL «Both cart code and lines» (422, nada creado);
-    - OL «Unavailable variant in the lines» (422 en `lines[1].variantId`, sin pedido);
-    - OL «Invalid ref on create» y OL «Direct ref without a cart» (`live-dic` queda en el pedido);
-    - OL «Cart over the limit by itself» (`AGENT`, 3 pares: `PairLimitExceededError`);
-    - OL «Staff order is not capped» (`STAFF`, 3 pares, se crea) y parte de aplicación de OL «Staff orders count for the cap»;
-    - OL «Customer kept when the order is refused» (por el tope);
-    - OL «Wait runs out» (`ImmediateSettleWaiter` devuelve `RESERVING` con `settled: false`);
-    - parte de aplicación de OL «Shorter wait per call»: con `settleWaitMs` 5000 y `maxWaitMs: 0`, un waiter espía recibe `timeoutMs` 0;
-    - parte de aplicación de OL «Third simultaneous pair from the same phone» (3 llamadas `AGENT` a la vez: 2 creadas, 1 rechazada).
+  - Hace (D7, D8 «Pasos de `PlaceOrder`», D10, D11 «400 o 422»):
+    - `PlaceOrderCommand { source; customer: { phone; name }; cartCode: string | null; lines: { variantId; units }[] | null; deliveryMode; ref; recipientName; idempotencyKey: string | null; createdBy: string | null; maxWaitMs?: number }`.
+    - `OrderResult` con los campos de D11 menos el contacto (`id`, `number`, `status`, `source`, `deliveryMode`, `ref`, `customerId`, `createdBy`, `attempt`, `totalCents`, `paymentClaimedAt`, `paymentClaimedBy`, `paidAt`, `rejectReason`, `expireReason`, `attentionReason`, `createdAt`, `updatedAt`, `lines`, `settled`, `replayed`); cada línea con `lineNo`, `variantId`, `sku`, `units`, `priceCents`, `status` de la línea y `reservationStatus`, `expiresAt`, `frozenUntil` de `listByHolder` (nulos si la reserva no tiene fila). `toOrderResult(order, snapshots, settled, replayed)`.
+    - `order-request.ts` valida con `FieldValidationError` (422) y los campos de D11: `idempotencyKey` (falta o no cumple `^[A-Za-z0-9._:-]{8,64}$`), `cartCode` (llegan los dos o ninguno), `lines` (vacía o se pasa de los máximos), `lines[i].units`, `deliveryMode` y `ref`.
+    - `execute`, pasos de D8: 1) valida; 2) `findByIdempotencyKey` (la tarea 10.2 completa la repetición); 3) `directory.register`; 4) `pricing.price`: una variante ausente, inactiva o no publicada da 422 en `lines[i].variantId`; 5) `Order.place`; 6) `create` con `idempotency: { key, requestHash }` (`requestHash` de D8), `pairLimit` solo si el origen es `AGENT`, `cartCode: null`; 7) espera con `wait = Math.min(maxWaitMs ?? settleWaitMs, settleWaitMs)` hasta salir de `RESERVING`; 8) `listByHolder` y el resultado.
+  - Pruebas, con los fakes de 9.x y `FakeClock`: OL «Order from lines»; OL «Agent order has no creator»; OL «Invalid phone»; OL «Both cart code and lines»; OL «Neither cart code nor lines»; OL «Missing key»; OL «Invalid key format»; OL «Unavailable variant in the lines»; OL «Invalid ref on create»; OL «Direct ref without a cart»; OL «Cart over the limit by itself»; OL «Staff order is not capped» y OL «Staff orders count for the cap» en la parte de aplicación; OL «Customer kept when the order is refused by the cap»; parte de aplicación de OL «Wait runs out» y de OL «Shorter wait per call on create» (un waiter espía recibe `timeoutMs` 0); parte de aplicación de OL «Third simultaneous pair from the same phone».
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/place-order.use-case.spec.ts`; 2) el hook.
-  - Depende de: 9.3, 9.4, 9.5, 8.7.
+  - Depende de: 9.3, 9.4, 9.5.
 
-- [ ] 10.2 [application] `PlaceOrderUseCase` con clave de idempotencia, código de carrito y `ref`.
+- [ ] 10.2 [application] `PlaceOrderUseCase`: repetición de la clave, código de carrito y `ref`.
   - Archivos: modifica `place-order.use-case.ts`, `order-request.ts` y `place-order.use-case.spec.ts`.
   - Hace (D8 «Crear es idempotente» y «Pasos de `PlaceOrder`»; D9 «Consumo» y «`ref`»):
-    - La clave se valida con `^[A-Za-z0-9._:-]{8,64}$`; si no cumple, `FieldValidationError` en `idempotencyKey`.
-    - `requestHash` es `sha256` de `JSON.stringify([source, teléfono sin espacios ni guiones, cartCode ?? lines, deliveryMode, ref, recipientName])`.
-    - El orden de `execute` pasa a ser:
-      1. valida;
-      2. si llegó clave, `orders.findByIdempotencyKey(key)`. Si existe con la misma huella, espera como en 10.1 y devuelve ese pedido con `replayed: true`; si la huella es otra, lanza `OrderIdempotencyConflictError`. Esto va antes de leer el carrito, así un reintento cuyo código ya consumió ese mismo pedido no recibe `CART_CODE_CONSUMED`;
-      3. con `cartCode`: `CartCode.parse` (campo `cartCode` si es inválido) y `carts.findByCode`; si es `null`, lanza `CartCodeNotFoundError`. Toma las líneas y el `ref` del carrito sin mirar si está consumido o vencido: eso lo decide `create` en su paso 3;
-      4. registra a la clienta;
-      5. lee precios. Una línea del carrito con una variante ausente, inactiva o no publicada da `FieldValidationError` en `cartCode`, con el índice de la línea en el mensaje, sin crear nada ni gastar el código;
-      6. `create` con `idempotency: { key, requestHash }` y `cartCode`. `create` vuelve a comprobar la clave bajo su candado por si dos llegan a la vez.
-    - El `ref` del carrito manda sobre el recibido.
-  - Pruebas:
-    - OL «Retry with the same key» (un solo pedido y un solo conjunto de reservas; la repetición trae `replayed: true`);
-    - OL «Retry does not count twice for the cap» (`AGENT`, 2 pares, clave `agente-0001`);
-    - OL «Sequential retry after the cart code was consumed» (clave `pedido-0003`: la segunda llamada devuelve el mismo pedido);
-    - OL «Same key, different content» (`OrderIdempotencyConflictError`);
-    - OL «Invalid key format» (`corta`: 422 en `idempotencyKey`);
-    - parte de aplicación de OL «Same key at the same time with the same cart code»;
-    - OL «Variant unpublished after the cart was issued» (422 en `cartCode`; el código sigue sin consumir);
-    - OL «Both refs» (manda `live-nov`) y parte de aplicación de OL «Ref from the cart»;
-    - CC «Expired code» (con `FakeClock` avanzado más de 24 h);
-    - CC «Unknown code on create»;
-    - CC «Consumed code rejected»;
-    - CC «Order refused by the pair limit» (el código sigue vigente y se puede leer).
+    - Paso 2: si la clave existe con la misma huella, espera como en 10.1 y devuelve el pedido con `replayed: true`; con otra huella, `OrderIdempotencyConflictError`. Va antes de leer el carrito.
+    - Con `cartCode`: `CartCode.parse` y `carts.findByCode`; `null` lanza `CartCodeNotFoundError`. Toma las líneas y el `ref` del carrito sin mirar si está consumido o vencido (lo decide `create`). Una variante del carrito ausente, inactiva o no publicada da 422 en `cartLines[i].variantId` (D8), sin crear ni gastar el código. El `ref` del carrito manda.
+  - Pruebas: OL «Retry with the same key» y OL «Retry while the order is still in transit» en la parte de aplicación; OL «Sequential retry after the cart code was consumed»; OL «Retry does not count twice for the cap»; OL «Same key, different content»; parte de aplicación de OL «Same key at the same time with the same cart code»; OL «Variant unpublished after the cart was issued»; OL «Both refs»; parte de aplicación de OL «Ref from the cart»; OL «Customer kept when the order is refused by the cart code»; CC «Unknown code on create»; CC «Consumed code rejected»; CC «Order refused by the pair limit».
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/place-order.use-case.spec.ts`; 2) el hook.
   - Depende de: 10.1.
 
-- [ ] 10.3 [application] `ConfirmPaymentUseCase`.
-  - Archivos: crea `services/api/src/orders/application/use-cases/confirm-payment.use-case.ts` y `services/api/src/orders/application/use-cases/confirm-payment.use-case.spec.ts`. Suma `ConfirmPaymentCommand { orderId: string; confirmedBy: string; maxWaitMs?: number }` a `order.dtos.ts`.
-  - Hace (D6 «Confirmar pago sin una segunda conexión»; D7):
-    1. `findById`, sin bloquear; si no existe, `OrderNotFoundError`.
-    2. Si el pedido está `RESERVED` y tiene líneas no vendidas, llama a `reservations.freezeAll(orderId, ids de las no vendidas, now)` y el resultado da `'FROZEN'` o `'NOT_FROZEN'`; si no, `'NOT_ATTEMPTED'`.
-    3. `orders.modify(id, (o) => o.confirmPayment({ by, freeze, now }), now)`.
-    4. `waitUntil(id, (s) => s !== 'RESERVING' && s !== 'CONFIRMING', wait)`, con la misma regla de `maxWaitMs` que la tarea 10.1. Confirmar un pedido que ya está `CONFIRMING` espera igual que la primera vez; uno `PAID` vuelve enseguida porque ya es estable.
-    5. El resultado con `statusOf`.
-    - Nunca abre la transacción del pedido mientras congela. El pago tardío no revisa el tope.
-  - Pruebas:
-    - OL «Confirm twice» (la segunda devuelve el pedido sin cambios y con el mismo `paymentClaimedAt`);
-    - OL «Confirm a cancelled order» y OL «Confirm a rejected order» (conflicto);
-    - OL «Confirm an order whose lines are all sold» (un `EXPIRED` con `SALE_AFTER_CLOSE` y un `RESERVED`, los dos con todas las líneas `SOLD`: `PAID` sin motivo de atención, sin llamar a `freezeAll`);
-    - OL «Confirm while still reserving»;
-    - parte de aplicación de OL «Late payment is not capped» (2 pares `RESERVED` de la clienta y el pago tardío de su `EXPIRED` no lanza `PairLimitExceededError`; la e2e es la tarea 14.6);
-    - parte de aplicación de OL «Reserved order whose reservation expired without being swept» (`freezeAll` da `false` y el pedido toma el pago tardío);
-    - OL «Reason cleared by a confirmation»;
-    - OL «Confirm again after a crash between freezing and saving»: con `failNextModify()`, la primera confirmación congela y falla al guardar; la segunda encuentra las reservas `FROZEN` (`freezeAll` da `true`), el pedido pasa a `CONFIRMING` y no toma el pago tardío;
-    - parte de aplicación de OL «Confirm a confirming order» (con un pedido `CONFIRMING`, la llamada espera con el predicado de arriba);
-    - «un id desconocido da OrderNotFoundError».
+- [ ] 10.3 [application] `ReconcileOrderUseCase`.
+  - Archivos: crea `services/api/src/orders/application/use-cases/reconcile-order.use-case.ts` y `services/api/src/orders/application/use-cases/reconcile-order.use-case.spec.ts`. Suma `ReconcileOrderCommand { holderRef: string | null; reservationId: string | null }` a `order.dtos.ts`.
+  - Hace (D6 «Las reservas avisan; el pedido lee» y «Suscriptores»): busca el id del pedido por `holderRef` o, si no viene, con `findIdByReservationId`; si no hay pedido devuelve `{ found: false, reservationId }` (el suscriptor registra el aviso, tarea 12.2). Si hay, `listByHolder(orderId)` fuera de la transacción y `modify(id, (o) => o.reconcile(read, now, settings.reservingTimeoutSeconds), now)`.
+  - Pruebas: OL «The notice content is not used» (la decisión sale de la lectura); OL «Repeated notice» (dos conciliaciones: un solo `order.reserved`); OL «Notice of a previous attempt»; SE «Reservation fact delivered twice»; parte de aplicación de OL «Notice without an order».
+  - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/reconcile-order.use-case.spec.ts`; 2) el hook.
+  - Depende de: 10.1, 8.6.
+
+- [ ] 10.4 [application] `ConfirmPaymentUseCase`.
+  - Archivos: crea `services/api/src/orders/application/use-cases/confirm-payment.use-case.ts` y `services/api/src/orders/application/use-cases/confirm-payment.use-case.spec.ts`. Suma `ConfirmPaymentCommand { orderId; confirmedBy; maxWaitMs?: number }`.
+  - Hace (D6 «Confirmar pago, paso a paso»): 1) `listByHolder`; 2) `modify` con `reconcile` y `claimPayment`, que devuelve `toFreeze` (un conflicto se lanza después de `modify`, que guarda lo conciliado); 3) si hay ids, `freezeAll(orderId, toFreeze, now)` sin transacción abierta; 4) `modify` con `completeConfirmation`; 5) espera (como 10.1) hasta salir de `RESERVING` y `CONFIRMING`. Un id desconocido da `OrderNotFoundError`.
+  - Pruebas: OL «Confirm twice» y OL «Confirm twice at the same time» en la parte de aplicación (un solo `order.payment_confirmed`); OL «Confirm a confirming order» (espera con el predicado); OL «Confirm again after a crash between freezing and saving» (con `failNextModify()` en el segundo `modify`); OL «Crash after claiming and nobody confirms again»; OL «Reserved order with an expired line is reconciled before paying late» (sin `EXPIRED_WITH_PAYMENT`); OL «Late payment is not capped» en la parte de aplicación; parte de aplicación de OL «Shorter wait per call on confirm».
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/confirm-payment.use-case.spec.ts`; 2) el hook.
-  - Depende de: 10.1.
+  - Depende de: 10.3, 8.7.
 
-- [ ] 10.4 [application] `CancelOrderUseCase`, `GetOrderUseCase` y la lista blanca de resultados.
-  - Archivos: crea `services/api/src/orders/application/use-cases/cancel-order.use-case.ts`, `services/api/src/orders/application/use-cases/get-order.use-case.ts`, `services/api/src/orders/application/use-cases/cancel-get-order.use-case.spec.ts` y `services/api/src/orders/application/use-cases/order-results-whitelist.spec.ts`. Suma `CancelOrderCommand { orderId }` y `GetOrderQuery { orderId: string; paidOnly: boolean }` a `order.dtos.ts`.
-  - Hace (D6; D7 «Resultados sin datos personales»; D11 y P5):
-    - `CancelOrderUseCase`: `modify(id, (o) => o.cancel(now))` y el resultado (`settled: true`).
-    - `GetOrderUseCase`: si el id no es un uuid, no existe, o `paidOnly` y el pedido no está `PAID`, lanza `OrderNotFoundError`. Si no, devuelve el resultado.
-  - Pruebas:
-    - `cancel-get-order.use-case.spec.ts`: OL «Cancel twice»; OL «Cancel a paid order» (conflicto); parte de aplicación de OL «Dispatch reads an unpaid order» (`paidOnly` y `RESERVED` dan `OrderNotFoundError`, igual que un id inexistente).
-    - `order-results-whitelist.spec.ts`, OL «No personal keys in results»: crea, confirma, cancela y consulta con los casos de uso. Todas las claves de cada resultado, y de cada línea, están en `ORDER_RESULT_KEYS` y `ORDER_LINE_RESULT_KEYS` e incluyen `customerId`. Una función recursiva recorre cada resultado, también los objetos anidados, y no encuentra ninguna de las claves `phone`, `name`, `customerName`, `customerPhone` ni `recipientName`.
+- [ ] 10.5 [application] `CancelOrderUseCase`, `GetOrderUseCase` y la lista blanca de resultados.
+  - Archivos: crea `services/api/src/orders/application/use-cases/cancel-order.use-case.ts`, `services/api/src/orders/application/use-cases/get-order.use-case.ts`, `services/api/src/orders/application/use-cases/cancel-get-order.use-case.spec.ts` y `services/api/src/orders/application/use-cases/order-results-whitelist.spec.ts`. Suma `CancelOrderCommand { orderId }` y `GetOrderQuery { orderId: string; onlyPaid: boolean }`.
+  - Hace (D6 «Cancelar»; D11): `CancelOrderUseCase` lee con `listByHolder` y en un `modify` concilia y aplica `cancel`. `GetOrderUseCase` lanza `OrderNotFoundError` si el id no es un uuid, no existe, o `onlyPaid` y el pedido no está `PAID`.
+  - Pruebas: OL «Cancel twice»; OL «Cancel a paid order»; parte de aplicación de OL «Dispatch reads an unpaid order»; OL «No personal keys in results» (recorre cada resultado, también los objetos anidados, y no aparece `phone`, `name`, `customerName`, `customerPhone` ni `recipientName`, y sí `customerId`).
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases`; 2) el hook.
-  - Depende de: 10.3.
+  - Depende de: 10.4.
 
-- [ ] 10.5 [application] `GetOrderContactUseCase` y `ListOpenOrdersByCustomerUseCase`.
+- [ ] 10.6 [application] `GetOrderContactUseCase` y `ListOpenOrdersByCustomerUseCase`.
   - Archivos: crea `services/api/src/orders/application/use-cases/get-order-contact.use-case.ts`, `services/api/src/orders/application/use-cases/list-open-orders-by-customer.use-case.ts` y `services/api/src/orders/application/use-cases/customer-orders.use-cases.spec.ts`.
-  - Hace (D7):
-    - `GetOrderContactUseCase.execute(orderId)` devuelve `{ customerPhone: string; customerName: string | null; recipientName: string | null }`: lee el pedido (`OrderNotFoundError` si no existe), la clienta con `CustomerDirectoryPort.find` y el `recipientName` del pedido. Solo lo usan las rutas del personal (D7 «Resultados sin datos personales»).
-    - `ListOpenOrdersByCustomerUseCase.execute(customerId)` devuelve `OrderResult[]` de `findOpenByCustomer`. No tiene ruta HTTP.
-  - Pruebas: OL «Open orders only» (con uno `RESERVED`, uno `PAID` y uno `EXPIRED`, devuelve solo el `RESERVED`, sin `phone` ni `name`); «el contacto devuelve el teléfono y el nombre de la clienta y el nombre de quien recibe»; «un pedido desconocido da OrderNotFoundError».
+  - Hace (D7): `GetOrderContactUseCase.execute(orderId)` devuelve `{ customerPhone, customerName, recipientName }`; `ListOpenOrdersByCustomerUseCase.execute(customerId)` devuelve los `RESERVING`, `RESERVED` y `CONFIRMING` sin datos personales.
+  - Pruebas: OL «Open orders only»; «el contacto trae el teléfono y el nombre de la clienta y el nombre de quien recibe».
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/customer-orders.use-cases.spec.ts`; 2) el hook.
-  - Depende de: 10.4.
-
-- [ ] 10.6 [application] `ApplyReservationFactUseCase`.
-  - Archivos: crea `services/api/src/orders/application/use-cases/apply-reservation-fact.use-case.ts` y `services/api/src/orders/application/use-cases/apply-reservation-fact.use-case.spec.ts`. Suma `ApplyReservationFactCommand` (los campos de `ReservationFact`) a `order.dtos.ts`.
-  - Hace (D6 «Suscriptores»: solo marca líneas y cambia el estado, nunca congela): `modify(holderRef, (o) => o.applyFact(fact, now), now)`. Si el pedido no existe, termina sin error.
-  - Pruebas:
-    - OL «Repeated fact» (`modify` dos veces con el mismo `activated` publica un solo `order.reserved`);
-    - SE «Reservation fact delivered twice»;
-    - OL «Fact from a previous attempt»;
-    - parte de aplicación de OL «Reservation activated after cancelling»;
-    - «un holderRef desconocido no lanza».
-  - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/apply-reservation-fact.use-case.spec.ts`; 2) el hook.
-  - Depende de: 10.4.
-
-- [ ] 10.7 [application] `ReconcileTransitOrdersUseCase`, la conciliación de pedidos en tránsito.
-  - Archivos: crea `services/api/src/orders/application/use-cases/reconcile-transit-orders.use-case.ts` y `services/api/src/orders/application/use-cases/reconcile-transit-orders.use-case.spec.ts`.
-  - Hace (D6 «Conciliación de pedidos en tránsito» y fila «Conciliación, sin resolver»):
-    - `execute(): Promise<{ reconciled: number }>`: `findInTransitSince(now - reservingTimeoutSeconds * 1000, now - confirmingTimeoutSeconds * 1000, 100)`.
-    - Para cada id:
-      - lee el pedido y llama a `reservations.statusOf` con el `reservationId` vigente de cada línea;
-      - aplica por `modify` el hecho que corresponde a cada vista: `ACTIVE` da `activated`, `SOLD` da `sold`, `RELEASED` da `released`, `EXPIRED` da `expired` y `REJECTED` da `rejected` con su `rejectReason`. `FROZEN` y las reservas sin fila no dan hecho. Son los mismos hechos idempotentes que llegan por evento (`order.applyFact`, tareas 8.6 y 8.7);
-      - si después de eso el pedido sigue `RESERVING`, llama a `order.timeOutReserving(now)` en el mismo `modify`. Un `CONFIRMING` con reservas vivas no cambia: lo resuelve el vencimiento del congelamiento.
-    - El conciliador (tarea 11.10) repite si `reconciled === 100`.
-  - Pruebas, con `FakeClock`:
-    - OL «Reservation command never answered»: a los 119 s en `RESERVING` no cambia; a los 121 s queda `EXPIRED` con `RESERVING_TIMEOUT`, con `order.expired` y `order.attention_required`, y `ListOpenOrdersByCustomerUseCase` ya no lo lista (deja de contar para el tope).
-    - Parte de aplicación de OL «Sales applied but the fact was lost»: un `CONFIRMING` cuyas reservas `FakeOrderReservations` muestra `SOLD`, a los 121 s queda `PAID` con `order.paid`.
-    - OL «Confirming with live reservations waits»: un `CONFIRMING` con reservas `FROZEN` no cambia.
-    - OL «At most 100 per pass»: 150 pedidos atascados en `RESERVING` dan `reconciled` 100 y después 50.
-    - «un RESERVING cuya reserva figura ACTIVE pasa a RESERVED en lugar de vencer».
-  - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/reconcile-transit-orders.use-case.spec.ts`; 2) el hook.
   - Depende de: 10.5.
+
+- [ ] 10.7 [application] `ReconcileOpenOrdersUseCase`, la conciliación periódica.
+  - Archivos: crea `services/api/src/orders/application/use-cases/reconcile-open-orders.use-case.ts` y `services/api/src/orders/application/use-cases/reconcile-open-orders.use-case.spec.ts`.
+  - Hace (D6 «Conciliación periódica»): `execute(afterId: string | null): Promise<{ ids: string[]; lastId: string | null; errors: { orderId; error }[] }>`: `findForReconciliation(afterId, now - expiredWatchSeconds * 1000, 100)` y `ReconcileOrderUseCase` para cada id. Un error se guarda en `errors` y la pasada sigue. El cursor lo guarda `OrdersReconciler` (tarea 11.10).
+  - Pruebas, con `FakeClock`: OL «Reservation command never answered» en la parte de aplicación (120 s en `RESERVING` sin filas: `EXPIRED` con `RESERVING_TIMEOUT` y `release` con las reservas sin fila; deja de contar para el tope); OL «Sales applied but the notice was lost» en la parte de aplicación; OL «Confirming with live reservations waits»; OL «Expired orders are watched for a while» (899 s sí, 900 s no); OL «At most 100 per pass, evenly» (150 `RESERVED`: 100, 50 y luego desde el principio); parte de aplicación de OL «An error does not stop the pass» (el fake de reservas lanza para el segundo).
+  - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/reconcile-open-orders.use-case.spec.ts`; 2) el hook.
+  - Depende de: 10.6.
 
 - [ ] 10.8 [application] `IssueCartUseCase`.
   - Archivos: crea `services/api/src/orders/application/dtos/cart.dtos.ts`, `services/api/src/orders/application/use-cases/issue-cart.use-case.ts` y `services/api/src/orders/application/use-cases/issue-cart.use-case.spec.ts`.
-  - Hace (D9):
-    - `IssueCartCommand { lines: { variantId: string; units: number }[]; ref: string | null }` e `IssueCartResult { code: string; expiresAt: Date }`.
-    - `execute`:
-      1. valida el `ref` (`FieldValidationError` en `ref`);
-      2. `Cart.issue` valida el tamaño con `cartMaxLines`, `cartMaxUnits` y `cartTtlSeconds`;
-      3. `pricing.price(ids)`: una variante ausente o no publicada da `FieldValidationError` en `lines.<i>.variantId`;
-      4. `carts.purgeExpired(now, 100)`;
-      5. genera el código e `insert`; si choca, reintenta hasta 3 veces más (4 intentos en total, D9 «Código») y, si los cuatro chocan, lanza `Error` sin guardar nada.
-    - No recibe precios: el comando no tiene ese campo.
-  - Pruebas:
-    - CC «Cart issued» (2 variantes publicadas con `ref` `live-nov`: código de 8 caracteres, vencimiento a 24 h y el carrito guarda el `ref`);
-    - CC «Empty cart», CC «Unpublished variant», CC «Unknown variant», CC «Cart too large» y CC «Invalid ref» (422, sin carrito guardado);
-    - parte de aplicación de CC «Purge on issue»;
-    - CC «Code collision is retried»: con `collideNext(2)` el carrito se emite con el tercer código; con `collideNext(4)` la emisión falla y no queda ningún carrito.
+  - Hace (D9): valida `ref` y tamaño (422 en `ref` y `lines`); `pricing.price`: ausente, inactiva o no publicada da 422 en `lines[i].variantId`; después de validar y antes de insertar, `purgeExpired(now, 100)`; genera e `insert`, y reintenta hasta 3 veces (4 intentos); si los cuatro chocan, lanza `CartCodeUnavailableError` sin guardar nada. Devuelve `{ code, expiresAt }`.
+  - Pruebas: CC «Cart issued»; CC «Empty cart»; CC «Unpublished variant»; CC «Variant of an inactive category»; CC «Inactive variant of a published product»; CC «Unknown variant»; CC «Cart too large»; CC «Invalid ref»; CC «Code collision is retried» (`CollidingCartsRepository` con 2); CC «Every attempt collides» (con 4: `CartCodeUnavailableError` y ningún carrito); parte de aplicación de CC «Purge on issue».
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/issue-cart.use-case.spec.ts`; 2) el hook.
   - Depende de: 9.5, 9.1.
 
 - [ ] 10.9 [application] `ReadCartUseCase`.
   - Archivos: crea `services/api/src/orders/application/use-cases/read-cart.use-case.ts` y `services/api/src/orders/application/use-cases/read-cart.use-case.spec.ts`. Amplía `cart.dtos.ts`.
-  - Hace (D7 «`ReadCart` y el agente»; D9 «`GET /carts/:code`»):
-    - `ReadCartResult` es una de cuatro formas: `{ status: 'NOT_FOUND' }`, `{ status: 'EXPIRED' }`, `{ status: 'CONSUMED'; orderId: string }` o `{ status: 'ACTIVE'; lines: CartLineResult[]; ref: string | null; expiresAt: Date }`.
-    - `CartLineResult { variantId; productName; size; color; sku; priceCents; units; subtotalCents; available; enough: boolean }`, calculado en ese momento con `CatalogPricingPort`.
-    - Un código mal formado responde `NOT_FOUND`. Leer no consume.
-  - Pruebas:
-    - CC «Read twice before reserving» (dos lecturas y después `PlaceOrderUseCase` con el código crea el pedido con esas líneas);
-    - CC «Unknown code»;
-    - CC «Consumed code tells its order»;
-    - CC «Ambiguous letters»;
-    - parte de aplicación de CC «Altered price ignored» (la línea muestra el precio del servidor);
-    - CC «Expired code» al leer (con `FakeClock` avanzado más de 24 h, da `EXPIRED`).
+  - Hace (D7 «`ReadCart` y el agente»; D9 «`GET /carts/:code`»): `{ status: 'NOT_FOUND' }`, `{ status: 'EXPIRED' }`, `{ status: 'CONSUMED', orderId }` o `{ status: 'ACTIVE', lines, ref, expiresAt }`, con cada línea (`variantId`, `productName`, `size`, `color`, `sku`, `units`, `priceCents`, `subtotalCents`, `available`, `enough`) recalculada en cada lectura. Un código mal formado da `NOT_FOUND`. Leer no consume.
+  - Pruebas: CC «Read twice before reserving»; CC «Line details»; CC «Availability changes between reads»; CC «Unknown code»; CC «Consumed code tells its order»; CC «Ambiguous letters»; parte de aplicación de CC «Altered price ignored»; CC «Expired code» al leer (con `FakeClock`).
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/read-cart.use-case.spec.ts`; 2) el hook.
   - Depende de: 10.8, 10.2.
+
 
 ## 11. Infraestructura del pedido
 
 - [ ] 11.1 [infrastructure] `TypeOrmCartsRepository` y el esqueleto de `OrdersModule`.
-  - Archivos: crea `services/api/src/orders/infrastructure/persistence/typeorm-carts.repository.ts`, `services/api/src/orders/orders.module.ts`, `services/api/test/orders/orders-sql.ts` (ayudas `insertCustomer(db)`, que devuelve el id, e `insertOrderVariant(db)`, que usa `insertVariant`) y `services/api/test/orders/typeorm-orders.e2e-spec.ts`. Modifica `services/api/src/app.module.ts` (agrega `OrdersModule` a `imports`).
-  - Hace (D9; tabla de contratos, fila `CartsRepository`):
-    - `insert`: `INSERT INTO carts (code, lines, ref, expires_at, created_at) VALUES ($1, $2::jsonb, $3, $4, $5) ON CONFLICT (code) DO NOTHING RETURNING code`; devuelve `true` si insertó.
-    - `purgeExpired(now, limit)`: `DELETE FROM carts WHERE ctid IN (SELECT ctid FROM carts WHERE expires_at <= $1 AND consumed_at IS NULL LIMIT $2)`; devuelve las filas borradas.
-    - `findByCode`: `SELECT`.
-    - `OrdersModule` empieza con `providers: [{ provide: CARTS_REPOSITORY, useClass: TypeOrmCartsRepository }]`.
-  - Pruebas: `typeorm-orders.e2e-spec.ts` corre `cartsRepositoryContract('TypeORM + Postgres', …)`, con `truncateAll` en la fábrica y `consume` por SQL. Incluye CC «Purge on issue» en Postgres.
+  - Archivos: crea `services/api/src/orders/infrastructure/persistence/typeorm-carts.repository.ts`, `services/api/src/orders/orders.module.ts`, `services/api/test/orders/orders-sql.ts` (`insertCustomer(db)` e `insertOrderVariant(db)`) y `services/api/test/orders/typeorm-orders.e2e-spec.ts`. Modifica `services/api/src/app.module.ts` (agrega `OrdersModule`).
+  - Hace (D9): `insert`: `INSERT INTO carts (code, lines, ref, expires_at, created_at) VALUES ($1, $2::jsonb, $3, $4, $5) ON CONFLICT (code) DO NOTHING RETURNING code`; `purgeExpired(now, limit)`: `DELETE FROM carts WHERE ctid IN (SELECT ctid FROM carts WHERE expires_at <= $1 AND consumed_at IS NULL LIMIT $2)`; `findByCode`: `SELECT`. `OrdersModule` empieza con `{ provide: CARTS_REPOSITORY, useClass: TypeOrmCartsRepository }`.
+  - Pruebas: `typeorm-orders.e2e-spec.ts` corre `cartsRepositoryContract('TypeORM + Postgres', …)` con `truncateAll` en la fábrica.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts`; 2) el hook.
   - Depende de: 9.1, 2.2.
 
 - [ ] 11.2 [infrastructure] `TypeOrmOrdersRepository`: filas, conversión y `create` sin guardas.
-  - Archivos: crea `services/api/src/orders/infrastructure/persistence/order.rows.ts` (`OrderRow`, `OrderLineRow`, `toOrder(row, lines)` y los parámetros de `INSERT`/`UPDATE`) y `services/api/src/orders/infrastructure/persistence/typeorm-orders.repository.ts`. Modifica `orders.module.ts` (provider `{ provide: ORDERS_REPOSITORY, useClass: TypeOrmOrdersRepository }`) y amplía `typeorm-orders.e2e-spec.ts`.
-  - Hace (D6 «Acciones directas»):
-    - `create` corre en un `dataSource.transaction`:
-      - inserta el pedido con `RETURNING number` y llama a `order.assignNumber(Number(number))`, porque `bigint` llega como texto;
-      - inserta las líneas;
-      - publica cada evento de `order.pullEvents()` con `EventOutbox.publish(manager, { type, aggregateId, payload, occurredAt })`, con el mismo `manager`.
-    - En esta tarea `create` lanza `new Error('guardas: tarea 11.3')` si la guarda trae algo que no sea nulo.
-    - `findByIdempotencyKey`, `modify`, `findById`, `findOpenByCustomer` y `findInTransitSince` lanzan `new Error('no implementado: tarea 11.4')` hasta la tarea 11.4. La clase implementa el puerto entero, así que compila.
-  - Pruebas: `typeorm-orders.e2e-spec.ts` corre `ordersCreateContract('TypeORM + Postgres', …)`, con un mundo que usa `insertCustomer`, `insertOrderVariant` y `SELECT type, payload FROM domain_events WHERE aggregate_id = $1 ORDER BY seq`.
+  - Archivos: crea `services/api/src/orders/infrastructure/persistence/order.rows.ts` y `services/api/src/orders/infrastructure/persistence/typeorm-orders.repository.ts`. Modifica `orders.module.ts` (`ORDERS_REPOSITORY`) y amplía `typeorm-orders.e2e-spec.ts`.
+  - Hace (D6 «Acciones directas»): `create` en una transacción inserta el pedido con `RETURNING number`, `assignNumber(Number(number))`, inserta las líneas (con `reject_reason`) y publica `pullEvents()` con `EventOutbox.publish` y el mismo `manager`. En esta tarea la búsqueda de la clave, el tope y el código (pasos 1 a 3 de D8) lanzan `new Error('tarea 11.3')` si la guarda los pide salvo la clave nueva; los otros seis métodos lanzan `new Error('no implementado: tarea 11.4')`.
+  - Pruebas: corre `ordersCreateContract('TypeORM + Postgres', …)` salvo el caso de `findByIdempotencyKey`, que se activa en 11.4.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts`; 2) el hook.
   - Depende de: 11.1, 9.2.
 
 - [ ] 11.3 [infrastructure] `create` con candados, tope y consumo del código.
   - Archivos: modifica `typeorm-orders.repository.ts` (`create`) y amplía `typeorm-orders.e2e-spec.ts`.
-  - Hace (D8 «Orden de los pasos en `OrdersRepository.create`»), todo en la misma transacción y con funciones de 25 líneas como máximo:
-    1. Si llega clave: `SELECT pg_advisory_xact_lock($1, hashtext($2))` con `NS_ORDER_IDEMPOTENCY` (de `advisory-locks.ts`) y la clave. Después busca `SELECT … FROM orders WHERE idempotency_key = $1`. Si existe, compara `request_hash`: si es igual, devuelve `{ order, replayed: true }`; si no, lanza `OrderIdempotencyConflictError`.
-    2. Si `pairLimit` no es nulo: `pg_advisory_xact_lock(NS_ORDER_CUSTOMER, hashtext(customerId))`. Después `SELECT COALESCE(SUM(l.units), 0)::int AS units FROM order_lines l JOIN orders o ON o.id = l.order_id WHERE o.customer_id = $1 AND o.status IN ('RESERVING','RESERVED','CONFIRMING')`. Si esas unidades más las del pedido nuevo pasan `pairLimit`, lanza `PairLimitExceededError`.
-    3. Si hay código: `UPDATE carts SET consumed_at = $2, order_id = $3 WHERE code = $1 AND consumed_at IS NULL AND expires_at > $2 RETURNING code`. Si no actualiza, lee `consumed_at` y `expires_at` y lanza `CartCodeConsumedError`, `CartCodeExpiredError` o `CartCodeNotFoundError`.
-    4. Inserta, como en la tarea 11.2.
-    - Si el `INSERT` falla por `UQ_orders_idempotency` (código `23505`), lo trata como el paso 1: vuelve a leer y devuelve el pedido, o lanza el conflicto.
-  - Pruebas: `typeorm-orders.e2e-spec.ts` corre `ordersGuardContract('TypeORM + Postgres', …)`, con todos sus casos contra Postgres:
-    - OL «Third simultaneous pair from the same phone», a nivel de repositorio;
-    - CC «Two orders with the same code at once», a nivel de repositorio;
-    - «la misma clave a la vez con el mismo código».
+  - Hace (D8 «Orden de los pasos en `OrdersRepository.create`»), en la misma transacción:
+    1. `SELECT pg_advisory_xact_lock($1, hashtext($2))` con `NS_ORDER_IDEMPOTENCY` y la clave; busca la clave; misma huella devuelve `{ order, replayed: true }`, otra lanza `OrderIdempotencyConflictError`.
+    2. Si `pairLimit` no es nulo: `pg_advisory_xact_lock(NS_ORDER_CUSTOMER, hashtext(customerId))` y `SELECT COALESCE(SUM(l.units), 0)::int FROM order_lines l JOIN orders o ON o.id = l.order_id WHERE o.customer_id = $1 AND o.status IN ('RESERVING','RESERVED','CONFIRMING')`; si con el pedido se pasa, `PairLimitExceededError`.
+    3. Si hay código: `UPDATE carts SET consumed_at = $now, order_id = $pedido WHERE code = $1 AND consumed_at IS NULL AND expires_at > $now`; sin filas, lee y lanza `CartCodeConsumedError`, `CartCodeExpiredError` o `CartCodeNotFoundError`.
+    4. Inserta. Un fallo por `UQ_orders_idempotency` (`23505`) se trata como el paso 1.
+  - Pruebas: corre `ordersGuardContract('TypeORM + Postgres', …)` con todos sus casos.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts`; 2) el hook.
   - Depende de: 11.2, 1.4.
 
-- [ ] 11.4 [infrastructure] `modify`, `findByIdempotencyKey` y las lecturas de pedidos.
+- [ ] 11.4 [infrastructure] `modify<T>` y las lecturas de pedidos.
   - Archivos: modifica `typeorm-orders.repository.ts` y amplía `typeorm-orders.e2e-spec.ts`.
-  - Hace:
-    - `modify(id, fn, now)` corre en una transacción:
-      - lee `SELECT * FROM orders WHERE id = $1 FOR UPDATE` y sus líneas; si no existe, `OrderNotFoundError`;
-      - aplica `fn(order)` y escribe `UPDATE orders SET … , status_since = …, updated_at = $now` (la entidad ya movió `statusSince` si cambió el estado);
-      - actualiza `reservation_id` y `reservation_status` de cada línea con `UPDATE order_lines … WHERE order_id = $1 AND line_no = $2`;
-      - publica `pullEvents()` con el mismo `manager`;
-      - devuelve el pedido.
-    - `findById`: pedido y líneas, dos consultas.
-    - `findOpenByCustomer`: `status IN ('RESERVING','RESERVED','CONFIRMING')`.
-    - `findByIdempotencyKey(key)`: `SELECT … FROM orders WHERE idempotency_key = $1` y sus líneas.
-    - `findInTransitSince(reservingBefore, confirmingBefore, limit)`: `SELECT id FROM orders WHERE (status = 'RESERVING' AND status_since <= $1) OR (status = 'CONFIRMING' AND status_since <= $2) ORDER BY status_since LIMIT $3`. Usa el índice `IDX_orders_transit`.
-  - Pruebas: `typeorm-orders.e2e-spec.ts` corre `ordersModifyContract('TypeORM + Postgres', …)`, con «carrera entre un hecho y Confirmar pago» y OL «Open orders only» contra Postgres.
+  - Hace («Puertos nuevos y firmas»): `modify<T>` en una transacción con `SELECT … FOR UPDATE` (sin fila, `OrderNotFoundError`), `fn`, `UPDATE orders` (con `status_since`), `UPDATE order_lines` por línea (`reservation_id`, `reservation_status`, `reject_reason`), publica `pullEvents()` y devuelve `{ order, result }`. `findByIdempotencyKey`, `findById`, `findOpenByCustomer`, `findIdByReservationId` (`SELECT order_id FROM order_lines WHERE reservation_id = $1`) y `findForReconciliation(afterId, expiredSince, limit)`: `SELECT id FROM orders WHERE ($1::uuid IS NULL OR id > $1) AND (status IN ('RESERVING','RESERVED','CONFIRMING') OR (status = 'EXPIRED' AND status_since > $2)) ORDER BY id LIMIT $3`, por el índice `IDX_orders_reconcile`.
+  - Pruebas: corre `ordersModifyContract('TypeORM + Postgres', …)` y el caso de `findByIdempotencyKey` de `ordersCreateContract`.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts`; 2) el hook.
   - Depende de: 11.3, 9.3.
 
 - [ ] 11.5 [infrastructure] `SqlCatalogPricing`.
-  - Archivos: crea `services/api/src/orders/infrastructure/persistence/sql-catalog-pricing.ts`. Modifica `orders.module.ts` (provider `{ provide: CATALOG_PRICING, useClass: SqlCatalogPricing }`) y amplía `typeorm-orders.e2e-spec.ts`.
-  - Hace (D9 «Precio y disponibilidad»): una sola consulta de solo lectura, sin N+1:
-    - `SELECT v.id, v.sku, p.name AS product_name, v.size, v.color, v.price_cents, COALESCE(s.on_hand - s.reserved, 0) AS available, (v.active AND ${PUBLISHED}) AS published FROM product_variants v JOIN products p ON p.id = v.product_id JOIN categories c ON c.id = p.category_id LEFT JOIN stock_levels s ON s.variant_id = v.id WHERE v.id = ANY($1::uuid[])`;
-    - `PUBLISHED` viene de `src/catalog/infrastructure/persistence/published.sql.ts` (tarea 1.5). Un adaptador de infraestructura puede importarlo (D1).
-    - Los ids que no son uuid se descartan antes de consultar.
-  - Pruebas: `typeorm-orders.e2e-spec.ts` corre `catalogPricingContract('SQL + Postgres', …)`, con variantes y stock sembrados por SQL. Caso propio «una consulta por llamada»: con `vi.spyOn(dataSource, 'query')`, `price` de 1 y de 5 variantes hace exactamente 1 llamada cada vez (N17; patrón de ARCHITECTURE.md §16).
+  - Archivos: crea `services/api/src/orders/infrastructure/persistence/sql-catalog-pricing.ts`. Modifica `orders.module.ts` (`CATALOG_PRICING`) y amplía `typeorm-orders.e2e-spec.ts`.
+  - Hace (D9): una consulta: `SELECT v.id, v.sku, p.name AS product_name, v.size, v.color, v.price_cents, COALESCE(s.on_hand - s.reserved, 0) AS available, (v.active AND ${PUBLISHED}) AS published FROM product_variants v JOIN products p ON p.id = v.product_id JOIN categories c ON c.id = p.category_id LEFT JOIN stock_levels s ON s.variant_id = v.id WHERE v.id = ANY($1::uuid[])`, con `PUBLISHED` de `published.sql.ts` y la variante pedida activa. Los ids que no son uuid se descartan antes.
+  - Pruebas: corre `catalogPricingContract('SQL + Postgres', …)`; «una consulta por llamada» con `vi.spyOn(dataSource, 'query')` para 1 y 5 variantes.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts`; 2) el hook.
   - Depende de: 11.1, 9.5, 1.5.
 
 - [ ] 11.6 [infrastructure] `InventoryOrderReservationsAdapter`.
-  - Archivos: crea `services/api/src/orders/infrastructure/inventory/inventory-order-reservations.adapter.ts`. Modifica `orders.module.ts` (`imports: [InventoryModule]` y provider `{ provide: ORDER_RESERVATIONS, useClass: InventoryOrderReservationsAdapter }`) y amplía `typeorm-orders.e2e-spec.ts`.
-  - Hace (D3 «Puerto en `orders`»; D1 «Dependencias entre módulos»):
-    - Inyecta `FreezeHolderReservationsUseCase` y `GetReservationStatusUseCase`, que exporta `InventoryModule` (tarea 6.7). No usa el repositorio de `inventory`, que no se exporta.
-    - `freezeAll(orderId, ids, now)` llama a `FreezeHolderReservationsUseCase.execute({ holderRef: orderId, reservationIds: ids, now })`; el plazo lo pone inventario.
-    - `statusOf` llama a `GetReservationStatusUseCase.execute(ids)` y convierte las vistas, con `rejectReason`.
-  - Pruebas: `typeorm-orders.e2e-spec.ts` corre `orderReservationsContract('inventario + Postgres', …)`, con las reservas sembradas por `insertReservation` (`test/inventory/inventory-sql.ts`).
+  - Archivos: crea `services/api/src/orders/infrastructure/inventory/inventory-order-reservations.adapter.ts`. Modifica `orders.module.ts` (`imports: [InventoryModule]`, `ORDER_RESERVATIONS`) y amplía `typeorm-orders.e2e-spec.ts`.
+  - Hace (D3): `listByHolder` llama a `ListHolderReservationsUseCase` y convierte a `ReservationSnapshot`; `freezeAll(holderRef, ids, now)` llama a `FreezeHolderReservationsUseCase`. No usa el repositorio de inventario.
+  - Pruebas: corre `orderReservationsContract('inventario + Postgres', …)` con reservas sembradas por `insertReservation`.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts`; 2) el hook.
   - Depende de: 11.1, 9.4, 6.7.
 
 - [ ] 11.7 [infrastructure] `CustomersDirectoryAdapter`.
-  - Archivos: crea `services/api/src/orders/infrastructure/customers/customers-directory.adapter.ts`. Modifica `orders.module.ts` (`imports: [CustomersModule]` y provider `{ provide: CUSTOMER_DIRECTORY, useClass: CustomersDirectoryAdapter }`) y amplía `typeorm-orders.e2e-spec.ts`.
-  - Hace (D10; D1):
-    - `register` llama a `RegisterCustomerUseCase` y traduce `InvalidPhoneNumberError` a `FieldValidationError([{ field: 'customer.phone', message }])` e `InvalidCustomerNameError` a `field: 'customer.name'`.
-    - `find(id)` llama a `FindCustomerUseCase`, que `CustomersModule` exporta («Puertos nuevos y firmas», `CustomerDirectoryPort`).
-  - Pruebas: `typeorm-orders.e2e-spec.ts` corre `customerDirectoryContract('clientas + Postgres', …)`.
+  - Archivos: crea `services/api/src/orders/infrastructure/customers/customers-directory.adapter.ts`. Modifica `orders.module.ts` (`imports: [CustomersModule]`, `CUSTOMER_DIRECTORY`) y amplía `typeorm-orders.e2e-spec.ts`.
+  - Hace (D10): `register` con `RegisterCustomerUseCase`, que traduce `InvalidPhoneNumberError` a `FieldValidationError` en `customer.phone` y `InvalidCustomerNameError` en `customer.name`; `find` con `FindCustomerUseCase`.
+  - Pruebas: corre `customerDirectoryContract('clientas + Postgres', …)`.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts`; 2) el hook.
   - Depende de: 11.1, 9.4, 7.3.
 
-- [ ] 11.8 [infrastructure] `PollingSettleWaiter`, `ORDER_SETTINGS` y el reloj del módulo.
-  - Archivos: crea `services/api/src/orders/infrastructure/settle/polling-settle-waiter.ts` y `services/api/src/orders/infrastructure/settle/polling-settle-waiter.spec.ts`. Modifica `orders.module.ts` y amplía `typeorm-orders.e2e-spec.ts`.
-  - Hace (D7; D12):
-    - `PollingSettleWaiter`, con `constructor(@Inject(ORDERS_REPOSITORY) orders, @Inject(CLOCK) clock, @Inject(ORDER_SETTINGS) settings, @Optional() @Inject(SETTLE_SLEEP) sleep?: (ms: number) => Promise<void>)`. `SETTLE_SLEEP` es un `Symbol` del mismo archivo; por defecto, una espera con `setTimeout`.
-    - `waitUntil`: lee el pedido; si `settled(status)` o si `clock.now()` ya pasó `inicio + timeoutMs`, lo devuelve; si no, espera `settings.settlePollMs` y repite.
-    - `OrdersModule` suma:
-      - `imports: [ClockModule]`;
-      - `{ provide: ORDER_SETTINGS, inject: [ConfigService], useFactory }`, que arma `{ maxPairsPerCustomer: ORDER_MAX_PAIRS_PER_CUSTOMER, settleWaitMs: ORDER_SETTLE_WAIT_MS, settlePollMs: 100, reservingTimeoutSeconds: ORDER_RESERVING_TIMEOUT_SECONDS, confirmingTimeoutSeconds: ORDER_CONFIRMING_TIMEOUT_SECONDS, cartMaxLines: CART_MAX_LINES, cartMaxUnits: CART_MAX_UNITS, cartTtlSeconds: CART_TTL_SECONDS }`;
-      - `{ provide: SETTLE_WAITER, useClass: PollingSettleWaiter }`.
-  - Pruebas:
-    - `polling-settle-waiter.spec.ts` corre `settleWaiterContract` contra `PollingSettleWaiter`, con `InMemoryOrdersRepository`, `FakeClock` y un `sleep` que avanza el reloj. Casos propios: «sondea cada settlePollMs hasta que el pedido cambia» (el `sleep` cambia el estado en la tercera llamada y hay tres lecturas); «se rinde al pasar timeoutMs».
-    - `typeorm-orders.e2e-spec.ts` corre `settleWaiterContract('Polling + Postgres', …)` con `TypeOrmOrdersRepository`.
+- [ ] 11.8 [infrastructure] `PollingSettleWaiter`, `SETTLE_TIMER`, `ORDER_SETTINGS` y el reloj del módulo.
+  - Archivos: crea `services/api/src/orders/infrastructure/settle/polling-settle-waiter.ts`, `services/api/src/orders/infrastructure/settle/settle-timer.ts` (`SETTLE_TIMER` y la implementación con `setTimeout` de `node:timers/promises`) y `services/api/src/orders/infrastructure/settle/polling-settle-waiter.spec.ts`. Modifica `orders.module.ts` y amplía `typeorm-orders.e2e-spec.ts`.
+  - Hace (D7 «Cómo espera `PollingSettleWaiter`»; D12): lee con `findById`; si `settled` o `clock.now() >= inicio + timeoutMs`, devuelve; si no, `timer.sleep(settlePollMs)`. `OrdersModule` suma `ClockModule`, `ORDER_SETTINGS` con `useFactory` (`settlePollMs: 100`, `expiredWatchSeconds` de `RESERVATION_CONFIRM_HOLD_SECONDS`, los demás de sus variables), `SETTLE_TIMER` y `SETTLE_WAITER`.
+  - Pruebas: `polling-settle-waiter.spec.ts` corre `settleWaiterContract` con `InMemoryOrdersRepository`, `FakeClock` y el temporizador de prueba; `typeorm-orders.e2e-spec.ts` lo corre con `TypeOrmOrdersRepository`.
   - Verifica: 1) `pnpm --dir services/api test src/orders/infrastructure/settle/polling-settle-waiter.spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts`; 3) el hook.
   - Depende de: 11.4, 9.5, 1.3.
 
 - [ ] 11.9 [infrastructure] Cableado de `OrdersModule` con sus casos de uso.
-  - Archivos: modifica `services/api/src/orders/orders.module.ts` (agrega los diez casos de uso a `providers`). Crea `services/api/test/orders/orders-wiring.e2e-spec.ts`.
-  - Hace (D1; Ubicación, `orders`): registra `PlaceOrderUseCase`, `ConfirmPaymentUseCase`, `CancelOrderUseCase`, `ApplyReservationFactUseCase`, `ReconcileTransitOrdersUseCase`, `GetOrderUseCase`, `GetOrderContactUseCase`, `ListOpenOrdersByCustomerUseCase`, `IssueCartUseCase` y `ReadCartUseCase`. `orders` importa `InventoryModule` y `CustomersModule`, y ninguno de los dos importa `orders`.
-  - Pruebas: `orders-wiring.e2e-spec.ts`:
-    - `app.get` resuelve los diez casos de uso y `ORDERS_REPOSITORY`, `CARTS_REPOSITORY`, `ORDER_RESERVATIONS`, `CUSTOMER_DIRECTORY`, `CATALOG_PRICING`, `SETTLE_WAITER`, `ORDER_SETTINGS` y `CLOCK`.
-    - Con `startApp()`, `ORDER_SETTINGS` es `{ maxPairsPerCustomer: 2, settleWaitMs: 0, settlePollMs: 100, reservingTimeoutSeconds: 120, confirmingTimeoutSeconds: 120, cartMaxLines: 10, cartMaxUnits: 10, cartTtlSeconds: 86400 }`; `settleWaitMs` es 0 por `useTestDatabase`.
-    - Con `startApp({ env: { ORDER_SETTLE_WAIT_MS: '5000' } })`, `settleWaitMs` es 5000.
-    - Llamar a `app.get(PlaceOrderUseCase).execute(...)` con una variante sembrada da un pedido `RESERVING`.
-    - OL «Shorter wait per call»: con `ORDER_SETTLE_WAIT_MS` en 5000 y la cola apagada, `execute({ …, maxWaitMs: 0 })` devuelve `RESERVING` en menos de 1000 ms.
+  - Archivos: modifica `orders.module.ts` y crea `services/api/test/orders/orders-wiring.e2e-spec.ts`.
+  - Hace (D1; Ubicación, `orders`): registra `PlaceOrderUseCase`, `ConfirmPaymentUseCase`, `CancelOrderUseCase`, `ReconcileOrderUseCase`, `ReconcileOpenOrdersUseCase`, `GetOrderUseCase`, `GetOrderContactUseCase`, `ListOpenOrdersByCustomerUseCase`, `IssueCartUseCase` y `ReadCartUseCase`.
+  - Pruebas: `app.get` resuelve los diez y todos los tokens de `orders`; con `startApp()`, `ORDER_SETTINGS` es `{ maxPairsPerCustomer: 2, settleWaitMs: 0, settlePollMs: 100, reservingTimeoutSeconds: 120, expiredWatchSeconds: 900, cartMaxLines: 10, cartMaxUnits: 10, cartTtlSeconds: 86400 }`; OL «Shorter wait per call on create»: con `ORDER_SETTLE_WAIT_MS` 5000 y la cola apagada, `PlaceOrderUseCase` con `maxWaitMs: 0` devuelve `RESERVING` en menos de 1000 ms; OL «Shorter wait per call on confirm», igual con `ConfirmPaymentUseCase` sobre un pedido `RESERVED`.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-wiring.e2e-spec.ts`; 2) el hook.
   - Depende de: 11.5, 11.6, 11.7, 11.8, 10.9, 10.7.
 
-- [ ] 11.10 [infrastructure] `TransitOrdersReconciler`.
-  - Archivos: crea `services/api/src/orders/infrastructure/queue/transit-orders-reconciler.ts` y `services/api/src/orders/infrastructure/queue/transit-orders-reconciler.spec.ts`. Modifica `orders.module.ts` (provider) y amplía `orders-wiring.e2e-spec.ts`.
-  - Hace (D6 «Conciliación de pedidos en tránsito»), con el patrón de `ReservationSweeper` (tarea 6.3):
-    - Mismo interruptor y mismo periodo que el barrido: `RESERVATION_SWEEPER` y `RESERVATION_SWEEP_MS`.
-    - `reconcileUntilIdle()` llama a `ReconcileTransitOrdersUseCase.execute()` mientras `reconciled === 100`.
-    - `onApplicationBootstrap` es síncrono.
-  - Pruebas:
-    - `transit-orders-reconciler.spec.ts`: con un caso de uso falso que devuelve 100 y después 3, hay 2 llamadas; con `off` no arranca.
-    - `orders-wiring.e2e-spec.ts`: `app.get(TransitOrdersReconciler)` resuelve. Con `startApp({ env: { RESERVATION_SWEEPER: 'on', RESERVATION_SWEEP_MS: '100', ORDER_RESERVING_TIMEOUT_SECONDS: '5' } })` y un pedido `RESERVING` con `status_since` llevado 10 s atrás por SQL (sin reservas con fila), queda `EXPIRED` con `RESERVING_TIMEOUT` en menos de 3 s (sondeo; plazo de la prueba, 10 s).
-  - Verifica: 1) `pnpm --dir services/api test src/orders/infrastructure/queue/transit-orders-reconciler.spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/orders-wiring.e2e-spec.ts`; 3) el hook.
+- [ ] 11.10 [infrastructure] `OrdersReconciler`.
+  - Archivos: crea `services/api/src/orders/infrastructure/queue/orders-reconciler.ts` y `services/api/src/orders/infrastructure/queue/orders-reconciler.spec.ts`. Modifica `orders.module.ts` y amplía `orders-wiring.e2e-spec.ts`.
+  - Hace (D6 «Conciliación periódica»), con el patrón de `ReservationSweeper`: mismo interruptor y periodo (`RESERVATION_SWEEPER`, `RESERVATION_SWEEP_MS`); guarda el último id en memoria; si la pasada trae menos de 100 vuelve a `null`; registra con `this.logger.error` cada elemento de `errors`, con el id del pedido.
+  - Pruebas: `orders-reconciler.spec.ts`: el cursor avanza y vuelve a `null`; con `off` no arranca; un error se registra con el id (OL «An error does not stop the pass», con el logger de prueba). `orders-wiring.e2e-spec.ts`: SR «Sweep turned off» (con `RESERVATION_SWEEPER=off`, `RESERVATION_SWEEP_MS=100`, `ORDER_RESERVING_TIMEOUT_SECONDS=5`, la cola encendida y el despachador apagado: tras esperar, ni `EXPIRE` ni cambio del pedido `RESERVING`) y, con el barrido encendido, un pedido `RESERVING` con `status_since` 10 s atrás queda `EXPIRED` con `RESERVING_TIMEOUT` en menos de 3 s.
+  - Verifica: 1) `pnpm --dir services/api test src/orders/infrastructure/queue/orders-reconciler.spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/orders-wiring.e2e-spec.ts`; 3) el hook.
   - Depende de: 11.9.
 
 ## 12. Suscriptores
 
 - [ ] 12.1 [infrastructure] `OrderEventReader` y `OrderEventsSubscriber` (inventario).
-  - Archivos: crea `services/api/src/inventory/infrastructure/events/order-event.reader.ts`, `services/api/src/inventory/infrastructure/events/order-events.subscriber.ts`, `services/api/src/inventory/infrastructure/events/order-events.subscriber.spec.ts` y `services/api/test/inventory/order-events-subscriber.e2e-spec.ts`. Modifica `inventory.module.ts` (provider `OrderEventsSubscriber`), `services/api/src/shared/application/events/event-subscriber.registry.ts` (el comentario que dice que no hay suscriptores en producción) y `services/api/test/inventory/inventory-api.e2e-spec.ts`.
-  - Hace (D6 «Suscriptores»; D2 «Encolado»):
-    - El suscriptor se llama `inventory.order-events` y se registra con `registry.register(this)` en su constructor.
-    - `OrderEventReader` valida con Zod el payload de `order.placed`, `order.payment_confirmed`, `order.cancelled`, `order.rejected` y `order.expired`. Para cualquier otro tipo devuelve `null`; un payload inválido lanza, y la entrega se reintenta.
-    - `handle(event)` arma la lista de comandos y llama **una vez** a `EnqueueReservationCommandUseCase.execute({ commands })`:
-      - `order.placed`: un `RELEASE` por cada `release` y después un `RESERVE` por cada línea (`holderRef = orderId`, con su `lineNo`);
-      - `order.payment_confirmed`: un `SELL` por cada línea (`orderNumber = number`, `confirmedBy`);
-      - `order.cancelled`, `order.rejected` y `order.expired`: un `RELEASE` por cada `release`;
-      - cualquier otro tipo, incluido `stock.applied`, se ignora sin error.
-  - Pruebas:
-    - `order-events.subscriber.spec.ts`: el lector recibe los payloads reales de `OrderPlaced.toPayload()`, `OrderPaymentConfirmed`, `OrderCancelled`, `OrderRejected` y `OrderExpired` del dominio de `orders` (`infrastructure` y las pruebas pueden importarlo); orden `RELEASE` antes que `RESERVE` (parte de suscriptor de SR «Release before reserve in a late payment»); `SELL` con `confirmedBy` y el número; SR «Unknown event type» (`stock.applied` no llama al caso de uso).
-    - `order-events-subscriber.e2e-spec.ts`:
-      - SCQ «Reservation command enqueued by the system»: tras `resetCatalog`, publica con `EventOutbox` un `order.placed` armado con `OrderPlaced` para una variante sembrada; después de `dispatchOnce()` hay un `RESERVE` `PENDING` de esa variante, sin ninguna ruta de inventario.
-      - SR «Repeated delivery of an order event»: llamar dos veces a `app.get(OrderEventsSubscriber).handle(evento)` deja un solo `RESERVE` por línea y un solo `RELEASE` por reserva.
-      - SR «Unknown event type»: una entrega de `stock.applied` queda `executed` y no crea comandos.
-    - `inventory-api.e2e-spec.ts`: las aserciones que cuentan entregas (describe «Inventario: eventos al aplicar», `[1, 2]`, y «estado de las entregas de eventos», `pending: 2`) pasan a contar 2 más `app.get(EventSubscriberRegistry).names().length`, porque cada evento crea ahora una entrega por suscriptor de producción. Así siguen valiendo cuando la tarea 12.2 suma el suyo.
+  - Archivos: crea `services/api/src/inventory/infrastructure/events/order-event.reader.ts`, `services/api/src/inventory/infrastructure/events/order-events.subscriber.ts`, `services/api/src/inventory/infrastructure/events/order-events.subscriber.spec.ts` y `services/api/test/inventory/order-events-subscriber.e2e-spec.ts`. Modifica `inventory.module.ts`, el comentario de `services/api/src/shared/application/events/event-subscriber.registry.ts` y `services/api/test/inventory/inventory-api.e2e-spec.ts`.
+  - Hace (D6 «Suscriptores»; D2 «Encolado»): nombre `inventory.order-events`, registro en el constructor. El lector Zod valida `order.placed`, `order.payment_confirmed`, `order.cancelled`, `order.rejected` y `order.expired`; otros tipos dan `null`. Una llamada a `EnqueueReservationCommandUseCase` por evento: `order.placed` da los `RELEASE` de `release` y después los `RESERVE` de `lines`; `order.payment_confirmed` da un `SELL` por línea con `holderRef` (el `orderId`), `lineNo`, `orderNumber` y `confirmedBy`; los otros tres, los `RELEASE`.
+  - Pruebas: `order-events.subscriber.spec.ts`: el lector recibe los payloads reales de las clases de `orders` (`OrderPlaced`, `OrderPaymentConfirmed`, `OrderCancelled`, `OrderRejected`, `OrderExpired`); `RELEASE` antes que `RESERVE`; SR «Unknown event type». `order-events-subscriber.e2e-spec.ts`: SCQ «Reservation command enqueued by the system»; SR «Repeated delivery of an order event»; SR «Unknown event type» en Postgres. `inventory-api.e2e-spec.ts`: las aserciones que cuentan entregas pasan a 2 más `app.get(EventSubscriberRegistry).names().length`.
   - Verifica: 1) `pnpm --dir services/api test src/inventory/infrastructure/events/order-events.subscriber.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/order-events-subscriber.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts`; 4) el hook.
   - Depende de: 6.1, 8.2, 3.1, 0.1.
 
 - [ ] 12.2 [infrastructure] `ReservationEventReader` y `ReservationEventsSubscriber` (pedidos).
-  - Archivos: crea `services/api/src/orders/infrastructure/events/reservation-event.reader.ts`, `services/api/src/orders/infrastructure/events/reservation-events.subscriber.ts`, `services/api/src/orders/infrastructure/events/reservation-events.subscriber.spec.ts` y `services/api/test/orders/reservation-events-subscriber.e2e-spec.ts`. Modifica `orders.module.ts` (provider).
-  - Hace (D6 «Suscriptores»):
-    - El suscriptor se llama `orders.reservation-events` y se registra en su constructor.
-    - `ReservationEventReader` valida con Zod los seis `reservation.*` y devuelve `null` para cualquier otro tipo.
-    - Un hecho con `holderRef` nulo se ignora.
-    - Cada hecho se convierte en `ApplyReservationFactUseCase.execute({ type, reservationId, holderRef, lineNo, reason })`: el tipo sin el prefijo `reservation.` y el motivo, `reason`.
-  - Pruebas:
-    - `reservation-events.subscriber.spec.ts`: el lector recibe los payloads reales de los seis `ReservationActivated.of(...)` … `ReservationSaleRejected.of(...)` del dominio de `inventory`; SE «Unknown event type is ignored» (`stock.applied` no llama al caso de uso).
-    - `reservation-events-subscriber.e2e-spec.ts`: un pedido `RESERVING` creado con `PlaceOrderUseCase` y un `reservation.activated` de su línea publicado con `EventOutbox` dejan, tras `drainAll`, el pedido `RESERVED`; una entrega de `stock.applied` queda `executed` y ningún pedido cambia.
+  - Archivos: crea `services/api/src/orders/infrastructure/events/reservation-event.reader.ts`, `services/api/src/orders/infrastructure/events/reservation-events.subscriber.ts`, `services/api/src/orders/infrastructure/events/reservation-events.subscriber.spec.ts` y `services/api/test/orders/reservation-events-subscriber.e2e-spec.ts`. Modifica `orders.module.ts`.
+  - Hace (D6 «Suscriptores»): nombre `orders.reservation-events`. El lector Zod valida los seis `reservation.*` (acepta `status: null`) y da `null` para otros tipos. Toma `holderRef` y `reservationId` y llama a `ReconcileOrderUseCase`; si no hay pedido, `this.logger.warn` con la reserva y termina sin error. Nunca congela.
+  - Pruebas: el lector recibe los payloads reales de `ReservationActivated` … `ReservationSaleRejected` (también uno sin fila con `status: null`); SE «Unknown event type is ignored»; OL «Notice without an order» (con el logger de prueba). La e2e: un `reservation.activated` publicado para un pedido `RESERVING` con su reserva `ACTIVE` lo deja `RESERVED` tras `drainAll`.
   - Verifica: 1) `pnpm --dir services/api test src/orders/infrastructure/events/reservation-events.subscriber.spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/reservation-events-subscriber.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts`; 4) el hook.
   - Depende de: 11.9, 4.4, 3.1.
 
-- [ ] 12.3 [infrastructure] e2e del pedido a través de la cola y los eventos: apartar, cancelar, vender y cierre previo.
+- [ ] 12.3 [infrastructure] e2e del pedido por la cola y los avisos: apartar, cancelar, vender y cierre previo.
   - Archivos: crea `services/api/test/orders/order-flow.e2e-spec.ts`.
-  - Hace: usa `startApp()` (trabajadores apagados), `resetCatalog`, `stockedVariant`, los casos de uso por `app.get` y `drainAll`.
-  - Pruebas:
-    - OL «Pairs reserved» y OL «Multi-variant cart with stock» (3 variantes con stock: tras `drainAll`, `RESERVED` con 3 reservas `ACTIVE`).
-    - OL «Cancel a reserved order» (el par vuelve al disponible) y SR «Cancelled order releases its pair».
-    - OL «Sale applied»: confirmar y `drainAll` dejan `PAID` sin motivo de atención, con `order.paid`, un movimiento `SALE` y `on_hand` uno menos.
-    - SR «Release that arrives before its reservation», el cierre previo provocado:
-      - se crea el pedido y se hace fallar una vez su entrega a `inventory.order-events` con `UPDATE event_deliveries SET available_at = now() + interval '1 hour' WHERE subscriber = 'inventory.order-events'`;
-      - se cancela y `drainAll`: el `RELEASE` queda `APPLIED` y la reserva, `RELEASED` con 0 unidades;
-      - se devuelve la entrega con `available_at = now()` y `drainAll`: el `RESERVE` queda `REJECTED` con `NOT_APPLICABLE` y `reserved` vale 0.
-    - OL «Shape of order.placed and order.payment_confirmed»: un pedido de 2 líneas; `order.placed` en `domain_events` lleva en `lines` cada reserva con `reservationId`, `lineNo`, `variantId` y `units` y `release` vacío; tras confirmar, `order.payment_confirmed` lleva las 2 reservas y `confirmedBy` con el id de quien confirmó.
-    - SR «Reasons and operators of a full cycle»: el `RESERVE` tiene `reason = 'Reserva'` y `operator = 'system:orders'`; el `SELL`, `Venta pedido <número>` y el id de quien confirmó; y el `EXPIRE` de otro pedido vencido con `expireNow`, `Vencimiento de reserva` y `system:sweeper`.
-    - OL «No phone in any order event» y CR «Order event»: después de crear, apartar, confirmar y pagar un pedido, ningún `payload::text` de `domain_events` contiene el teléfono ni el nombre de la clienta ni el `recipientName` con que se creó el pedido.
-    - OL «Reservation activated after cancelling»: con el `RESERVE` pendiente en la cola (se entrega `order.placed` con `dispatchOnce` sin procesar la cola), se cancela; tras procesar el `RESERVE` y entregar su `reservation.activated`, la línea queda `ACTIVE`; tras `drainAll`, la línea queda `RELEASED`, el pedido sigue `CANCELLED` y la reserva queda `RELEASED`.
+  - Hace: `startApp()` (trabajadores apagados), `resetCatalog`, `stockedVariant`, los casos de uso por `app.get` y `drainAll`.
+  - Pruebas: OL «Pairs reserved»; OL «Multi-variant cart with stock»; OL «Cancel a reserved order» y SR «Cancelled order releases its pair»; OL «Sale applied» (`PAID` sin motivo de atención, `order.paid`, un movimiento `SALE`); SR «Release that arrives before its reservation» provocado (la entrega de `order.placed` a `inventory.order-events` se corre 1 h, se cancela y `drainAll`, se devuelve y `drainAll`: el `RESERVE` queda `NOT_APPLICABLE` y `reserved` en 0); OL «Reservation activated after cancelling»; OL «Shape of order.placed and order.payment_confirmed»; SR «Reasons and operators of a full cycle» (el `EXPIRE` con `expireNow`); OL «No phone in any order event» y CR «Order event» (ningún `payload::text` contiene el teléfono, el nombre ni el `recipientName`).
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-flow.e2e-spec.ts`; 2) el hook.
   - Depende de: 12.1, 12.2, 6.5.
 
-- [ ] 12.4 [infrastructure] e2e del pedido: pago tardío, fallos y conciliación.
+- [ ] 12.4 [infrastructure] e2e del pedido con avisos perdidos, fallos y reloj inyectado.
   - Archivos: crea `services/api/test/orders/order-recovery.e2e-spec.ts`.
-  - Hace: igual que la tarea 12.3; usa `expireNow` (tarea 6.5) para vencer reservas.
-  - Pruebas:
-    - SR «Release before reserve in a late payment» y OL «Own reservation does not block the late payment»: el último par de una variante en un pedido `RESERVED`; su reserva se pasa por SQL a `expires_at = now() - interval '1 second'` sin barrer, así que no se puede congelar. Al confirmar y `drainAll`, el `RELEASE` viejo se procesa antes que el `RESERVE` nuevo y el pedido queda `RESERVED` con `PAYMENT_TO_CONFIRM`, no `EXPIRED`.
-    - OL «Reserved order whose reservation expired without being swept»: el mismo camino; queda una reserva nueva.
-    - OL «Reservation processing failed without payment»:
-      - un decisor de prueba que siempre falla para una de las 3 variantes del pedido y usa `ReservationPolicy.decide` para las demás;
-      - el `RESERVE` de esa variante se agota llamando a `app.get(STOCK_COMMAND_PROCESSING).processNext({ stock: StockPolicy.decide, reservation: decisorDePrueba }, futuro)` con un `futuro` que avanza 1 h por vuelta, hasta que devuelva `null`;
-      - tras `drainAll`, el pedido queda `REJECTED` con `PROCESSING_FAILED` y ninguna otra reserva del pedido queda `ACTIVE`.
-    - OL «Sale never requested»: un pedido `CONFIRMING` cuya entrega de `order.payment_confirmed` pasa a `needs_review` (`UPDATE event_deliveries SET status = 'needs_review' WHERE subscriber = 'inventory.order-events' AND status = 'pending'`). `expireNow` sobre su reserva `FROZEN` lo deja `EXPIRED` con `SALE_NOT_APPLIED` y publica `order.attention_required`.
-    - OL «Partial sale then late payment»:
-      - un pedido de 2 líneas (variantes A y B) llega a `CONFIRMING` con `ConfirmPaymentUseCase`, sin `drainAll`;
-      - `expireNow(app, [reserva de B])` encola el `EXPIRE` de B antes que su `SELL`, porque `order.payment_confirmed` aún no se entregó;
-      - tras `drainAll`, la línea 1 queda `SOLD`, B queda `EXPIRED` y el pedido, `EXPIRED` con `SALE_NOT_APPLIED`;
-      - un pago tardío y `drainAll` dejan un `reservationId` nuevo solo en la línea 2 y el pedido `RESERVED`;
-      - confirmar de nuevo y `drainAll` lo dejan `PAID`, con un solo movimiento `SALE` en A y dos en total.
-    - OL «Reservation expires», en un `describe` propio con `startApp({ env: { RESERVATION_TTL_SECONDS: '1' } })`: un pedido de 2 líneas `RESERVED`; se lleva por SQL `expires_at` de la segunda reserva a una hora lejana, se espera 1,1 s, se corre `SweepDueReservationsUseCase.execute()` y `drainAll`. El pedido queda `EXPIRED` con `expireReason` `TTL`, `order.expired` lleva `reason: 'TTL'` y la otra reserva queda `RELEASED`.
-    - OL «Reservation command never answered»: la entrega de `order.placed` pasa a `needs_review`, `status_since` se lleva 121 s atrás por SQL y `app.get(ReconcileTransitOrdersUseCase).execute()` lo deja `EXPIRED` con `RESERVING_TIMEOUT`.
-    - OL «Sales applied but the fact was lost»: un pedido `CONFIRMING` cuyo `SELL` se procesa (`ProcessNextStockCommandUseCase` hasta `null`) y cuya entrega de `reservation.sold` pasa a `needs_review`; con `status_since` llevado 121 s atrás, `ReconcileTransitOrdersUseCase.execute()` lo deja `PAID` y publica `order.paid`.
+  - Hace: para los avisos perdidos, `startApp({ overrides })` cambia el suscriptor por uno de prueba con el mismo nombre que falla siempre (`overrideProvider(OrderEventsSubscriber)` u `overrideProvider(ReservationEventsSubscriber)` con un objeto que se registra en `beforeInit`), así la entrega llega a «necesita revisión» tras 5 pasadas de `dispatchOnce` con el reloj adelantado; para el reloj, `overrideProvider(CLOCK).useValue(fakeClock)`.
+  - Pruebas: OL «Reservation processing failed without payment» y OL «Stock processing failed with a claimed payment» (con el decisor que siempre lanza para una variante, vía `app.get(STOCK_COMMAND_PROCESSING).processNext`); OL «Own reservation does not block the late payment» y SR «Release before reserve in a late payment»; OL «Reserved order whose reservation expired without being swept»; OL «Reserved order with an expired line is reconciled before paying late»; OL «Partial sale then late payment» (termina `PAID` con dos movimientos `SALE`); OL «Line already held by a sold reservation»; OL «Sales applied but the notice was lost» (`ReconcileOpenOrdersUseCase` con el reloj 120 s adelante); OL «Reservation command never answered»; OL «Sale never requested» (el reloj avanza 15 min, barrido y conciliación); OL «Sale not applied»; OL «The notice content is not used» en Postgres; OL «Reservation expires» y OL «Reservation expires with a claimed payment» (con `RESERVATION_TTL_SECONDS=1`, `RESERVATION_SWEEP_MS=100`, la cola y el despachador encendidos y plazo propio de 30 000 ms, como dicen sus escenarios).
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-recovery.e2e-spec.ts`; 2) el hook.
-  - Depende de: 12.3.
+  - Depende de: 12.3, 11.10.
 
 ## 13. Rutas
 
 - [ ] 13.1 [shared] Un solo `ThrottlerModule` con los throttlers `login` y `cart-issue`.
-  - Archivos:
-    - Crea `services/api/src/shared/infrastructure/http/throttling.module.ts`, `services/api/src/orders/infrastructure/http/cart-issue-throttler.guard.ts`, `services/api/src/shared/infrastructure/http/throttling.spec.ts` y `services/api/test/shared/throttling.e2e-spec.ts`.
-    - Modifica `services/api/src/identity/identity.module.ts`: quita `ThrottlerModule.forRoot(LOGIN_THROTTLER)` (línea 43) y su import.
-    - Modifica `services/api/src/identity/infrastructure/http/login-throttler.guard.ts`: `LOGIN_ATTEMPTS_LIMIT` y `LOGIN_ATTEMPTS_WINDOW_MS` pasan a `throttling.module.ts` y el guard los importa de ahí; `LOGIN_THROTTLER` se borra.
-    - Modifica `services/api/src/app.module.ts` (agrega `ThrottlingModule` a `imports`).
-  - Hace (D9 «Límite por IP»):
-    - `ThrottlingModule` importa `ThrottlerModule.forRootAsync({ inject: [ConfigService], useFactory: (config) => [{ name: 'login', ttl: LOGIN_ATTEMPTS_WINDOW_MS, limit: LOGIN_ATTEMPTS_LIMIT }, { name: 'cart-issue', ttl: CART_ISSUE_WINDOW_SECONDS * 1000, limit: CART_ISSUE_LIMIT }] })`. `ThrottlerModule` es global, así que lo ven los guards de `identity` y de `orders`.
-    - Cada guard evalúa solo su throttler: `LoginThrottlerGuard` y `CartIssueThrottlerGuard` sobrescriben `protected handleRequest(requestProps: ThrottlerRequest)` y devuelven `true` sin llamar a `super` si `requestProps.throttler.name` no es `'login'` o `'cart-issue'`, respectivamente.
-    - `CartIssueThrottlerGuard.getTracker` devuelve `` `cart:${request.ip}` ``.
-    - El almacenamiento sigue en memoria, por instancia.
-  - Pruebas:
-    - `throttling.spec.ts`: cada guard devuelve `true` sin llamar a `super.handleRequest` para el throttler del otro nombre (con `vi.spyOn(ThrottlerGuard.prototype, 'handleRequest')`).
-    - `throttling.e2e-spec.ts`, con `startApp({ env: { CART_ISSUE_LIMIT: '1' } })`: 5 inicios de sesión fallidos del mismo correo responden 401 y el sexto 429. Con el límite de carritos en 1, la prueba falla si el throttler `cart-issue` también se aplica al inicio de sesión.
-    - `test/identity/auth-login.e2e-spec.ts` sigue pasando sin cambios.
+  - Archivos: crea `services/api/src/shared/infrastructure/http/throttling.module.ts`, `services/api/src/orders/infrastructure/http/cart-issue-throttler.guard.ts`, `services/api/src/shared/infrastructure/http/throttling.spec.ts` y `services/api/test/shared/throttling.e2e-spec.ts`. Modifica `services/api/src/identity/identity.module.ts` (quita `ThrottlerModule.forRoot(LOGIN_THROTTLER)`, línea 43), `services/api/src/identity/infrastructure/http/login-throttler.guard.ts` (las constantes pasan a `throttling.module.ts`) y `services/api/src/app.module.ts`.
+  - Hace (D9 «Límite por IP»): `ThrottlerModule.forRootAsync` con `[{ name: 'login', ttl: LOGIN_ATTEMPTS_WINDOW_MS, limit: LOGIN_ATTEMPTS_LIMIT }, { name: 'cart-issue', ttl: CART_ISSUE_WINDOW_SECONDS * 1000, limit: CART_ISSUE_LIMIT }]`. Cada guard sobrescribe `protected handleRequest(requestProps)` y devuelve `true` sin llamar a `super` si `requestProps.throttler.name` no es el suyo. `CartIssueThrottlerGuard.getTracker` devuelve `cart:<request.ip>`.
+  - Pruebas: `throttling.spec.ts`: cada guard ignora el throttler del otro nombre. `throttling.e2e-spec.ts` con `CART_ISSUE_LIMIT: '1'`: 5 inicios de sesión fallidos dan 401 y el sexto 429. `test/identity/auth-login.e2e-spec.ts` sigue pasando.
   - Verifica: 1) `pnpm --dir services/api test src/shared/infrastructure/http/throttling.spec.ts`; 2) `pnpm --dir services/api test:e2e test/shared/throttling.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/identity/auth-login.e2e-spec.ts`; 4) el hook.
   - Depende de: 1.1, 0.2.
 
 - [ ] 13.2 [infrastructure] `POST /public/carts`.
-  - Archivos: crea `services/api/src/orders/infrastructure/http/carts.dto.ts`, `services/api/src/orders/infrastructure/http/public-carts.controller.ts` y `services/api/test/orders/carts-issue-api.e2e-spec.ts`. Modifica `orders.module.ts` (registra el controlador en `controllers`).
-  - Hace (D9; D11):
-    - Ruta `@Public()`, con `@UseGuards(CartIssueThrottlerGuard)`, 201 y cuerpo `{ code, expiresAt }`.
-    - El esquema Zod del cuerpo solo valida tipos: `{ lines: z.array(z.object({ variantId: z.string(), units: z.number().int() })), ref: z.string().optional() }`, sin mínimos, máximos ni formato. Así, un carrito vacío, grande o con `ref` inválido llega al caso de uso y responde 422 por campo (`FieldValidationError`), no 400.
-    - Zod descarta las claves desconocidas, así que un `price` enviado no llega.
-  - Pruebas: `carts-issue-api.e2e-spec.ts`:
-    - CC «Cart issued» (201 y 8 caracteres; `carts.ref` es `live-nov`).
-    - CC «Altered price ignored» en la parte de emisión (`carts.lines` no tiene `price`).
-    - CC «Empty cart», CC «Unpublished variant», CC «Unknown variant», CC «Cart too large» y CC «Invalid ref» (422 y `SELECT count(*) FROM carts` sin cambio).
-    - CC «Purge on issue» (150 vencidos sin usar y uno consumido sembrados por SQL: tras emitir quedan 50 vencidos, el consumido y el nuevo).
-    - CC «Limit reached», con `startApp({ env: { CART_ISSUE_LIMIT: '2' } })` en un `describe` propio: la misma `X-Forwarded-For` recibe 429 la tercera vez y otra IP sigue emitiendo.
-    - CC «Client IP behind the shop server», en un `describe` con `CART_ISSUE_LIMIT: '1'`: dos `X-Forwarded-For` distintas emiten un carrito cada una con 201, y una segunda emisión de la primera recibe 429.
-    - CC «Login limit unchanged», en ese mismo `describe`: tras agotar los carritos de una IP, 6 intentos fallidos de inicio de sesión con el mismo correo desde esa IP dan 401 cinco veces y 429 la sexta, y un inicio de sesión correcto con otro correo responde 200.
+  - Archivos: crea `services/api/src/orders/infrastructure/http/carts.dto.ts`, `services/api/src/orders/infrastructure/http/public-carts.controller.ts` y `services/api/test/orders/carts-issue-api.e2e-spec.ts`. Modifica `orders.module.ts`.
+  - Hace (D9; D11 «400 o 422»): `@Public()`, `CartIssueThrottlerGuard`, 201 `{ code, expiresAt }`. El esquema Zod valida solo forma (`lines` lista de objetos con `variantId` texto y `units` entero; `ref` texto opcional); los 422 salen del caso de uso; Zod descarta un `price`.
+  - Pruebas: CC «Cart issued»; CC «Altered price ignored» en la emisión; CC «Empty cart», CC «Unpublished variant», CC «Variant of an inactive category», CC «Inactive variant of a published product», CC «Unknown variant», CC «Cart too large», CC «Invalid ref» (422 y ningún carrito); CC «Purge on issue»; CC «Limit reached» (`CART_ISSUE_LIMIT: '2'`); CC «Client IP behind the shop server» y CC «Login limit unchanged» (`CART_ISSUE_LIMIT: '1'`, como dicen sus escenarios); un cuerpo con `lines` texto responde 400.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/carts-issue-api.e2e-spec.ts`; 2) el hook.
   - Depende de: 13.1, 11.9, 1.2.
 
 - [ ] 13.3 [infrastructure] `GET /carts/:code`.
-  - Archivos: crea `services/api/src/orders/infrastructure/http/carts.controller.ts` y `services/api/test/orders/carts-read-api.e2e-spec.ts`. Amplía `carts.dto.ts` (respuesta) y modifica `orders.module.ts`.
-  - Hace (D9; D11): roles `ATENCION` y `GERENTE` con `@Roles`, como `inventory.controller.ts`. Responde 200 con el resultado de `ReadCartUseCase`: las líneas, o `{ status }`, o `{ status: 'CONSUMED', orderId }`.
-  - Pruebas:
-    - CC «Read twice before reserving» (dos `GET` y después `PlaceOrderUseCase` con el código: el pedido tiene esas líneas; la ruta `POST /orders` llega en la tarea 13.4).
-    - CC «Unknown code» (200 `NOT_FOUND`).
-    - CC «Consumed code tells its order».
-    - CC «Ambiguous letters» (en minúsculas, con `O` en lugar de `0` y con `I` o `L` en lugar de `1`).
-    - CC «Expired code» al leer (`expires_at` llevado al pasado por SQL: 200 con `EXPIRED`).
-    - CC «Dispatch cannot read a code» (403).
-    - CC «Altered price ignored» en la lectura (el precio es el de la variante).
-    - Sin sesión responde 401.
+  - Archivos: crea `services/api/src/orders/infrastructure/http/carts.controller.ts` y `services/api/test/orders/carts-read-api.e2e-spec.ts`. Amplía `carts.dto.ts` y modifica `orders.module.ts`.
+  - Hace (D9; D11): `ATENCION` y `GERENTE`; 200 con el resultado de `ReadCartUseCase`.
+  - Pruebas: CC «Read twice before reserving» (después crea el pedido con `PlaceOrderUseCase`); CC «Line details»; CC «Availability changes between reads»; CC «Unknown code»; CC «Consumed code tells its order»; CC «Expired code» al leer (`expires_at` al pasado por SQL); CC «Ambiguous letters»; CC «Dispatch cannot read a code»; CC «Reading a code without a session»; CC «Altered price ignored» en la lectura.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/carts-read-api.e2e-spec.ts`; 2) el hook.
   - Depende de: 13.2.
 
 - [ ] 13.4 [infrastructure] `POST /orders`.
   - Archivos: crea `services/api/src/orders/infrastructure/http/orders.dto.ts`, `services/api/src/orders/infrastructure/http/orders.controller.ts` y `services/api/test/orders/orders-create-api.e2e-spec.ts`. Modifica `orders.module.ts`.
-  - Hace (D11; D7 «HTTP»):
-    - Roles `ATENCION` y `GERENTE`. Cabecera opcional `Idempotency-Key` (`@Headers('idempotency-key')`).
-    - El esquema Zod solo valida tipos: `{ customer: { phone: z.string(), name: z.string().optional() }, cartCode: z.string().optional(), lines: z.array(z.object({ variantId: z.string(), units: z.number().int() })).optional(), deliveryMode: z.string(), ref: z.string().optional(), recipientName: z.string().optional() }`. La exclusividad, el teléfono, el `ref` y la clave los valida el caso de uso con 422 por campo.
-    - El comando lleva `source: 'STAFF'` y `createdBy` igual al id del usuario.
-    - Responde 201 si se creó (`replayed: false`) y está estable; 200 si es una repetición de la clave y está estable; 202 si sigue en tránsito (D7 «HTTP»). Nunca devuelve `PAIR_LIMIT_EXCEEDED`, porque el origen es `STAFF`.
-    - El cuerpo es el resultado más `contact: { customerPhone, customerName, recipientName }`, de `GetOrderContactUseCase`.
-  - Pruebas: `orders-create-api.e2e-spec.ts`, con la espera en 0 y los trabajadores apagados:
-    - OL «Order from lines» (202, `RESERVING`, origen `STAFF`, intento 1, número mayor que el anterior y precio de la variante).
-    - OL «Invalid phone» (422 con `issues[0].field` igual a `customer.phone`; sin pedido ni clienta).
-    - OL «Unavailable variant in the lines» (422 en `lines[1].variantId`), OL «Invalid ref on create» (422) y OL «Direct ref without a cart» (`live-dic`).
-    - OL «Invalid key format» (`Idempotency-Key: corta` responde 422 y no crea nada).
-    - OL «Variant unpublished after the cart was issued» (el producto se desactiva por SQL después de emitir: 422 y `GET /carts/:code` sigue dando el carrito vigente).
-    - OL «Sequential retry after the cart code was consumed» (clave `pedido-0003`: la repetición devuelve el mismo id, sin `CART_CODE_CONSUMED`).
-    - OL «Both cart code and lines» (422).
-    - OL «No session» (401, nada creado).
-    - OL «Retry with the same key» (202 con clave `pedido-0001`; tras `drainAll` el pedido está `RESERVED` y la repetición responde 200 con el mismo pedido `RESERVED`; un solo pedido con una sola reserva por línea).
-    - OL «Same key, different content» (409 `ORDER_IDEMPOTENCY_CONFLICT`).
-    - OL «Same key at the same time with the same cart code» (`Promise.all`: el mismo id y ningún 409).
-    - CC «Consumed code rejected», CC «Two orders with the same code at once» (un 202 y un 409 `CART_CODE_CONSUMED`), CC «Expired code» (`expires_at` llevado al pasado por SQL: 409 `CART_CODE_EXPIRED`) y CC «Unknown code on create» (409 `CART_CODE_NOT_FOUND`).
-    - CC «Code spent by a rejected order» (un carrito de una variante sin stock: tras `drainAll` el pedido queda `REJECTED`; `GET /carts/:code` responde `CONSUMED` con su id y reusar el código da 409 `CART_CODE_CONSUMED`).
-    - OL «Both refs».
-    - OL «Customer kept when the order is refused» (código inexistente: 409 y la clienta existe en `customers`).
+  - Hace (D7 «HTTP»; D11): `ATENCION` y `GERENTE`; cabecera `Idempotency-Key` (sin ella, el caso de uso da 422); Zod solo forma (400); `source: 'STAFF'`, `createdBy` = id del usuario. Responde 201 si se creó y está estable, 200 si es una repetición estable, 202 si sigue en tránsito; el cuerpo suma `contact` de `GetOrderContactUseCase`.
+  - Pruebas: OL «Order from lines»; OL «Invalid phone»; OL «Both cart code and lines»; OL «Neither cart code nor lines»; OL «Body with the wrong shape»; OL «Missing key»; OL «Invalid key format»; OL «Unavailable variant in the lines»; OL «Variant unpublished after the cart was issued»; OL «Retry with the same key»; OL «Retry while the order is still in transit»; OL «Sequential retry after the cart code was consumed»; OL «Same key, different content»; OL «Same key at the same time with the same cart code»; OL «Customer kept when the order is refused by the cart code»; OL «Invalid ref on create»; OL «Direct ref without a cart»; OL «Both refs»; CC «Consumed code rejected»; CC «Two orders with the same code at once»; CC «Expired code» al crear (por SQL); CC «Unknown code on create»; CC «Code spent by a rejected order».
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-create-api.e2e-spec.ts`; 2) el hook.
   - Depende de: 13.3.
 
-- [ ] 13.5 [infrastructure] `GET /orders/:id` y los roles.
+- [ ] 13.5 [infrastructure] `GET /orders/:id`.
   - Archivos: amplía `orders.controller.ts` y crea `services/api/test/orders/orders-read-api.e2e-spec.ts`.
-  - Hace (D11 y P5; D7 «Resultados sin datos personales»): roles `ATENCION`, `GERENTE` y `DESPACHO`. `paidOnly` vale `true` si el usuario no tiene `ATENCION` ni `GERENTE`. Responde 200 con el pedido y su `contact` (`GetOrderContactUseCase`), también para Despacho en un pedido `PAID`, porque coordina la entrega; si no, 404 `ORDER_NOT_FOUND`.
-  - Pruebas:
-    - OL «Dispatch reads a paid order» (el pedido se paga con `ConfirmPaymentUseCase` y `drainAll`; la respuesta trae líneas, estado, número y el `contact` con el teléfono y el nombre de la clienta y el nombre de quien recibe).
-    - OL «Dispatch reads an unpaid order» (404 `ORDER_NOT_FOUND`, igual que con un id inexistente y con uno mal formado).
-    - OL «Staff route shows the contact» (teléfono y nombre de la clienta y nombre de quien recibe).
-    - OL «Frozen reservation on an active line»: un pedido `CONFIRMING` (confirmado sin `drainAll`) muestra la línea con `status: 'ACTIVE'` y `reservationStatus: 'FROZEN'` con su `frozenUntil`.
-    - Sin sesión responde 401.
+  - Hace (D11): `ATENCION`, `GERENTE` y `DESPACHO`; si quien consulta no tiene `ATENCION` ni `GERENTE`, `GetOrderUseCase` con `onlyPaid: true`. 200 con el pedido y `contact`; 404 `ORDER_NOT_FOUND`.
+  - Pruebas: OL «Dispatch reads a paid order»; OL «Dispatch reads an unpaid order»; OL «Staff route shows the contact»; OL «Frozen reservation on an active line».
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-read-api.e2e-spec.ts`; 2) el hook.
   - Depende de: 13.4.
 
 - [ ] 13.6 [infrastructure] `POST /orders/:id/confirm-payment` y `POST /orders/:id/cancel`.
   - Archivos: amplía `orders.controller.ts` y crea `services/api/test/orders/orders-payment-api.e2e-spec.ts`.
-  - Hace (D11):
-    - Roles `ATENCION` y `GERENTE`. `confirmedBy` es el id del usuario.
-    - `confirm-payment` responde 200 si `settled` y 202 si no; `cancel` responde 200.
-    - Errores: 404 `ORDER_NOT_FOUND` y 409 `ORDER_TRANSITION_CONFLICT`.
-  - Pruebas: con `drainAll` entre pasos:
-    - OL «Confirmation that runs out of wait» (la primera confirmación responde 202 con `CONFIRMING`);
-    - OL «Confirm twice» (las dos llamadas; `PAID` con un solo `paymentClaimedAt`, un movimiento `SALE` y `on_hand` uno menos);
-    - OL «Unknown order id» (`GET`, `confirm-payment` y `cancel` de un id inexistente responden 404 `ORDER_NOT_FOUND`);
-    - OL «Confirm a cancelled order» y OL «Confirm a rejected order» (409);
-    - OL «Dispatch tries to confirm» (403 y nada cambia);
-    - OL «Cancel a reserved order» por HTTP;
-    - OL «Cancel twice»;
-    - OL «Cancel a paid order», OL «Cancel a confirming order» (sin `drainAll` tras confirmar) y OL «Cancel a rejected order» (409);
-    - WS «Attention confirms a payment» (el operador del movimiento `SALE` es el id de Atención);
-    - MT «Sale of a reserved pair with the type inactive» (`PATCH /inventory/movement-types/SALE` con `active: false` y después confirmar: `PAID` con un movimiento de tipo `SALE`).
+  - Hace (D7 «HTTP»; D11): `ATENCION` y `GERENTE`; confirmar responde 200 estable o 202 en tránsito; cancelar, 200; 404 y 409 según D11.
+  - Pruebas: OL «Confirmation that runs out of wait»; OL «Confirm twice»; OL «Confirm a cancelled order»; OL «Confirm a rejected order»; OL «Confirm an expired order whose lines are all sold»; OL «Confirm while still reserving»; OL «Cancel twice»; OL «Cancel a paid order»; OL «Cancel a confirming order»; OL «Cancel a rejected order»; OL «Unknown order id»; OL «Roles per route» (las seis rutas sin sesión y con Despacho, según la tabla del escenario, sin cambios); WS «Attention confirms a payment»; MT «Sale of a reserved pair with the type inactive».
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-payment-api.e2e-spec.ts`; 2) el hook.
   - Depende de: 13.5.
 
 - [ ] 13.7 [infrastructure] Respuesta en la misma petición con los trabajadores encendidos.
   - Archivos: crea `services/api/test/orders/orders-settle.e2e-spec.ts`.
-  - Hace (D7):
-    - Arranca con `startApp({ env: { STOCK_QUEUE_WORKER: 'on', EVENT_DISPATCHER: 'on', ORDER_SETTLE_WAIT_MS: '5000' } })`, con `beforeAll` de 30 s y un plazo de 30 000 ms en cada `it`.
-    - Después de `seedTokens`, la app ya registró a sus dos suscriptores (tarea 0.1).
-  - Pruebas:
-    - OL «Pair reserved within the wait» (201 con `RESERVED` y el `expiresAt` de la reserva en la línea).
-    - OL «Staff order is not capped» (3 pares de una clienta: 201 con `RESERVED`, origen `STAFF` y 3 reservas `ACTIVE`).
-    - OL «Wait runs out», en un `describe` con los trabajadores encendidos y `ORDER_SETTLE_WAIT_MS: '0'`: `POST /orders` responde 202 con `RESERVING` y un `GET /orders/:id` inmediato devuelve ese pedido.
-    - OL «Rejected order in the body» (201 con `REJECTED` e `INSUFFICIENT_STOCK`).
-    - OL «Late payment answered in the body» (`expireNow` de su reserva y confirmar responde 200 con `RESERVED` y `PAYMENT_TO_CONFIRM`).
-    - OL «Confirm a confirming order», en un `describe` propio con `startApp({ env: { ORDER_SETTLE_WAIT_MS: '5000' } })` y los trabajadores apagados: `ConfirmPaymentUseCase` con `maxWaitMs: 0` deja el pedido `CONFIRMING`; una segunda confirmación por HTTP, con `drainAll` lanzado 200 ms después, responde 200 con `PAID`, y hay un solo `SELL`.
+  - Hace (D7): `startApp({ env: { STOCK_QUEUE_WORKER: 'on', EVENT_DISPATCHER: 'on', ORDER_SETTLE_WAIT_MS: '5000' } })`, `beforeAll` de 30 s y 30 000 ms por `it`.
+  - Pruebas: OL «Pair reserved within the wait»; OL «Rejected order in the body»; OL «Staff order is not capped» (201 con 3 reservas `ACTIVE`); OL «Late payment answered in the body»; OL «Confirm a confirming order» (en un `describe` con los trabajadores apagados: la segunda confirmación, con `drainAll` lanzado 200 ms después, responde 200 `PAID`); OL «Wait runs out» (en un `describe` con `ORDER_SETTLE_WAIT_MS: '0'` y la cola detenida).
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-settle.e2e-spec.ts`; 2) el hook.
   - Depende de: 13.6, 6.5.
 
+
 ## 14. Puerta de salida del Bloque 1
 
-Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta de salida»), más la latencia de D7. Todas son e2e contra Postgres, en `services/api/test/gate/`, y corren en serie. Cada una empieza con `resetCatalog` y `seedTokens` o `resetDatabase`, y su afirmación medible puede fallar.
+Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta de salida»), más la latencia de D7. Todas son e2e contra Postgres, en `services/api/test/gate/`, y corren en serie. Cada una empieza con `resetCatalog` y `seedTokens` o `resetDatabase`, y su afirmación medible puede fallar. Todo `POST /orders` y toda llamada a `PlaceOrderUseCase` lleva su clave de idempotencia, que es obligatoria (D8).
 
 - [ ] 14.1 [infrastructure] Puerta: 50 reservas simultáneas del último par.
   - Archivos: crea `services/api/test/gate/last-pair.e2e-spec.ts`.
@@ -1456,7 +1056,7 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
     - OL «Cart over the limit by itself» (`AGENT` con 3 pares).
     - OL «Staff orders count for the cap»: con un pedido `STAFF` `RESERVED` de 2 pares, el caso de uso con origen `AGENT` y 1 par recibe `PairLimitExceededError`.
     - CC «Order refused by the pair limit» (el código sigue vigente: `ReadCartUseCase` da `ACTIVE`).
-    - OL «Customer kept when the order is refused».
+    - OL «Customer kept when the order is refused by the cap».
     - OL «Multi-variant cart with one sold out»: 3 variantes, una con 0. Tras `drainAll`, el pedido queda `REJECTED` con `INSUFFICIENT_STOCK` y `reserved` es 0 en las tres.
     - OL «Multi-variant cart with stock»: `RESERVED` con 3 reservas `ACTIVE`.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/pair-limit-whole-cart.e2e-spec.ts`; 2) el hook.
@@ -1493,7 +1093,6 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
       - el pedido B toma el último par y se paga hasta `PAID`;
       - confirmar A y `drainAll` lo dejan `EXPIRED` con `LATE_PAYMENT_NO_STOCK`, y existe un `order.attention_required` de A con ese motivo en `domain_events`;
       - `on_hand - reserved` es 0 o más en todo momento: se lee después de cada paso.
-    - OL «Reservation expires with a claimed payment», en un `describe` con `startApp({ env: { RESERVATION_TTL_SECONDS: '1' } })`: un pedido llevado a `RESERVED` con `PAYMENT_TO_CONFIRM` por un pago tardío; tras esperar 1,1 s, `SweepDueReservationsUseCase.execute()` y `drainAll`, queda `EXPIRED` con `EXPIRED_WITH_PAYMENT` y el `order.expired` lleva `reason: 'TTL'`.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/late-payment.e2e-spec.ts`; 2) el hook.
   - Depende de: 14.5.
 
@@ -1529,14 +1128,14 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
     - la cola que decide también reservas (D2);
     - las máquinas de la reserva y del pedido (D5, D6);
     - congelar al confirmar (D3);
-    - el barrido y la conciliación de pedidos en tránsito (D4, D6);
+    - el barrido, la conciliación por estado real (`reconcile`, su tabla y la conciliación periódica) (D4, D6);
     - la respuesta en la misma petición (D7);
     - el tope, la idempotencia y los candados (D8);
     - el código del carrito y el límite por IP (D9);
     - las clientas (D10);
     - la tabla de puertos con su implementación y su fake;
     - el soporte de pruebas (`startApp({ env, beforeInit })`, `drainAll` y `expireNow`).
-  - Verifica: 1) `for n in ReservationPolicy ReservationCommandHandler StockReservationsRepository ReservationCommandsRepository OrdersRepository CartsRepository CustomersRepository OrderReservationsPort CustomerDirectoryPort CatalogPricingPort SettleWaiterPort ClockPort ReservationSweeper TransitOrdersReconciler FreezeHolderReservationsUseCase OrderEventsSubscriber ReservationEventsSubscriber configureHttp ThrottlingModule advisory-locks drainAll; do grep -q "$n" services/api/ARCHITECTURE.md || { echo "falta $n"; exit 1; }; done`; 2) `grep -c "no hay ninguno en producción" services/api/ARCHITECTURE.md` da 0; 3) el hook.
+  - Verifica: 1) `for n in ReservationPolicy ReservationCommandHandler StockReservationsRepository ReservationCommandsRepository OrdersRepository CartsRepository CustomersRepository OrderReservationsPort CustomerDirectoryPort CatalogPricingPort SettleWaiterPort ClockPort ReservationSweeper OrdersReconciler ReconcileOrderUseCase FreezeHolderReservationsUseCase ListHolderReservationsUseCase OrderEventsSubscriber ReservationEventsSubscriber configureHttp ThrottlingModule advisory-locks drainAll; do grep -q "$n" services/api/ARCHITECTURE.md || { echo "falta $n"; exit 1; }; done`; 2) `grep -c "no hay ninguno en producción" services/api/ARCHITECTURE.md` da 0; 3) el hook.
   - Depende de: 14.9.
 
 - [ ] 15.2 [documentación] `docs/database.dbml`: las tablas y columnas nuevas, con una prueba que las compara con la base.
@@ -1568,8 +1167,8 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
 
 - [ ] 15.5 [shared] `services/api/.env.example`: las variables nuevas.
   - Archivos: modifica `services/api/.env.example`. Agrega dos bloques después de «# --- Cola de stock ---»: «# --- Reservas y pedidos ---» y «# --- Carrito ---», más `TRUST_PROXY` con su comentario (D9: número de saltos, `true`/`false` o una lista; por defecto `loopback`).
-  - Hace: las 14 variables de D12 con su valor por defecto y un comentario de una línea cada una. Ningún secreto.
-  - Verifica: 1) `for v in RESERVATION_TTL_SECONDS RESERVATION_CONFIRM_HOLD_SECONDS RESERVATION_SWEEPER RESERVATION_SWEEP_MS ORDER_MAX_PAIRS_PER_CUSTOMER ORDER_SETTLE_WAIT_MS ORDER_RESERVING_TIMEOUT_SECONDS ORDER_CONFIRMING_TIMEOUT_SECONDS CART_MAX_LINES CART_MAX_UNITS CART_TTL_SECONDS CART_ISSUE_LIMIT CART_ISSUE_WINDOW_SECONDS TRUST_PROXY; do grep -q "^$v=" services/api/.env.example || { echo "falta $v"; exit 1; }; done`; 2) el hook (secretlint revisa el archivo).
+  - Hace: las 13 variables de D12 con su valor por defecto y un comentario de una línea cada una. Ningún secreto.
+  - Verifica: 1) `for v in RESERVATION_TTL_SECONDS RESERVATION_CONFIRM_HOLD_SECONDS RESERVATION_SWEEPER RESERVATION_SWEEP_MS ORDER_MAX_PAIRS_PER_CUSTOMER ORDER_SETTLE_WAIT_MS ORDER_RESERVING_TIMEOUT_SECONDS CART_MAX_LINES CART_MAX_UNITS CART_TTL_SECONDS CART_ISSUE_LIMIT CART_ISSUE_WINDOW_SECONDS TRUST_PROXY; do grep -q "^$v=" services/api/.env.example || { echo "falta $v"; exit 1; }; done`; 2) el hook (secretlint revisa el archivo).
   - Depende de: 14.9.
 
 - [ ] 15.6 [todo el repositorio] Cierre: `pnpm check:full` en la raíz.
@@ -1589,290 +1188,299 @@ Una pieza que crece en varias tareas lista la que la crea primero y después las
 | Pieza (sección del design) | Tarea |
 |---|---|
 | **inventory · domain** | |
-| `StockReservation` (entidad) | 4.2 |
-| `ReservationStatus` | 4.1 |
-| `ReservationCommand` (entidad, comparte tabla) | 4.3 |
-| `ReservationCommandType` | 4.1 |
-| `ReservationPolicy` | 4.5 |
-| `ReservationDecision`, `ReservationState` y `ReservationSettings` (dominio) | 4.5 |
-| `ReservationActivated`, `ReservationRejected`, `ReservationReleased`, `ReservationExpired`, `ReservationSold`, `ReservationSaleRejected` | 4.4 |
-| `ReservationId`, `HolderRef` | 4.1 |
-| `RejectReason` con `NOT_APPLICABLE`, `NOT_DUE` y `LINE_ALREADY_HELD` | 4.1 |
-| Puerto `StockReservationsRepository` (`findDue`, `freezeAll`, `statusOf`, `overdueCount`) | 4.6 (implementación 5.3, 5.4) |
-| Puerto `ReservationCommandsRepository` (`enqueueAll`) | 4.6 (implementación 5.1) |
+| `StockReservation` (con `rejectReason` y `saleFailed`) | 4.2 |
+| `ReservationStatus`, `ReservationCommandType`, `ReservationId`, `HolderRef`, `RejectReason` ampliado | 4.1 |
+| `ReservationCommand` (entidad, comparte tabla; `SELL` con titular y línea) | 4.3 |
+| `ReservationPolicy`, `ReservationDecision`, `ReservationState`, `ReservationSettings` | 4.5 |
+| `ReservationActivated`, `ReservationRejected`, `ReservationReleased`, `ReservationExpired`, `ReservationSold`, `ReservationSaleRejected` (con `status: null` sin fila) | 4.4 |
+| `DueReservation` (con `generation`) y `HolderReservationRow` | 4.6 |
+| Puerto `StockReservationsRepository` (`findDue`, `freezeAll`, `findByHolder`, `overdueCount`; no se exporta) | 4.6 (implementación 5.3, 5.4) |
+| Puerto `ReservationCommandsRepository` (`enqueueAll` devuelve cuántos creó) | 4.6 (implementación 5.1) |
 | **inventory · application** | |
 | `EnqueueReservationCommandUseCase` (no se exporta) | 6.1 |
 | `SweepDueReservationsUseCase` | 6.2 |
-| `FreezeHolderReservationsUseCase` y `GetReservationStatusUseCase` (exportados) | 6.7 |
-| `ProcessNextStockCommandUseCase` con los dos decisores | 5.5 |
-| `ReservationDecider`, `processNext(deciders, now)` y `ProcessedCommand` con `kind` | 4.6, 5.5 |
-| Token `RESERVATION_SETTINGS` (`{ ttlSeconds, confirmHoldSeconds }`) y su `useFactory` | 4.6 |
-| `dtos/reservation.dtos.ts` | 5.5, 6.1, 6.2 |
-| `overdueReservations` en `stock.dtos.ts` y en `GetQueueStatusUseCase` | 6.4 |
+| `FreezeHolderReservationsUseCase` y `ListHolderReservationsUseCase` (exportados), `HolderReservationView` | 6.7 |
+| `ProcessNextStockCommandUseCase` con los dos decisores; `ProcessedCommand` y `ProcessedResult` por `kind`; `ReservationCommandResult` | 5.5 |
+| `ReservationDecider` y `RESERVATION_SETTINGS` (`useFactory`) en `inventory.ports.ts` | 4.6 |
+| `overdueReservations` en `stock.dtos.ts` y `GetQueueStatusUseCase` | 6.4 |
 | **inventory · infrastructure** | |
 | `TypeOrmStockProcessingAdapter` ampliado | 5.5, 5.6, 5.7, 5.8 |
-| `ReservationCommandHandler` (archivo propio, una función por tipo) | 5.6, 5.7 |
-| `failed()` en una transacción, con el evento de los agotados | 5.8 |
+| `ReservationCommandHandler` (una función por tipo; unidades de la fila) | 5.6, 5.7 |
+| `failed()` en una transacción (`reject_reason` en `RESERVE`, `sale_failed` en `SELL`, sin efecto si ya se resolvió) | 5.8 |
 | `TypeOrmReservationCommandsRepository` | 5.1 |
 | `TypeOrmStockReservationsRepository` | 5.3, 5.4 |
 | Filas y conversores en `inventory.rows.ts` | 5.1, 5.3 |
-| `ReservationSweeper` (`queue/`) | 6.3 |
+| `findById` filtrado, `existing()` con conflicto entre grupos, `queueStats` de los dos grupos | 5.2 |
+| `ReservationSweeper` | 6.3 |
 | `OrderEventsSubscriber` (`inventory.order-events`) y `OrderEventReader` | 12.1 |
-| `InventoryModule`: tokens nuevos, `RESERVATION_SETTINGS` con `useFactory` y `exports` con `FreezeHolderReservationsUseCase` y `GetReservationStatusUseCase` (sin el repositorio) | 4.6, 5.1, 5.3, 5.6, 6.1, 6.2, 6.3, 6.7, 12.1 |
-| `findById` filtra los tres tipos de movimiento; `existing()` da conflicto entre grupos; `queueStats` cuenta los dos grupos | 5.2 |
+| `InventoryModule`: tokens, `RESERVATION_SETTINGS`, `ClockModule`, exports de los dos casos de uso | 1.3, 4.6, 5.1, 5.3, 5.6, 6.1, 6.2, 6.3, 6.7, 12.1 |
 | **inventory · testing** | |
-| `InMemoryReservationCommands` (sobre `InMemoryStockStore`) | 5.1 |
-| `InMemoryStockReservations` | 5.3, 5.4 |
+| `InMemoryReservationCommands` e `InMemoryStockReservations` (sobre `InMemoryStockStore`) | 5.1, 5.3, 5.4 |
 | `InMemoryStockProcessing` con reservas | 5.5, 5.6, 5.7, 5.8 |
-| `reservation-commands-repository.contract.ts` (fake y Postgres) | 5.1 |
-| `stock-reservations-repository.contract.ts` (fake y Postgres) | 5.3, 5.4 |
-| `stock-command-processing.contract.ts` ampliado (fake y Postgres) | 5.5, 5.6, 5.7, 5.8 |
+| Decisor de prueba que siempre lanza | 5.8 |
+| `reservation-commands-repository.contract.ts`, `stock-reservations-repository.contract.ts`, `stock-command-processing.contract.ts` ampliado | 5.1; 5.3, 5.4; 5.5 a 5.8 |
 | **orders · domain** | |
-| `Order`, `OrderLine` | 8.4, 8.5, 8.6, 8.7 |
-| `OrderStatus`, `OrderSource`, `DeliveryMode`, `AttentionReason` | 8.1 |
-| `CartCode`, `Cart` | 8.3 |
-| `Ref`, `Units` | 8.1 |
-| Eventos del pedido (`order.placed`, `.reserved`, `.payment_confirmed`, `.paid`, `.cancelled`, `.rejected`, `.expired`, `.attention_required`) | 8.2 |
-| Errores: `PairLimitExceededError`, `CartCodeConsumedError`, `CartCodeExpiredError`, `CartCodeNotFoundError`, `OrderTransitionConflictError`, `OrderIdempotencyConflictError`, `OrderNotFoundError` | 8.1 |
-| Puerto `OrdersRepository` (`create`, `findByIdempotencyKey`, `findOpenByCustomer`, `modify`, `findById`, `findInTransitSince`) | 8.4 |
-| `statusSince` y `expireReason` del pedido | 8.4, 8.5 |
-| Puerto `CartsRepository` (`insert`, `purgeExpired`, `findByCode`) | 8.3 |
+| `OrderStatus`, `LineStatus`, `OrderSource`, `DeliveryMode`, `AttentionReason`, `ExpireReason`, `OrderRejectReason`, `Ref`, `Units` | 8.1 |
+| Errores de D11, incluido `CartCodeUnavailableError` | 8.1 |
+| Eventos del pedido (ocho) | 8.2 |
+| `CartCode`, `Cart`, puerto `CartsRepository` | 8.3 |
+| `Order`, `OrderLine`, `ReservationSnapshot`, puerto `OrdersRepository` (siete firmas, `modify<T>`) | 8.4 |
+| Función pura `Order.reconcile`: reglas de líneas, `release` y tabla de conciliación | 8.5, 8.6 |
+| Decisión de «Confirmar pago», intento nuevo y cancelar | 8.7 |
 | **orders · application** | |
-| `PlaceOrderUseCase` | 10.1, 10.2 |
-| `ConfirmPaymentUseCase` | 10.3 |
-| `CancelOrderUseCase`, `GetOrderUseCase` | 10.4 |
-| `ApplyReservationFactUseCase` | 10.6 |
-| `ReconcileTransitOrdersUseCase` (conciliación de pedidos en tránsito) | 10.7 |
-| `GetOrderContactUseCase`, `ListOpenOrdersByCustomerUseCase` | 10.5 |
-| Espera máxima opcional `maxWaitMs` en `PlaceOrder` y `ConfirmPayment` | 10.1, 10.3 |
+| `PlaceOrderUseCase` (clave obligatoria, `maxWaitMs`) | 10.1, 10.2 |
+| `ReconcileOrderUseCase` | 10.3 |
+| `ConfirmPaymentUseCase` (dos `modify` con el congelamiento en medio) | 10.4 |
+| `CancelOrderUseCase`, `GetOrderUseCase` (`onlyPaid`) | 10.5 |
+| `GetOrderContactUseCase`, `ListOpenOrdersByCustomerUseCase` | 10.6 |
+| `ReconcileOpenOrdersUseCase` | 10.7 |
 | `IssueCartUseCase` | 10.8 |
 | `ReadCartUseCase` | 10.9 |
-| Puerto `OrderReservationsPort` (`freezeAll`, `statusOf` con `rejectReason`) | 9.4 |
-| Puerto `CustomerDirectoryPort` (`register`, `find`) | 9.4 |
-| Puerto `CatalogPricingPort` (`price`, `VariantPricing`) | 9.5 |
-| Puerto `SettleWaiterPort` (`waitUntil`) | 9.5 |
-| Token `ORDER_SETTINGS` | 9.5 (`useFactory` en 11.8) |
-| DTOs de comando y resultado | 10.1, 10.3, 10.4, 10.6, 10.8, 10.9 |
+| Puertos `OrderReservationsPort` (`listByHolder`, `freezeAll`) y `CustomerDirectoryPort` | 9.4 |
+| Puertos `CatalogPricingPort` y `SettleWaiterPort`; token `ORDER_SETTINGS` (con `expiredWatchSeconds`) | 9.5 (`useFactory` en 11.8) |
+| DTOs de comando y resultado | 10.1, 10.3, 10.4, 10.5, 10.8, 10.9 |
 | **orders · infrastructure** | |
-| `TypeOrmOrdersRepository` (candado por clienta, conteo, consumo del código, `modify` y outbox) | 11.2, 11.3, 11.4 |
+| `TypeOrmOrdersRepository` | 11.2, 11.3, 11.4 |
 | `TypeOrmCartsRepository` | 11.1 |
 | `SqlCatalogPricing` | 11.5 |
-| `InventoryOrderReservationsAdapter` (`inventory/`) | 11.6 |
-| `CustomersDirectoryAdapter` (`customers/`) | 11.7 |
-| `PollingSettleWaiter` | 11.8 |
-| `TransitOrdersReconciler` (`queue/`) | 11.10 |
+| `InventoryOrderReservationsAdapter` | 11.6 |
+| `CustomersDirectoryAdapter` (traduce los errores de clientas) | 11.7 |
+| `PollingSettleWaiter` y `SETTLE_TIMER` | 11.8 |
+| `OrdersReconciler` (cursor en memoria) | 11.10 |
 | `ReservationEventsSubscriber` (`orders.reservation-events`) y `ReservationEventReader` | 12.2 |
-| `OrdersController` | 13.4, 13.5, 13.6 |
-| `CartsController` | 13.3 |
-| `PublicCartsController` | 13.2 |
+| `PublicCartsController`, `CartsController`, `OrdersController` | 13.2; 13.3; 13.4, 13.5, 13.6 |
 | `CartIssueThrottlerGuard` | 13.1 |
-| DTOs Zod de petición y respuesta | 13.2, 13.3, 13.4 |
-| `OrdersModule` (importa `InventoryModule` y `CustomersModule`) | 11.1, 11.6, 11.7, 11.8, 11.9 |
+| DTOs Zod (solo forma, 400) | 13.2, 13.3, 13.4 |
+| `OrdersModule` (importa `InventoryModule`, `CustomersModule`, `ClockModule`) | 11.1, 11.6, 11.7, 11.8, 11.9, 11.10, 12.2, 13.2 a 13.6 |
 | **orders · testing** | |
-| `InMemoryOrdersRepository` | 9.2, 9.3 |
-| `InMemoryCartsRepository` | 9.1 |
+| `InMemoryOrdersRepository`, `InMemoryCartsRepository`, `CollidingCartsRepository` | 9.2, 9.3; 9.1 |
 | `FakeOrderReservations`, `FakeCustomerDirectory` | 9.4 |
-| `FakeCatalogPricing`, `ImmediateSettleWaiter` | 9.5 |
-| `orders-repository.contract.ts` (fake y Postgres) | 9.2, 9.3 (Postgres 11.2, 11.3, 11.4) |
+| `FakeCatalogPricing`, `ImmediateSettleWaiter`, temporizador de prueba | 9.5 |
+| `orders-repository.contract.ts` | 9.2, 9.3 (Postgres 11.2 a 11.4) |
 | `carts-repository.contract.ts` | 9.1 (Postgres 11.1) |
 | `order-reservations.contract.ts` | 9.4 (Postgres 11.6) |
 | `customer-directory.contract.ts` | 9.4 (Postgres 11.7) |
 | `catalog-pricing.contract.ts` | 9.5 (Postgres 11.5) |
-| `settle-waiter.contract.ts` (con un reloj y un temporizador inyectados) | 9.5 (real 11.8) |
+| `settle-waiter.contract.ts` | 9.5 (real 11.8) |
 | **customers** | |
 | `Customer`, `PhoneNumber`, `CustomerName`, puerto `CustomersRepository` | 7.1 |
-| `RegisterCustomerUseCase` y `FindCustomerUseCase` (exportados por `CustomersModule`) | 7.2, 7.3 |
+| `RegisterCustomerUseCase` y `FindCustomerUseCase` | 7.2, 7.3 |
 | `TypeOrmCustomersRepository`, `CustomersModule` | 7.3 |
 | `InMemoryCustomersRepository`, `customers-repository.contract.ts` | 7.2 (Postgres 7.3) |
 | **catalog** | |
-| `published.sql.ts` con `PUBLISHED` exportado | 1.5 |
+| `published.sql.ts` | 1.5 |
 | **shared** | |
-| `clock.port.ts` (`ClockPort`, `CLOCK`), `SystemClock`, `FakeClock`, módulo del reloj, `clock.contract.ts` | 1.3 |
-| `advisory-locks.ts` (`NS_ENQUEUE = 1`, `NS_PROCESS = 2`, `NS_ORDER_CUSTOMER = 3`, `NS_ORDER_IDEMPOTENCY = 4`) | 1.4 |
-| Registro de suscriptores en `onModuleInit` de `EventDispatcher` | 3.1 |
-| `configure-http.ts` (`configureHttp`, `TRUST_PROXY`) | 1.2 |
-| `throttling.module.ts` (throttlers `login` y `cart-issue`) | 13.1 |
-| `main.ts` con `NestExpressApplication` y `configureHttp` | 1.2 |
-| Código fijo por clase en los errores (`readonly code: string`) | 8.1 |
+| `domain.error.ts` con `readonly code: string` | 8.1 |
+| `clock.port.ts`, `SystemClock`, `ClockModule`, `FakeClock`, `clock.contract.ts` | 1.3 |
+| `advisory-locks.ts` | 1.4 |
+| Registro de suscriptores en `onModuleInit` | 3.1 |
+| `configure-http.ts` (`configureHttp`, `TRUST_PROXY`) y `main.ts` | 1.2 |
+| `throttling.module.ts` | 13.1 |
 | **Datos (D12)** | |
-| Tabla `stock_commands`: `CK_stock_commands_type` con siete tipos | 2.1 |
-| Columnas `stock_commands.reservation_id`, `holder_ref`, `line_no` y sus CHECK | 2.1 |
-| `stock_commands.type_code DROP NOT NULL` y su CHECK | 2.1 |
-| Índice `stock_commands (reservation_id)` | 2.1 |
-| Tabla `stock_reservations`: `id`, `variant_id` (FK), `holder_ref`, `line_no`, `units`, `status`, `expires_at`, `frozen_until`, `created_at`, `updated_at`, `resolved_at` | 2.1 |
-| CHECK de coherencia de `stock_reservations` (`ACTIVE` con `expires_at`, `FROZEN` con `frozen_until`, titular nulo solo en el cierre previo) | 2.1 |
-| Índices parciales del barrido (`expires_at` en `ACTIVE`, `frozen_until` en `FROZEN`) e índice por `holder_ref` | 2.1 |
-| Índice único parcial `(holder_ref, line_no) WHERE status IN ('ACTIVE','FROZEN','SOLD')` | 2.1 |
+| `stock_commands`: CHECK de siete tipos; `reservation_id`, `holder_ref`, `line_no` con sus CHECK (titular y línea en `RESERVE` y `SELL`); `type_code` nulo con su CHECK; índice por `reservation_id` | 2.1 |
+| `stock_reservations`: columnas (con `reject_reason` y `sale_failed`), CHECK de coherencia, índices del barrido, por `holder_ref` y único parcial por línea | 2.1 |
 | `down` de la migración 1 que se niega con comandos de reserva | 2.1 |
-| Tabla `customers` (`id`, `phone` único, `name`, fechas) | 2.2 |
-| Tabla `orders` (`id`, `number`, `customer_id`, `source`, `status`, `delivery_mode`, `ref`, `recipient_name`, `attempt`, `status_since`, `payment_claimed_at`, `payment_claimed_by`, `paid_at`, `reject_reason`, `expire_reason`, `attention_reason`, `cart_code`, `created_by`, `idempotency_key`, `request_hash`, fechas, CHECK de valores) | 2.2 |
-| Índices `orders (customer_id, status)` y `orders (status_since) WHERE status IN ('RESERVING','CONFIRMING')` | 2.2 |
-| Tabla `order_lines` (`order_id`, `line_no`, `variant_id`, `units`, `price_cents`, `sku`, `reservation_id` único, `reservation_status`) | 2.2 |
-| Tabla `carts` (`code`, `lines`, `ref`, `expires_at`, `consumed_at`, `order_id`, `created_at`) e índice por `expires_at` | 2.2 |
+| `customers` | 2.2 |
+| `orders` (con `status_since`, `expire_reason`, `payment_claimed_by uuid`, `created_by uuid` nulo, `idempotency_key NOT NULL UNIQUE`), índice `(customer_id, status)` e índice parcial por `id` para la conciliación | 2.2 |
+| `order_lines` (con `reject_reason`) | 2.2 |
+| `carts` (sin FK en `order_id`) e índice por `expires_at` | 2.2 |
 | **Variables (D12)** | |
-| `RESERVATION_TTL_SECONDS`, `RESERVATION_CONFIRM_HOLD_SECONDS` | 1.1 (uso: 4.6, 6.7) |
-| `RESERVATION_SWEEPER`, `RESERVATION_SWEEP_MS` | 1.1 (uso: 6.3, 11.10) |
-| `ORDER_MAX_PAIRS_PER_CUSTOMER`, `ORDER_SETTLE_WAIT_MS`, `ORDER_RESERVING_TIMEOUT_SECONDS`, `ORDER_CONFIRMING_TIMEOUT_SECONDS` | 1.1 (uso: 11.8) |
-| `CART_MAX_LINES`, `CART_MAX_UNITS`, `CART_TTL_SECONDS` | 1.1 (uso: 11.8) |
-| `CART_ISSUE_LIMIT`, `CART_ISSUE_WINDOW_SECONDS` | 1.1 (uso: 13.1) |
-| `TRUST_PROXY` | 1.1 (uso: 1.2) |
+| Las 13 variables de D12 | 1.1 (`TRUST_PROXY` validada en 1.2) |
 | **Rutas (D11)** | |
 | `POST /public/carts` | 13.2 |
 | `GET /carts/:code` | 13.3 |
-| `POST /orders` (con `Idempotency-Key`) | 13.4 |
+| `POST /orders` | 13.4 |
 | `GET /orders/:id` | 13.5 |
-| `POST /orders/:id/confirm-payment` | 13.6 |
-| `POST /orders/:id/cancel` | 13.6 |
-| **Módulos** | |
-| `InventoryModule` (ampliado) | 4.6, 5.1, 5.3, 5.6, 6.1, 6.2, 6.3, 6.7, 12.1 |
-| `OrdersModule` | 11.1 a 11.10, 12.2, 13.2 a 13.6 |
-| `CustomersModule` | 7.3 |
-| Módulo del reloj en `shared` | 1.3 |
-| Módulo de throttling en `shared` | 13.1 |
-| `AppModule` (importa los tres módulos nuevos) | 7.3, 11.1, 13.1 |
+| `POST /orders/:id/confirm-payment`, `POST /orders/:id/cancel` | 13.6 |
 
 ### Escenarios de los specs → tarea
 
-«Existente» marca un escenario que ya cubre una prueba del repositorio. La tarea nombrada la vuelve a correr después de tocar el código que cubre.
+«Existente» marca un escenario que ya cubre una prueba del repositorio; la tarea nombrada la vuelve a correr después de tocar el código que cubre.
 
 | Escenario | Tarea |
 |---|---|
-| CC «Cart issued» | 13.2 (10.8) |
-| CC «Altered price ignored» | 13.2, 13.3, 14.4 |
-| CC «Empty cart» | 13.2 (8.3, 10.8) |
-| CC «Unpublished variant» | 13.2 (10.8) |
-| CC «Unknown variant» | 13.2 (10.8) |
-| CC «Cart too large» | 13.2 (8.3) |
-| CC «Invalid ref» | 13.2 |
-| CC «Limit reached» | 13.2 |
-| CC «Client IP behind the shop server» | 13.2 (1.2) |
-| CC «Login limit unchanged» | 13.2 (13.1) |
-| CC «Read twice before reserving» | 13.3, 14.4 |
-| CC «Unknown code» | 13.3 (10.9) |
-| CC «Consumed code tells its order» | 13.3 (10.9) |
-| CC «Ambiguous letters» | 13.3 (8.3) |
-| CC «Dispatch cannot read a code» | 13.3 |
-| CC «Consumed code rejected» | 13.4, 14.4 |
-| CC «Two orders with the same code at once» | 13.4 (11.3) |
-| CC «Order refused by the pair limit» | 14.3 (10.2) |
-| CC «Code spent by a rejected order» | 13.4 |
-| CC «Expired code» (al leer) | 13.3 (10.9) |
-| CC «Expired code» (al crear) | 13.4 (10.2, con reloj inyectado) |
-| CC «Unknown code on create» | 13.4 (10.2) |
-| CC «Purge on issue» | 13.2 (9.1, 11.1) |
-| CC «Variant of an inactive category» | 13.2 (11.5) |
+| CC «Cart issued» | 8.3, 10.8, 13.2 |
+| CC «Altered price ignored» | 10.9, 13.2, 13.3, 14.4 |
+| CC «Empty cart» | 8.3, 10.8, 13.2 |
+| CC «Unpublished variant» | 10.8, 13.2 |
+| CC «Variant of an inactive category» | 10.8, 13.2 |
+| CC «Inactive variant of a published product» | 10.8, 13.2 |
+| CC «Unknown variant» | 10.8, 13.2 |
+| CC «Cart too large» | 8.3, 10.8, 13.2 |
+| CC «Invalid ref» | 10.8, 13.2 |
 | CC «Code collision is retried» | 10.8 |
+| CC «Every attempt collides» | 10.8 |
+| CC «Limit reached» | 13.2 |
+| CC «Client IP behind the shop server» | 13.2 |
 | CC «How TRUST_PROXY is read» | 1.2 |
 | CC «Untrusted forwarded header is warned once» | 1.2 |
+| CC «Login limit unchanged» | 13.2 |
+| CC «Read twice before reserving» | 10.9, 13.3, 14.4 |
+| CC «Line details» | 10.9, 13.3 |
+| CC «Availability changes between reads» | 10.9, 13.3 |
+| CC «Unknown code» | 10.9, 13.3 |
+| CC «Consumed code tells its order» | 10.9, 13.3 |
+| CC «Expired code (al leer)» | 10.9, 13.3, 13.4 |
+| CC «Ambiguous letters» | 8.3, 10.9, 13.3 |
+| CC «Dispatch cannot read a code» | 13.3 |
+| CC «Reading a code without a session» | 13.3 |
+| CC «Consumed code rejected» | 10.2, 13.4, 14.4 |
+| CC «Two orders with the same code at once» | 13.4 |
+| CC «Order refused by the pair limit» | 10.2, 14.3 |
+| CC «Code spent by a rejected order» | 13.4 |
+| CC «Expired code (al crear)» | 10.9, 13.3, 13.4 |
+| CC «Unknown code on create» | 10.2, 13.4 |
+| CC «Purge on issue» | 9.1, 10.8, 13.2 |
+| CC «Out-of-range cart settings stop the start» | 1.1 |
 | CR «New customer» | 7.2 |
 | CR «Same phone twice at the same time» | 7.3 |
-| CR «Name kept» | 7.2 (7.3) |
-| CR «Missing name completed» | 7.2 (7.3) |
-| CR «Name too long» | 7.2 |
+| CR «Name kept» | 7.2 |
+| CR «Missing name completed» | 7.2 |
+| CR «Name trimmed» | 7.1 |
+| CR «Name of only spaces» | 7.1 |
+| CR «Name too long» | 7.1, 7.2 |
 | CR «Local format» | 7.1, 7.2 |
 | CR «Spaces and hyphens» | 7.1 |
 | CR «Order event» | 8.2, 12.3 |
-| MT «Inactive type on a new command» | existente (`test/inventory/inventory-api.e2e-spec.ts`, «un tipo de otra clase o desactivado…»); la vuelve a correr 5.2 |
-| MT «Pending command keeps its type» | existente (`inventory-api.e2e-spec.ts`, «un comando pendiente se procesa aunque su tipo se desactive»); 5.2 |
-| MT «Sale of a reserved pair with the type inactive» | 13.6 |
 | MT «Existing data stays valid» | existente (`test/inventory/stock-migrations.e2e-spec.ts`, «migración de los tipos con datos anteriores»); la vuelven a correr 2.1 y 5.7 |
 | MT «Deactivating a system type» | existente (`test/inventory/movement-types-api.e2e-spec.ts`, «renombrar conserva el código y desactivar un tipo de sistema responde 409»); 5.7 |
-| MT «The sale type» | existente (`movement-types-api.e2e-spec.ts`, «todo el personal lee los tipos activos…», y los tipos de `movement-type-seed.ts`); 5.7 |
-| OL «Order from lines» | 13.4 (8.4, 10.1) |
-| OL «Invalid phone» | 13.4 (10.1) |
-| OL «Both cart code and lines» | 13.4 (10.1) |
-| OL «Customer kept when the order is refused» | 13.4, 14.3 (10.1) |
-| OL «Retry with the same key» | 13.4 (10.2) |
-| OL «Retry does not count twice for the cap» | 10.2 (9.2) |
-| OL «Same key at the same time with the same cart code» | 13.4 (11.3) |
-| OL «Same key, different content» | 13.4 (10.2) |
+| MT «The sale type» | existente (`movement-types-api.e2e-spec.ts`, «todo el personal lee los tipos activos…»); 5.7 |
+| MT «Inactive type on a new command» | existente (`test/inventory/inventory-api.e2e-spec.ts`, «un tipo de otra clase o desactivado…»); 5.2 |
+| MT «Pending command keeps its type» | existente (`inventory-api.e2e-spec.ts`, «un comando pendiente se procesa aunque su tipo se desactive después»); 5.2 |
+| MT «Sale of a reserved pair with the type inactive» | 13.6 |
+| OL «Order from lines» | 8.4, 10.1, 13.4 |
+| OL «Agent order has no creator» | 8.4, 10.1 |
+| OL «Invalid phone» | 10.1, 13.4 |
+| OL «Both cart code and lines» | 10.1, 13.4 |
+| OL «Neither cart code nor lines» | 10.1, 13.4 |
+| OL «Body with the wrong shape» | 13.4 |
+| OL «Customer kept when the order is refused by the cap» | 10.1, 14.3 |
+| OL «Customer kept when the order is refused by the cart code» | 10.2, 13.4 |
+| OL «Unavailable variant in the lines» | 10.1, 13.4 |
+| OL «Variant unpublished after the cart was issued» | 10.2, 13.4 |
+| OL «Missing key» | 10.1, 13.4 |
+| OL «Invalid key format» | 10.1, 13.4 |
+| OL «Retry with the same key» | 10.2, 13.4 |
+| OL «Retry while the order is still in transit» | 10.2, 13.4 |
+| OL «Sequential retry after the cart code was consumed» | 10.2, 13.4 |
+| OL «Retry does not count twice for the cap» | 10.2 |
+| OL «Same key at the same time with the same cart code» | 10.2, 13.4 |
+| OL «Same key, different content» | 10.2, 13.4 |
+| OL «No personal keys in results» | 10.5 |
 | OL «Staff route shows the contact» | 13.5 |
-| OL «Open orders only» | 10.5 (9.3, 11.4) |
-| OL «Pairs reserved» | 12.3 (8.6) |
-| OL «Sale applied» | 12.3 (8.7) |
-| OL «Multi-variant cart with one sold out» | 14.3 (8.6) |
-| OL «Reservation processing failed without payment» | 12.4 (8.6) |
+| OL «Open orders only» | 9.3, 10.6 |
+| OL «Pairs reserved» | 8.5, 12.3 |
+| OL «Sale applied» | 12.3 |
+| OL «The notice content is not used» | 10.3, 12.4 |
+| OL «Line without a row does not change» | 8.5 |
+| OL «A sold line never goes back» | 8.4, 8.6 |
+| OL «Reserving, all lines sold» | 8.5 |
+| OL «Reserving, a line rejected without payment» | 8.5 |
+| OL «Reserving, a line rejected for stock with payment» | 8.5 |
+| OL «Reserving, a line rejected by processing with payment» | 8.5 |
+| OL «Reserving, line held by a live reservation of a previous attempt» | 8.5 |
+| OL «Reserving, line held by a sold reservation of a previous attempt» | 8.5 |
+| OL «Reserving, a reservation expired without payment» | 8.5 |
+| OL «Reserving, a reservation expired with payment» | 8.5 |
+| OL «Reserving, a reservation released» | 8.5 |
+| OL «Reserving, all unsold lines active without payment» | 8.5 |
+| OL «Reserving, all unsold lines active with payment» | 8.5 |
+| OL «Reserving past its deadline» | 8.5 |
+| OL «Reserving, nothing decided yet» | 8.5 |
+| OL «Reserved, all lines sold» | 8.6 |
+| OL «Reserved, a reservation ended without payment» | 8.6 |
+| OL «Reserved, a reservation expired with payment» | 8.6 |
+| OL «Reserved, reservations alive» | 8.6 |
+| OL «Confirming, all lines sold» | 8.6 |
+| OL «Confirming, a reservation ended» | 8.6 |
+| OL «Confirming, a sale failed» | 8.6 |
+| OL «Confirming, sales on their way» | 8.6 |
+| OL «Paid does not change» | 8.6 |
+| OL «Sale after a cancelled or rejected order» | 8.6 |
+| OL «Other changes on a closed order» | 8.6 |
+| OL «Expired order with all lines sold» | 8.6 |
+| OL «Sale after an expired order» | 8.6 |
+| OL «Expired order without news» | 8.6 |
+| OL «Stale read applied after a newer one» | 8.6 |
+| OL «Repeated notice» | 8.6, 10.3 |
+| OL «Notice of a previous attempt» | 8.6, 10.3 |
+| OL «Notice without an order» | 10.3, 12.2 |
+| OL «Multi-variant cart with one sold out» | 8.5, 14.3 |
+| OL «Reservation processing failed without payment» | 12.4 |
 | OL «Multi-variant cart with stock» | 12.3, 14.3 |
-| OL «Third simultaneous pair from the same phone» | 14.3 (9.2, 11.3) |
-| OL «Cart over the limit by itself» | 14.3 (10.1) |
-| OL «Staff order is not capped» | 13.7 (10.1) |
-| OL «Late payment is not capped» | 14.6 (10.3) |
-| OL «Confirm twice» | 13.6, 14.5 (10.3) |
-| OL «Confirm a cancelled order» | 13.6 (8.5) |
-| OL «Confirm a rejected order» | 13.6 (8.5) |
-| OL «Confirm an order whose lines are all sold» | 10.3 (8.5) |
-| OL «Confirm while still reserving» | 10.3 (8.5) |
-| OL «Late payment with the pair free» | 14.6 (8.5) |
-| OL «Late payment without stock» | 14.6 (8.6) |
-| OL «Reserved order whose reservation expired without being swept» | 12.4 (10.3) |
+| OL «Third simultaneous pair from the same phone» | 10.1, 14.3 |
+| OL «Cart over the limit by itself» | 10.1, 14.3 |
+| OL «Staff orders count for the cap» | 10.1, 14.3 |
+| OL «Staff order is not capped» | 10.1, 13.7 |
+| OL «Late payment is not capped» | 10.4, 14.6 |
+| OL «Confirm twice» | 10.4, 13.6, 14.5 |
+| OL «Confirm twice at the same time» | 10.4, 14.5 |
+| OL «Confirm a confirming order» | 10.4, 13.7 |
+| OL «Confirm a cancelled order» | 8.7, 13.6 |
+| OL «Confirm a rejected order» | 8.7, 13.6 |
+| OL «Confirm an expired order whose lines are all sold» | 8.7, 13.6 |
+| OL «Confirm while still reserving» | 8.7, 13.6 |
+| OL «Confirm again after a crash between freezing and saving» | 10.4 |
+| OL «Crash after claiming and nobody confirms again» | 10.4 |
+| OL «Reserved order with an expired line is reconciled before paying late» | 10.4, 12.4 |
+| OL «Late payment with the pair free» | 14.6 |
+| OL «Late payment without stock» | 14.6 |
+| OL «Reserved order whose reservation expired without being swept» | 12.4 |
 | OL «Own reservation does not block the late payment» | 12.4 |
-| OL «Partial sale then late payment» | 12.4 (8.7) |
-| OL «Line already held does not close the order» | 8.6, 8.7 |
-| OL «Sale that arrives after the sale rejection» | 8.7 |
-| OL «Cancel a reserved order» | 13.6 (12.3) |
-| OL «Cancel twice» | 13.6 (8.5, 10.4) |
-| OL «Cancel a paid order» | 13.6 (8.5, 10.4) |
-| OL «Cancel a confirming order» | 13.6 (8.5) |
-| OL «Cancel a rejected order» | 13.6 (8.5) |
-| OL «Cancel an order with a sold line» | 8.5 |
-| OL «Cancel an order with a claimed payment» | 8.5 |
-| OL «Reservation expires» | 12.4 (8.7) |
-| OL «Reservation expires while the order is still reserving» | 8.7 |
-| OL «Reservation expires with a claimed payment» | 14.6 (8.7) |
-| OL «Sale never requested» | 12.4 (8.7) |
-| OL «Reservation command never answered» | 12.4 (8.5, 10.7, 11.10) |
-| OL «Reservation activated after cancelling» | 12.3 (8.6, 10.6) |
-| OL «Repeated fact» | 10.6 (8.6) |
-| OL «Fact from a previous attempt» | 10.6 (8.7) |
-| OL «Sale not applied» | 8.7 |
-| OL «Stock processing failed with a claimed payment» | 8.6 |
-| OL «Reason cleared by a confirmation» | 10.3 (8.5) |
-| OL «No phone in any order event» | 12.3 (8.2) |
+| OL «Partial sale then late payment» | 8.7, 12.4 |
+| OL «Line already held by a sold reservation» | 12.4 |
+| OL «Sale that arrives after the sale rejection» | 8.6 |
+| OL «Sales applied but the notice was lost» | 10.7, 12.4 |
+| OL «Reservation command never answered» | 10.7, 12.4 |
+| OL «Confirming with live reservations waits» | 10.7 |
+| OL «Sale never requested» | 12.4 |
+| OL «Expired orders are watched for a while» | 10.7 |
+| OL «At most 100 per pass, evenly» | 10.7 |
+| OL «An error does not stop the pass» | 10.7, 11.10 |
+| OL «Cancel a reserved order» | 12.3 |
+| OL «Cancel without a claimed payment clears the reason» | 8.7 |
+| OL «Cancel twice» | 8.7, 10.5, 13.6 |
+| OL «Cancel a paid order» | 8.7, 10.5, 13.6 |
+| OL «Cancel a confirming order» | 8.7, 13.6 |
+| OL «Cancel a rejected order» | 8.7, 13.6 |
+| OL «Cancel an order with a sold line» | 8.7 |
+| OL «Cancel an order with a claimed payment» | 8.7 |
+| OL «Reservation activated after cancelling» | 12.3 |
+| OL «Reservation expires» | 12.4 |
+| OL «Reservation expires with a claimed payment» | 12.4 |
+| OL «Sale not applied» | 12.4 |
+| OL «Stock processing failed with a claimed payment» | 12.4 |
+| OL «Reason cleared by a confirmation» | 8.7 |
+| OL «Cancel with a claimed payment changes the reason» | 8.7 |
+| OL «Expire reason cleared when paid» | 8.6 |
+| OL «No phone in any order event» | 8.2, 12.3 |
+| OL «Shape of order.placed and order.payment_confirmed» | 8.7, 12.3 |
 | OL «Cancel releases the attempt» | 8.5 |
+| OL «Paid carries nothing to release» | 8.2 |
 | OL «Pair reserved within the wait» | 13.7 |
-| OL «Wait runs out» | 13.7 (10.1) |
+| OL «Wait runs out» | 10.1, 13.7 |
+| OL «Confirmation that runs out of wait» | 13.6 |
+| OL «Shorter wait per call on create» | 10.1, 11.9 |
+| OL «Shorter wait per call on confirm» | 10.4, 11.9 |
 | OL «Rejected order in the body» | 13.7 |
 | OL «Latency threshold» | 14.8 |
 | OL «Late payment answered in the body» | 13.7 |
-| OL «Dispatch reads a paid order» | 13.5 |
-| OL «Dispatch reads an unpaid order» | 13.5 (10.4) |
-| OL «Dispatch tries to confirm» | 13.6 |
-| OL «No session» | 13.4 |
-| OL «Ref from the cart» | 14.7 (10.2) |
-| OL «Both refs» | 13.4 (10.2) |
-| OL «Contract suites run on both sides» | 14.9, 15.6 |
-| OL «Unavailable variant in the lines» | 13.4 (10.1) |
-| OL «Variant unpublished after the cart was issued» | 13.4 (10.2) |
-| OL «Sequential retry after the cart code was consumed» | 13.4 (10.2) |
-| OL «Invalid key format» | 13.4 (10.2) |
-| OL «No personal keys in results» | 10.4 |
-| OL «Staff orders count for the cap» | 14.3 (9.2, 10.1) |
-| OL «Confirm twice at the same time» | 14.5 |
-| OL «Confirm a confirming order» | 13.7 (10.3) |
-| OL «Confirm again after a crash between freezing and saving» | 10.3 |
-| OL «Last line sold while reserving or reserved» | 8.7 |
-| OL «Repeated sale on a paid order» | 8.7 |
-| OL «Sale that arrives at a closed order» | 8.7 |
-| OL «Cancel without a claimed payment clears the reason» | 8.5 |
-| OL «Reservation expires with a claimed payment while reserving» | 8.7 |
-| OL «Sales applied but the fact was lost» | 12.4 (10.7) |
-| OL «Confirming with live reservations waits» | 10.7 |
-| OL «At most 100 per pass» | 10.7 (11.10) |
-| OL «Facts that arrive at closed orders» | 8.6, 8.7 |
-| OL «Cancel with a claimed payment changes the reason» | 8.5 |
-| OL «Shape of order.placed and order.payment_confirmed» | 12.3 (8.2) |
-| OL «Paid carries nothing to release» | 8.2, 8.7 |
-| OL «Confirmation that runs out of wait» | 13.6 |
-| OL «Shorter wait per call» | 11.9 (10.1) |
 | OL «Frozen reservation on an active line» | 13.5 |
+| OL «Roles per route» | 13.6 |
+| OL «Dispatch reads a paid order» | 13.5 |
+| OL «Dispatch reads an unpaid order» | 10.5, 13.5 |
 | OL «Unknown order id» | 13.6 |
-| OL «Direct ref without a cart» | 13.4 (10.1) |
-| OL «Invalid ref on create» | 13.4 (10.1) |
-| PC «Deactivate a product» | existente (`test/catalog/catalog-api.e2e-spec.ts`, «desactiva producto y variante sin borrarlos»); 5.1 |
+| OL «Ref from the cart» | 10.2, 14.7 |
+| OL «Direct ref without a cart» | 10.1, 13.4 |
+| OL «Invalid ref on create» | 10.1, 13.4 |
+| OL «Both refs» | 10.2, 13.4 |
+| OL «Out-of-range order settings stop the start» | 1.1 |
+| OL «Contract suites run on both sides» | 14.9 |
+| PC «Deactivate a product» | existente (`test/catalog/catalog-api.e2e-spec.ts`, «desactiva producto y variante sin borrarlos…»); 5.1 |
 | PC «Delete is not offered» | existente (mismo caso de `catalog-api.e2e-spec.ts`); 5.1 |
 | PC «Change a SKU» | 5.1 |
 | SCQ «Command accepted» | existente (`inventory-api.e2e-spec.ts`, «responde 202 con el id y Location…»); 5.2 |
-| SCQ «Restart does not lose commands» | existente (contrato de procesamiento, «un fallo no cambia nada: el comando sigue PENDING…»); 5.8 |
+| SCQ «Restart does not lose commands» | existente (contrato de procesamiento, «un fallo no cambia nada…»); 5.8 |
 | SCQ «Invalid command is not queued» | existente (`inventory-api.e2e-spec.ts`, «rechaza lo inválido sin encolar…»); 5.2 |
 | SCQ «Applied command» | existente (contrato de procesamiento, «un ingreso queda APPLIED…»); 5.5 |
 | SCQ «Applied reservation command» | 5.6 |
@@ -1886,67 +1494,72 @@ Una pieza que crece en varias tareas lista la que la crea primero y después las
 | SCQ «Command with a type» | existente (`inventory-api.e2e-spec.ts`, «una salida con el tipo "Merma o daño"…»); 5.2 |
 | SCQ «Command without a type» | existente (`src/inventory/application/use-cases/enqueue-with-type.spec.ts`); 5.2 |
 | SCQ «Type of another class» | existente (`inventory-api.e2e-spec.ts`, «un tipo de otra clase o desactivado…»); 5.2 |
-| SCQ «Reservation commands and the type» | 5.1 (4.3) |
+| SCQ «Reservation commands and the type» | 4.3, 5.1 |
 | SCQ «Reservation command enqueued by the system» | 12.1 |
-| SCQ «Mixed lane» | 5.6 (5.2) |
+| SCQ «Mixed lane» | 5.2, 5.6 |
 | SCQ «Only movements and sales write the history» | 5.7 |
-| SCQ «Same reservation requested twice» | 5.1 (6.1) |
+| SCQ «Overdue reservation in the status» | 6.4 |
+| SCQ «Same reservation requested twice» | 5.1, 6.1 |
 | SCQ «Expiry after freezing» | 6.2 |
 | SCQ «Query a reservation command by id» | 5.2 |
 | SCQ «Staff key collides with a reservation key» | 5.2 |
-| SCQ «Overdue reservation in the status» | 6.4 (5.4) |
-| SE «Applied command» | existente (`inventory-api.e2e-spec.ts`, «aplicar guarda un evento y una entrega por suscriptor…»); 12.1 la ajusta y la corre |
+| SE «Applied command» | existente (`inventory-api.e2e-spec.ts`, «aplicar guarda un evento y una entrega por suscriptor…»); 12.1 la ajusta |
 | SE «Rejected command» | existente (mismo caso); 12.1 |
 | SE «Rejected reservation» | 5.6 |
 | SE «Sale of a reserved pair» | 5.7 |
-| SE «Failure inside the transaction» | 5.7 (más el caso existente de `inventory-api.e2e-spec.ts`) |
-| SE «Redelivery» | existente (`src/shared/testing/event-deliveries.contract.ts`, «una entrega ejecutada no vuelve a entregarse…», en `test/events/typeorm-events.e2e-spec.ts`); 3.1 |
-| SE «Reservation fact delivered twice» | 10.6 |
+| SE «Failure inside the transaction» | 5.7 |
+| SE «Redelivery» | existente (`src/shared/testing/event-deliveries.contract.ts` en `test/events/typeorm-events.e2e-spec.ts`); 3.1 |
+| SE «Reservation fact delivered twice» | 10.3 |
 | SE «First request after start» | 3.1 |
 | SE «Dispatcher off at start» | 3.1 |
 | SE «Unknown event type is ignored» | 12.2 |
 | SR «Reservation behind a pending withdraw» | 5.6 |
-| SR «Reservation accepted» | 5.6 (4.5) |
-| SR «Reservation rejected» | 5.6 (4.5) |
+| SR «Units come from the reservation row» | 5.6, 5.7 |
+| SR «Reservation accepted» | 4.5, 5.6 |
+| SR «Reservation rejected» | 5.6 |
+| SR «Reservation of a variant without a stock level» | 5.6 |
 | SR «Last pair under contention» | 5.6, 14.1 |
-| SR «Release of a sold reservation» | 5.7 (4.5) |
-| SR «Reserve over an existing row» | 5.6 (4.5) |
+| SR «RESERVE in every state» | 5.6 |
+| SR «RELEASE in every state» | 5.6 |
+| SR «EXPIRE in every state» | 5.7, 6.5 |
+| SR «SELL in every state» | 5.7 |
 | SR «Release that arrives before its reservation» | 5.6, 12.3 |
-| SR «New reservation for a sold line» | 5.7 |
+| SR «New reservation for a held line» | 5.6, 5.7 |
 | SR «Cancelled order releases its pair» | 5.6, 12.3 |
-| SR «Release of a frozen reservation» | 5.6 |
 | SR «Sale of a frozen reservation» | 5.7 |
 | SR «Sale of the last reserved pair» | 5.7 |
 | SR «Sale requested twice» | 5.7 |
 | SR «Sale with the type deactivated» | 5.7 |
-| SR «Sale of an expired reservation» | 5.7 |
-| SR «Sale of an overdue reservation not yet swept» | 5.7 (4.5) |
-| SR «Due reservation» | 5.7, 6.5 |
-| SR «Expiry that is not due» | 5.7 (4.5) |
+| SR «Sale of an overdue reservation not yet swept» | 4.5, 5.7 |
 | SR «Frozen reservation reaches the end of its hold» | 6.2 |
 | SR «Expired reservation returns the pair» | 14.2 |
-| SR «Many overdue reservations at once» | 6.6 (6.2, 6.3) |
+| SR «Sweep in order of due time» | 5.4, 6.2 |
+| SR «Many overdue reservations at once» | 6.2, 6.6 |
+| SR «Reservations waiting after a failure do not block the sweep» | 5.4, 6.2 |
+| SR «Sweep turned off» | 11.10 |
 | SR «Sweep repeated» | 6.2 |
-| SR «Expiry that failed is retried until it applies» | 6.2 |
-| SR «Release that exhausted its retries» | 6.4 (5.4) |
+| SR «Expiry not due is enqueued again» | 6.2 |
+| SR «Expiry that failed is retried until it applies» | 5.8, 6.2 |
+| SR «An enqueue error does not stop the pass» | 6.2, 6.3 |
+| SR «Out-of-range reservation settings stop the start» | 1.1 |
+| SR «Release that exhausted its retries» | 5.4, 6.4 |
 | SR «Two reservations held for the sale» | 5.3 |
-| SR «One of two reservations already overdue» | 5.3 (4.2) |
+| SR «One of two reservations already overdue» | 5.3 |
 | SR «Freezing again keeps the hold» | 5.3 |
-| SR «Frozen reservation past its hold» | 5.3 (4.2) |
-| SR «Release before reserve in a late payment» | 12.4 (12.1) |
+| SR «Frozen reservation past its hold» | 4.2, 5.3 |
+| SR «Freezing with a foreign, missing or ended reservation» | 5.3 |
+| SR «Repeated ids» | 5.3 |
+| SR «Holder read» | 5.3 |
+| SR «Release before reserve in a late payment» | 12.4 |
 | SR «Repeated delivery of an order event» | 12.1 |
 | SR «Unknown event type» | 12.1 |
-| SR «Activated reservation event» | 5.6 (4.4) |
-| SR «Rejected reservation event» | 5.6 |
-| SR «Release over other final states» | 5.7 |
-| SR «Expiry over a final state or a missing row» | 5.7 |
-| SR «Sale over a released, rejected or missing reservation» | 5.7 |
-| SR «Reservations waiting after a failure do not block the sweep» | 6.2 (5.4) |
-| SR «Out-of-range period stops the start» | 1.1 |
-| SR «Sweep turned off» | 6.3 |
-| SR «Reasons and operators of a full cycle» | 12.3 (4.3) |
+| SR «Reasons and operators of a full cycle» | 12.3 |
 | SR «Exhausted reserve with a pre-closed row» | 5.8 |
-| WS «Withdraw more than available» | existente (contrato, «una salida mayor al disponible queda REJECTED…»); 5.5 |
+| SR «Exhausted sale marks the reservation» | 5.8 |
+| SR «Exhausted command already resolved by another process» | 5.8 |
+| SR «Activated reservation event» | 4.4, 5.6 |
+| SR «Rejected reservation event» | 5.6 |
+| WS «Withdraw more than available» | existente (contrato, «una salida mayor al disponible…»); 5.5 |
 | WS «Count adjusted below the reserved units» | 5.6 |
 | WS «Receive merchandise» | existente (`inventory-api.e2e-spec.ts`, «responde 202 con el id y Location…»); 5.2 |
 | WS «Stock count correction» | existente (contrato, «un ajuste por conteo calcula el cambio al procesar»); 5.5 |
@@ -1954,7 +1567,7 @@ Una pieza que crece en varias tareas lista la que la crea primero y después las
 | WS «Ledger matches stock» | existente (contrato, «el stock siempre coincide con la suma de los movimientos»); 5.5 |
 | WS «Reservation without a movement» | 5.6 |
 | WS «Attention tries to adjust» | existente (`inventory-api.e2e-spec.ts`, «Gerente y Despacho escriben (202); Atención recibe 403…»); 5.2 |
-| WS «Attention confirms a payment» | 13.6 (5.7) |
+| WS «Attention confirms a payment» | 5.7, 13.6 |
 
 ## Workflow follow-up
 
