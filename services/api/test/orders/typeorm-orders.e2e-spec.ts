@@ -18,6 +18,10 @@ import {
   type CustomerDirectoryPort,
 } from '../../src/orders/application/ports/customer-directory.port.js';
 import {
+  ORDER_SETTINGS,
+  type OrderSettings,
+} from '../../src/orders/application/ports/order-settings.js';
+import {
   ORDER_RESERVATIONS,
   type OrderReservationsPort,
 } from '../../src/orders/application/ports/order-reservations.port.js';
@@ -30,6 +34,7 @@ import {
   ORDERS_REPOSITORY,
   type OrdersRepository,
 } from '../../src/orders/domain/orders.repository.port.js';
+import { PollingSettleWaiter } from '../../src/orders/infrastructure/settle/polling-settle-waiter.js';
 import { cartsRepositoryContract } from '../../src/orders/testing/carts-repository.contract.js';
 import {
   catalogPricingContract,
@@ -44,6 +49,9 @@ import {
   type OrdersWorld,
 } from '../../src/orders/testing/orders-repository.contract.js';
 import { insertReservation } from '../inventory/inventory-sql.js';
+import { settleWaiterContract } from '../../src/orders/testing/settle-waiter.contract.js';
+import { FakeClock } from '../../src/shared/testing/fake-clock.js';
+import { FakeSleep } from '../../src/shared/testing/fake-sleep.js';
 import { truncateAll } from '../support/db.js';
 import { insertCustomer, insertOrderVariant } from './orders-sql.js';
 
@@ -182,6 +190,18 @@ function customerDirectory(): void {
   });
 }
 
+// La espera sondea la fila en Postgres, con el reloj y la pausa de prueba.
+function settleWaiter(): void {
+  settleWaiterContract('PollingSettleWaiter + Postgres', async () => {
+    const world = await ordersWorld();
+    const clock = new FakeClock();
+    const sleep = new FakeSleep(clock);
+    const settings = moduleRef.get<OrderSettings>(ORDER_SETTINGS);
+    const waiter = new PollingSettleWaiter(world.orders, clock, settings, sleep.sleep);
+    return { ...world, waiter, clock, sleep };
+  });
+}
+
 describe('Infraestructura de pedidos (e2e)', () => {
   beforeAll(async () => {
     moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -197,4 +217,5 @@ describe('Infraestructura de pedidos (e2e)', () => {
   catalogPricing();
   orderReservations();
   customerDirectory();
+  settleWaiter();
 });

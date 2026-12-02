@@ -1112,7 +1112,7 @@ En este grupo, `módulo de pedidos` es `services/api/src/orders/orders.module.ts
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 11.1, 9.5, 7.3.
 
-- [ ] 11.8 [infrastructure] `PollingSettleWaiter`, `ORDER_SETTINGS` y el reloj del módulo.
+- [x] 11.8 [infrastructure] `PollingSettleWaiter`, `ORDER_SETTINGS` y el reloj del módulo.
   - Archivos: crea `services/api/src/orders/infrastructure/settle/polling-settle-waiter.ts` y `services/api/src/orders/infrastructure/settle/polling-settle-waiter.spec.ts`. Modifica `services/api/src/orders/orders.module.ts` y amplía `services/api/test/orders/typeorm-orders.e2e-spec.ts`.
   - Hace (D7 «Cómo espera `PollingSettleWaiter`» y «La ayuda de espera `SLEEP`»; D12): inyecta `ORDERS_REPOSITORY`, `CLOCK`, `ORDER_SETTINGS` y `SLEEP`; lee con `findById`; si `settled(status)` o `clock.now() >= inicio + timeoutMs`, devuelve; si no, `sleep(settlePollMs)` y vuelve a leer. `OrdersModule` importa `ClockModule` (que provee `CLOCK` y `SLEEP`) y registra `ORDER_SETTINGS` con `useFactory` desde `ConfigService` (`settlePollMs: 100` fijo; los demás de `ORDER_MAX_PAIRS_PER_CUSTOMER`, `ORDER_SETTLE_WAIT_MS`, `ORDER_RESERVING_TIMEOUT_SECONDS`, `CART_MAX_LINES`, `CART_MAX_UNITS` y `CART_TTL_SECONDS`) y `SETTLE_WAITER`.
   - Pruebas: `polling-settle-waiter.spec.ts` corre `settleWaiterContract` con `InMemoryOrdersRepository`, `FakeClock` y `FakeSleep`; la e2e de pedidos lo corre con `TypeOrmOrdersRepository`.
