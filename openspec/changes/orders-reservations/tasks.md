@@ -1279,7 +1279,7 @@ En este grupo, `controlador de pedidos` es `services/api/src/orders/infrastructu
 
 Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta de salida»), más la latencia de D7. Todas son e2e contra Postgres, en `services/api/test/gate/`, y corren en serie. Cada una empieza con `resetCatalog` y `seedTokens` o `resetDatabase`, y su afirmación medible puede fallar. Todo `POST /orders` y toda llamada a `PlaceOrderUseCase` lleva su clave de idempotencia, que es obligatoria (D8).
 
-- [ ] 14.1 [infrastructure] Puerta: 50 reservas simultáneas del último par.
+- [x] 14.1 [infrastructure] Puerta: 50 reservas simultáneas del último par.
   - Archivos: crea `services/api/test/gate/last-pair.e2e-spec.ts`.
   - Hace: `startApp()` con los trabajadores apagados. El `it` tiene un plazo de 60 000 ms.
     - Siembra `stockedVariant(app, 1)`.
