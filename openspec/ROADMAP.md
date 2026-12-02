@@ -114,6 +114,7 @@ La clienta queda registrada con su teléfono cuando llega su primer mensaje.
 - Reservar es un comando de la cola de stock, en el carril de la variante, con el mismo orden de llegada que los ingresos, salidas y ajustes. Quien llama recibe la respuesta en la misma petición: crear un pedido y confirmar el pago esperan hasta 5 segundos y, si la espera se agota, responden 202 con el pedido en tránsito.
 - Un barrido periódico vence las reservas. Corre con un periodo menor que 60 segundos y sigue el patrón del procesador de la cola de stock.
 - El pedido tiene siete estados: `RESERVING`, `RESERVED`, `CONFIRMING`, `PAID`, `CANCELLED`, `EXPIRED` y `REJECTED`. Los cuatro del roadmap (apartado, pago confirmado, cancelado y vencido) son los estables, junto con `REJECTED` (no se pudo apartar); `RESERVING` y `CONFIRMING` son de tránsito, porque reservar y vender pasan por la cola y el pedido espera la respuesta del stock. Las transiciones son: de apartado a pago confirmado, a cancelado o a vencido, y de vencido a apartado por un pago tardío con el par libre. Se puede cancelar también un pedido `RESERVING` o `EXPIRED`. Un pedido `EXPIRED` puede llegar a `PAID` si todas sus líneas quedan vendidas, pero eso no ocurre por las rutas. Confirmar y cancelar se pueden repetir sin efecto. Confirmar el pago descuenta la existencia y libera la reserva una sola vez. «Preparado» y «entregado» llegan en el piloto.
+- Límite conocido del bloque 1: si la venta de un pedido con el pago ya anotado no llega a aplicarse, porque se pierde el aviso a inventario o porque el descuento agota sus reintentos, el pedido pasa a `EXPIRED` con el caso abierto y el par vuelve a la venta. El dueño decidió el 2026-12-02 que un pedido pagado no vence y que su par no se revende. Lo corrige el change `paid-order-hold` antes del piloto: el pedido retiene sus pares y avisa a una persona.
 
 ### Reglas del agente
 
@@ -161,13 +162,13 @@ En modo copiloto el agente no envía nada por su cuenta: escribe un borrador y u
 - Después, la portada en bento (un mosaico de bloques de distinto tamaño) y el catálogo en masonry (columnas con tarjetas de distinta altura) que sigue cargando al bajar. Es lo que les gustó a los socios en la demo.
 - La técnica del masonry es la primera decisión del design de `shop-storefront-v2`, y la paginación por enlaces se conserva como respaldo sin JavaScript.
 
-## Estado de lo construido al 2026-12-01
+## Estado de lo construido al 2026-12-02
 
-- **API (NestJS, hexagonal):** inicio de sesión del personal con roles (Gerente, Despacho, Atención); categorías, modelos con variantes de color y talla, precio por variante y fotos; inventario con cola de comandos atómica (ingreso, salida y ajuste), tipos de movimiento y eventos de dominio con entregas y reintentos; imágenes con formatos para compartir; configuración de marca y contacto. La tabla de existencias ya tiene la columna `reserved`, y el catálogo público y la política de stock ya la tienen en cuenta, pero ningún comando de la cola crea ni libera reservas.
+- **API (NestJS, hexagonal):** inicio de sesión del personal con roles (Gerente, Despacho, Atención); categorías, modelos con variantes de color y talla, precio por variante y fotos; inventario con cola de comandos atómica (ingreso, salida y ajuste), tipos de movimiento y eventos de dominio con entregas y reintentos; imágenes con formatos para compartir; configuración de marca y contacto. Desde el bloque 1: reservas como comandos de la misma cola, con una fila por reserva y un barrido que las vence; pedidos con sus siete estados, confirmación de pago y pago tardío; registro de la clienta por su teléfono; y código del carrito con emisión, lectura y consumo.
 - **Panel (Astro con islas React):** inventario en matriz color por talla, productos, categorías, imágenes, configuración y tipos de movimiento.
 - **Tienda (Astro):** portada, catálogo paginado con filtros, detalle con consulta por WhatsApp, contacto, `sitemap.xml`, `robots.txt`, datos estructurados de producto y código `ref` del enlace en una cookie.
 - **Despliegue:** hay un Dockerfile por proyecto, pero no hay despliegue de producción.
-- **No existe todavía:** reservas, pedidos, clientes, canal de WhatsApp, agente, tablero ni carrito.
+- **No existe todavía:** canal de WhatsApp, agente, tablero, lista de pedidos en el panel ni carrito en la tienda.
 
 ## Arquitectura objetivo
 
@@ -263,6 +264,7 @@ Cada entregable tiene un solo change dueño. La puerta de cada frente está en s
 | Carrito, «Pedir por WhatsApp», portada y catálogo | `shop-storefront-v2` | 3 |
 | Tablero, pedidos, respuesta de la persona y cola de aprobación | `admin-orders-crm` | 4 |
 | Ensayo de la demo | Sin change: no construye | 5 |
+| Pedido pagado que retiene su par si la venta falla | `paid-order-hold` | Piloto |
 | Producción, adaptador real del canal y vista previa de enlaces | `production-deploy` | Piloto |
 | Analytics, SEO adicional y asistentes de IA | `growth-seo-analytics` | Después del lanzamiento |
 
@@ -493,6 +495,7 @@ Tiene dos pasos.
 - Contenedores, HTTPS, copias de la base y de las imágenes y guía de operación.
 - Adaptador real del canal para la conexión que eligieron los socios, con la misma prueba de contrato que el simulador.
 - Cola de aprobación del modo copiloto, si se recortó.
+- Corrección del límite conocido del bloque 1 (`paid-order-hold`, ver «Reservas»): un pedido con el pago anotado retiene sus pares y avisa a una persona. El piloto no empieza sin ella.
 - Vista previa de los enlaces de producto comprobada con la URL pública.
 
 Puerta del paso 1: instalación desde cero en 15 min o menos; restauración de una copia en 30 min o menos; la prueba de contrato del canal pasa contra el número real; 10 de 10 enlaces de producto muestran foto, nombre y precio.
