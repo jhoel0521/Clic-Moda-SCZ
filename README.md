@@ -6,9 +6,9 @@ Plataforma de fast fashion pensada para venta ágil en Santa Cruz: una experienc
 
 El prototipo universitario (Next.js con datos simulados) se conserva en el tag `demo-aprobada`. El producto real se reconstruye por bloques, con un backend administrable. La hoja de ruta completa está en [`openspec/ROADMAP.md`](openspec/ROADMAP.md). El objetivo vigente es una tienda con carrito que envía el pedido por WhatsApp, un agente que responde con precio y stock reales y aparta el par, y un panel con el tablero de casos y los pedidos.
 
-Hoy existe la **API** (NestJS) con inicio de sesión del personal por roles (Gerente, Despacho, Atención), categorías, modelos con variantes de color y talla, precio por variante, fotos, inventario con cola de movimientos, tipos de movimiento y configuración de marca. El **panel** (Astro con islas React) tiene inventario en matriz color por talla, productos, categorías, imágenes, configuración y tipos de movimiento. La **tienda** (Astro) tiene portada, catálogo con filtros, detalle con consulta por WhatsApp, contacto, `sitemap.xml` y `robots.txt`. Todavía no hay despliegue de producción.
+Hoy existe la **API** (NestJS) con inicio de sesión del personal por roles (Gerente, Despacho, Atención), categorías, modelos con variantes de color y talla, precio por variante, fotos, inventario con cola de movimientos, tipos de movimiento y configuración de marca. La API también aparta pares: las reservas entran por la misma cola de stock, los pedidos tienen su máquina de estados, las clientas se registran por su teléfono y el código del carrito convierte un carrito de la tienda en un código corto que vale 24 horas. El **panel** (Astro con islas React) tiene inventario en matriz color por talla, productos, categorías, imágenes, configuración y tipos de movimiento. La **tienda** (Astro) tiene portada, catálogo con filtros, detalle con consulta por WhatsApp, contacto, `sitemap.xml` y `robots.txt`. Todavía no hay despliegue de producción.
 
-Todavía no existe: reservas, pedidos, clientes, canal de WhatsApp, agente, tablero ni carrito.
+Todavía no existe: canal de WhatsApp, agente, tablero ni el carrito de la tienda.
 
 ## Stack
 

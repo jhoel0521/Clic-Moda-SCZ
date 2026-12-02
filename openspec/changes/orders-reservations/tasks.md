@@ -1421,7 +1421,7 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
   - Verifica: 1) `grep -c "El pedido tiene cuatro estados" openspec/ROADMAP.md` da 0; 2) `grep -q "siete estados" openspec/ROADMAP.md && grep -q "se consume al crear el pedido" openspec/ROADMAP.md && grep -q "202" openspec/ROADMAP.md && grep -q "sin temporizador" openspec/ROADMAP.md && grep -q "orders-reservations\` aplicado" openspec/ROADMAP.md`; 3) `openspec validate --all`; 4) el cierre.
   - Depende de: 14.9.
 
-- [ ] 15.4 [documentación] `README.md`: «Estado actual».
+- [x] 15.4 [documentación] `README.md`: «Estado actual».
   - Archivos: modifica `README.md`, sección «## Estado actual».
   - Hace (D12, último párrafo): el párrafo de la API suma reservas por la cola de stock, pedidos con su máquina de estados, clientas por teléfono y el código del carrito. La última línea pasa a «Todavía no existe: canal de WhatsApp, agente, tablero ni el carrito de la tienda.».
   - Pruebas: sin prueba de código: es documentación y la comprueban los comandos de «Verifica».
