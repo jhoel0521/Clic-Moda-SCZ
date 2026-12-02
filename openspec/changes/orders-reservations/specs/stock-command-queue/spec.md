@@ -1,15 +1,30 @@
 ## MODIFIED Requirements
 
+### Requirement: Stock changes are accepted as queued commands
+El sistema SHALL recibir todo cambio de stock pedido por las rutas de inventario (ingreso, salida, ajuste) como un comando que se guarda de forma duradera antes de responder, y MUST responder `202 Accepted` con el identificador del comando y su estado `PENDING`, sin modificar el stock en ese momento. Un comando aceptado MUST sobrevivir a un reinicio del sistema.
+
+#### Scenario: Command accepted
+- **WHEN** Despacho envía un ingreso válido
+- **THEN** el sistema responde 202 con el id del comando en estado PENDING y el stock aún no cambia
+
+#### Scenario: Restart does not lose commands
+- **WHEN** el sistema se reinicia con comandos PENDING
+- **THEN** esos comandos se procesan después del reinicio, sin perderse ni duplicarse
+
+#### Scenario: Invalid command is not queued
+- **WHEN** se envía un comando con formato inválido (cantidad cero, motivo ausente, variante inexistente)
+- **THEN** el sistema lo rechaza de inmediato como inválido o no encontrado y no crea ningún comando
+
 ### Requirement: Commands follow an explicit state machine
-Cada comando SHALL pasar solo del estado `PENDING` a `APPLIED` o a `REJECTED`, y cada resolución MUST ocurrir de forma atómica junto con su efecto (si queda APPLIED su efecto sobre el stock, el movimiento o la reserva ya ocurrió; si queda REJECTED el stock no cambió). Los estados `APPLIED` y `REJECTED` MUST ser finales e inmutables. Un `REJECTED` MUST llevar un motivo (por ejemplo `INSUFFICIENT_STOCK`). Un comando MUST aplicarse a lo sumo una vez.
+Cada comando SHALL pasar solo del estado `PENDING` a `APPLIED` o a `REJECTED`, y cada resolución MUST ocurrir de forma atómica junto con su efecto (si queda APPLIED, su efecto ya ocurrió: stock y movimiento, o la reserva según su tipo; si queda REJECTED, el stock no cambió). Los estados `APPLIED` y `REJECTED` MUST ser finales e inmutables. Un `REJECTED` MUST llevar un motivo (por ejemplo `INSUFFICIENT_STOCK`). Un comando MUST aplicarse a lo sumo una vez.
 
 #### Scenario: Applied command
 - **WHEN** un comando de ingreso se procesa con éxito
 - **THEN** su estado final es APPLIED y existe exactamente un movimiento asociado
 
 #### Scenario: Applied reservation command
-- **WHEN** un comando de reserva se procesa con éxito
-- **THEN** su estado final es APPLIED, la reserva queda activa, las reservadas suben y no existe ningún movimiento asociado
+- **WHEN** un comando `RESERVE` se procesa con éxito
+- **THEN** su estado final es APPLIED, la reserva queda `ACTIVE`, las reservadas suben y no existe ningún movimiento asociado
 
 #### Scenario: Rejected command
 - **WHEN** una salida pide más unidades que las disponibles
@@ -20,7 +35,7 @@ Cada comando SHALL pasar solo del estado `PENDING` a `APPLIED` o a `REJECTED`, y
 - **THEN** el sistema no lo cambia ni genera otro movimiento
 
 ### Requirement: Failures are retried without double application
-Si el procesamiento de un comando falla por un error transitorio, el sistema SHALL reintentarlo hasta un máximo de intentos sin aplicar el cambio dos veces. Agotados los intentos el comando MUST quedar `REJECTED` con motivo `PROCESSING_FAILED` y registrarse para revisión. Si es un comando de reserva o de venta de un par reservado, el sistema MUST además publicar en la misma transacción que no se aplicó, para que quien lo espera no quede sin respuesta.
+Si el procesamiento de un comando falla por un error transitorio, el sistema SHALL reintentarlo hasta un máximo de intentos sin aplicar el cambio dos veces. Agotados los intentos el comando MUST quedar `REJECTED` con motivo `PROCESSING_FAILED` y registrarse para revisión. Si es un `RESERVE` o un `SELL`, el sistema MUST además publicar en la misma transacción que no se aplicó, para que el pedido que lo espera no quede sin respuesta. Un `RELEASE` o un `EXPIRE` agotado no publica nada.
 
 #### Scenario: Transient failure
 - **WHEN** el procesamiento se interrumpe a mitad de un comando (caída del proceso o de la conexión)
@@ -31,8 +46,12 @@ Si el procesamiento de un comando falla por un error transitorio, el sistema SHA
 - **THEN** queda REJECTED con PROCESSING_FAILED y el stock no cambia
 
 #### Scenario: Reservation retries exhausted
-- **WHEN** un comando de reserva falla en todos sus intentos
-- **THEN** queda REJECTED con PROCESSING_FAILED, la reserva queda rechazada y se publica el rechazo, de modo que el pedido que la espera sale de apartando
+- **WHEN** un comando `RESERVE` falla en todos sus intentos
+- **THEN** queda REJECTED con PROCESSING_FAILED, la reserva queda `REJECTED` y se publica `reservation.rejected` con ese motivo, de modo que el pedido que la espera sale de `RESERVING`
+
+#### Scenario: Sale retries exhausted
+- **WHEN** un comando `SELL` falla en todos sus intentos
+- **THEN** queda REJECTED con PROCESSING_FAILED, el stock no cambia y se publica `reservation.sale_rejected` con ese motivo, de modo que el pedido sale de `CONFIRMING`
 
 ### Requirement: The outcome of a command can be consulted
 El sistema SHALL permitir consultar un comando de movimiento por su id y devolver su estado, motivo de rechazo si lo hay, fechas de aceptación y resolución y el movimiento resultante. Un comando inexistente o de reserva MUST responder no encontrado.
@@ -41,25 +60,52 @@ El sistema SHALL permitir consultar un comando de movimiento por su id y devolve
 - **WHEN** el cliente consulta un comando PENDING y luego otra vez tras ser procesado
 - **THEN** la primera respuesta indica PENDING y la segunda el estado final con su resultado
 
+### Requirement: A command carries a movement type
+El sistema SHALL aceptar en cada comando de movimiento recibido por las rutas de inventario el código de un tipo de movimiento activo cuya clase coincida con la del comando. Sin código MUST usar el tipo de sistema de la clase. Un código desconocido, inactivo o de otra clase MUST rechazarse de inmediato, sin crear el comando. Los comandos de reserva no llevan tipo, salvo `SELL`, que lleva siempre `SALE`.
+
+#### Scenario: Command with a type
+- **WHEN** Despacho envía una salida con el tipo "Venta"
+- **THEN** el sistema responde 202 y el comando queda guardado con ese código
+
+#### Scenario: Command without a type
+- **WHEN** se envía una salida sin código de tipo
+- **THEN** el comando se acepta con el tipo de sistema `WITHDRAW`
+
+#### Scenario: Type of another class
+- **WHEN** se envía un ingreso con el tipo "Merma o daño", que es una salida
+- **THEN** el sistema lo rechaza como inválido y no crea ningún comando
+
+#### Scenario: Reservation commands and the type
+- **WHEN** el sistema encola un `RESERVE` y, al confirmar un pago, un `SELL`
+- **THEN** el `RESERVE` queda sin código de tipo y el `SELL` queda con el código `SALE`
+
 ## ADDED Requirements
 
 ### Requirement: Reservation commands share the queue and its lanes
-La cola SHALL aceptar además comandos de reservar, liberar, vencer y vender un par reservado, con el mismo carril por variante, el mismo orden de llegada, el mismo reclamo y los mismos reintentos que los comandos de movimiento. El estado de la cola MUST contarlos entre los pendientes.
+La cola SHALL aceptar además los comandos `RESERVE`, `RELEASE`, `EXPIRE` y `SELL`, que encola el propio sistema y se guardan de forma duradera, con el mismo carril por variante, el mismo orden de llegada, el mismo reclamo y los mismos reintentos que los comandos de movimiento. El estado de la cola MUST contarlos entre los pendientes.
+
+#### Scenario: Reservation command enqueued by the system
+- **WHEN** se crea un pedido de 1 par
+- **THEN** existe un comando `RESERVE` en estado PENDING para la variante del par, sin que nadie haya llamado a una ruta de inventario
 
 #### Scenario: Mixed lane
-- **WHEN** una variante recibe un ingreso, una reserva y una salida, en ese orden
+- **WHEN** una variante recibe un ingreso, un `RESERVE` y una salida, en ese orden
 - **THEN** se procesan uno a uno en ese orden y el estado de la cola los cuenta mientras están pendientes
 
 #### Scenario: Only movements and sales write the history
-- **WHEN** la cola aplica una reserva, una liberación, un vencimiento y la venta de un par reservado
-- **THEN** solo la venta crea un movimiento en el historial de la variante
+- **WHEN** la cola aplica un `RESERVE`, un `RELEASE`, un `EXPIRE` y un `SELL`
+- **THEN** solo el `SELL` crea un movimiento en el historial de la variante
 
 ### Requirement: Reservation commands are idempotent by reservation
-El sistema SHALL dar a cada comando de reserva una clave de idempotencia derivada de la reserva (y del vencimiento, en el caso de vencer), de modo que pedir dos veces lo mismo no cree un segundo comando. Un vencimiento movido por una prórroga o un congelamiento MUST poder encolarse de nuevo.
+El sistema SHALL dar a cada comando de reserva una clave de idempotencia derivada de la reserva (y del vencimiento, en `EXPIRE`), de modo que pedir dos veces lo mismo no cree un segundo comando. Un vencimiento movido por el congelamiento al confirmar el pago MUST poder encolarse de nuevo.
 
 #### Scenario: Same reservation requested twice
 - **WHEN** se pide dos veces reservar la misma reserva
-- **THEN** existe un solo comando de reserva y el par se aparta una sola vez
+- **THEN** existe un solo `RESERVE` y el par se aparta una sola vez
+
+#### Scenario: Expiry after freezing
+- **WHEN** una reserva tenía un `EXPIRE` para su vencimiento original y luego se congela al confirmar el pago
+- **THEN** al terminar el congelamiento se puede encolar un `EXPIRE` nuevo para esa reserva
 
 ### Requirement: Reservation commands stay internal
 Los comandos de reserva MUST NOT poder crearse ni consultarse por las rutas de comandos de inventario: esas rutas solo aceptan y devuelven ingresos, salidas y ajustes. Una clave de idempotencia ya usada por un comando de reserva MUST responder conflicto.

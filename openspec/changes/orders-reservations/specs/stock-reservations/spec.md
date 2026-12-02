@@ -11,113 +11,168 @@ El sistema SHALL tratar reservar, liberar, vencer y vender un par reservado como
 
 #### Scenario: Reservation behind a pending withdraw
 - **WHEN** una variante con 1 disponible tiene pendiente una salida de 1 unidad y después llega una reserva de 1 par
-- **THEN** la salida se aplica primero y la reserva queda rechazada por stock insuficiente
+- **THEN** la salida se aplica primero y la reserva queda `REJECTED` con `INSUFFICIENT_STOCK`
 
 ### Requirement: Reserving holds units only when they are available
-Al procesar una reserva, el sistema SHALL apartar las unidades si no superan el disponible: la reserva queda activa con su vencimiento y las unidades reservadas suben. Si no alcanzan, la reserva MUST quedar rechazada por stock insuficiente sin cambiar el stock. El disponible MUST NOT bajar nunca de 0.
+Al procesar `RESERVE`, el sistema SHALL apartar las unidades si no superan el disponible: la reserva queda `ACTIVE` con su vencimiento (30 minutos por defecto, configurable) y las unidades reservadas suben. Si no alcanzan, la reserva MUST quedar `REJECTED` con `INSUFFICIENT_STOCK` sin cambiar el stock. El disponible MUST NOT bajar nunca de 0.
 
 #### Scenario: Reservation accepted
 - **WHEN** se reserva 1 par de una variante con 2 disponibles
-- **THEN** la reserva queda activa con vencimiento a 30 minutos según el reloj del servidor, las reservadas suben en 1 y el disponible queda en 1
+- **THEN** la reserva queda `ACTIVE` con vencimiento a 30 minutos según el reloj del servidor, las reservadas suben en 1, el disponible queda en 1 y el comando queda `APPLIED` sin movimiento
 
 #### Scenario: Reservation rejected
 - **WHEN** se reserva 1 par de una variante con 0 disponibles
-- **THEN** la reserva queda rechazada por stock insuficiente y el stock no cambia
+- **THEN** la reserva queda `REJECTED`, el comando queda `REJECTED` con `INSUFFICIENT_STOCK` y el stock no cambia
 
 ### Requirement: Fifty simultaneous reservations of the last pair
 Con muchas reservas simultáneas sobre la última unidad de una variante, el sistema MUST aceptar exactamente una y rechazar todas las demás.
 
 #### Scenario: Last pair under contention
 - **WHEN** llegan 50 reservas simultáneas de 1 par para una variante con 1 disponible y la cola termina de procesarlas
-- **THEN** exactamente 1 reserva queda activa, 49 quedan rechazadas por stock insuficiente, las reservadas suman 1 y el disponible nunca fue menor que 0
+- **THEN** exactamente 1 reserva queda `ACTIVE`, 49 quedan `REJECTED` con `INSUFFICIENT_STOCK`, las reservadas suman 1 y el disponible nunca fue menor que 0
 
 ### Requirement: A reservation follows an explicit state machine
-Una reserva SHALL estar en uno de estos estados: activa, congelada, vendida, liberada, vencida o rechazada. Solo una activa o congelada MAY pasar a vendida, liberada o vencida. Vendida, liberada, vencida y rechazada MUST ser finales. Una acción que llega a un estado que no la acepta MUST NOT cambiar nada.
+Una reserva SHALL estar en `ACTIVE`, `FROZEN`, `SOLD`, `RELEASED`, `EXPIRED` o `REJECTED`. Solo una `ACTIVE` o `FROZEN` MAY pasar a `SOLD`, `RELEASED` o `EXPIRED`. Las otras cuatro MUST ser finales. Un comando que llega a un estado que no lo acepta MUST NOT cambiar la reserva ni el stock y queda `REJECTED` con `NOT_APPLICABLE`. Hay dos excepciones: el cierre previo crea una fila y una venta no aplicada publica un evento.
 
 #### Scenario: Release of a sold reservation
-- **WHEN** llega la liberación de una reserva ya vendida
-- **THEN** la reserva sigue vendida, el stock no cambia y no se publica ningún evento
+- **WHEN** llega `RELEASE` de una reserva `SOLD`
+- **THEN** la reserva sigue `SOLD`, el comando queda `REJECTED` con `NOT_APPLICABLE`, el stock no cambia y no se publica ningún evento
+
+#### Scenario: Reserve over an existing row
+- **WHEN** llega `RESERVE` de una reserva que ya tiene fila
+- **THEN** la fila no cambia, el comando queda `REJECTED` con `NOT_APPLICABLE` y no se publica ningún evento
 
 #### Scenario: Release that arrives before its reservation
-- **WHEN** la liberación de una reserva se procesa antes que el pedido de reservarla
-- **THEN** la reserva queda cerrada como liberada y la reserva que llega después no aparta ningún par
+- **WHEN** el `RELEASE` de una reserva se procesa antes que su `RESERVE`, porque la entrega del pedido se reintentó y llegó después de su cancelación
+- **THEN** la reserva queda `RELEASED` con 0 unidades, el `RELEASE` queda `APPLIED`, y el `RESERVE` que llega después queda `REJECTED` con `NOT_APPLICABLE` sin apartar ningún par
+
+### Requirement: An order line is held at most once
+El sistema MUST NOT tener a la vez dos reservas `ACTIVE`, `FROZEN` o `SOLD` del mismo titular para la misma línea. Un `RESERVE` para una línea que ya tiene una reserva así MUST quedar `REJECTED` con `LINE_ALREADY_HELD` y publicar el rechazo.
+
+#### Scenario: New reservation for a sold line
+- **WHEN** llega `RESERVE` para la línea 1 de un pedido cuya línea 1 ya tiene una reserva `SOLD`
+- **THEN** la reserva nueva queda `REJECTED` con `LINE_ALREADY_HELD`, el stock no cambia y se publica `reservation.rejected`
 
 ### Requirement: Releasing returns the units
-Liberar una reserva activa o congelada SHALL devolver sus unidades al disponible y dejarla liberada.
+Liberar una reserva `ACTIVE` o `FROZEN` SHALL devolver sus unidades al disponible y dejarla `RELEASED`.
 
 #### Scenario: Cancelled order releases its pair
-- **WHEN** se libera una reserva activa de 1 par
-- **THEN** la reserva queda liberada y las reservadas bajan en 1
+- **WHEN** se libera una reserva `ACTIVE` de 1 par
+- **THEN** la reserva queda `RELEASED` y las reservadas bajan en 1
+
+#### Scenario: Release of a frozen reservation
+- **WHEN** se libera una reserva `FROZEN` de 1 par
+- **THEN** la reserva queda `RELEASED` y las reservadas bajan en 1
 
 ### Requirement: Selling a reserved pair discounts stock once
-Vender una reserva activa o congelada SHALL bajar en la misma transacción las unidades físicas y las reservadas, registrar un movimiento de salida con el tipo «Venta» y su saldo, y dejar la reserva vendida. Vender dos veces la misma reserva MUST descontar una sola vez.
+Vender una reserva `ACTIVE` o `FROZEN`, aunque su hora ya haya pasado y el barrido no la haya procesado, SHALL bajar en la misma transacción las unidades físicas y las reservadas, registrar un movimiento de clase `WITHDRAW` con el tipo `SALE` y su saldo, y dejarla `SOLD`. Vender dos veces la misma reserva MUST descontar una sola vez. La venta MUST hacerse aunque `SALE` esté desactivado.
 
 #### Scenario: Sale of a frozen reservation
-- **WHEN** se vende una reserva congelada de 1 par de una variante con 3 físicas y 1 reservada
-- **THEN** quedan 2 físicas y 0 reservadas, existe un movimiento de salida «Venta» con saldo 2 y la reserva queda vendida
+- **WHEN** se vende una reserva `FROZEN` de 1 par de una variante con 3 físicas y 1 reservada
+- **THEN** quedan 2 físicas y 0 reservadas, existe un movimiento `WITHDRAW` con tipo `SALE` y saldo 2, y la reserva queda `SOLD`
+
+#### Scenario: Sale of the last reserved pair
+- **WHEN** se vende una reserva de 1 par de una variante con 1 física y 1 reservada
+- **THEN** quedan 0 físicas y 0 reservadas y la reserva queda `SOLD`
 
 #### Scenario: Sale requested twice
 - **WHEN** llega dos veces la venta de la misma reserva
-- **THEN** existe un solo movimiento y la existencia baja una sola vez
+- **THEN** existe un solo movimiento, la existencia baja una sola vez y la segunda venta queda `REJECTED` con `NOT_APPLICABLE` sin publicar ningún evento
+
+#### Scenario: Sale with the type deactivated
+- **WHEN** el Gerente desactivó el tipo `SALE` y se vende una reserva `ACTIVE`
+- **THEN** la venta se aplica con el tipo `SALE` igual que con el tipo activo
 
 #### Scenario: Sale of an expired reservation
-- **WHEN** llega la venta de una reserva que ya venció
-- **THEN** el stock no cambia, la venta queda rechazada como no aplicable y se publica que la venta no se aplicó
+- **WHEN** llega la venta de una reserva cuya fila ya está `EXPIRED`
+- **THEN** el stock no cambia, la venta queda `REJECTED` con `NOT_APPLICABLE` y se publica `reservation.sale_rejected`
+
+#### Scenario: Sale of an overdue reservation not yet swept
+- **WHEN** llega la venta de una reserva `ACTIVE` cuyo vencimiento ya pasó y cuyo `EXPIRE` todavía no se procesó
+- **THEN** la reserva queda `SOLD`, y el `EXPIRE` que llega después queda `REJECTED` con `NOT_APPLICABLE`
 
 ### Requirement: A reservation expires on the server clock
-Una reserva activa SHALL vencer cuando el reloj del servidor alcanza su vencimiento, y una congelada cuando alcanza su tope de congelamiento. Al vencer MUST devolver sus unidades. Un vencimiento que todavía no toca MUST NOT cambiar nada.
+Una reserva `ACTIVE` SHALL vencer cuando el reloj del servidor alcanza su vencimiento, y una `FROZEN` cuando alcanza el fin de su congelamiento. Al vencer MUST devolver sus unidades. Un vencimiento que todavía no toca MUST NOT cambiar nada.
 
 #### Scenario: Due reservation
-- **WHEN** se procesa el vencimiento de una reserva activa cuyo vencimiento ya pasó
-- **THEN** la reserva queda vencida y las reservadas bajan en sus unidades
+- **WHEN** se procesa el `EXPIRE` de una reserva `ACTIVE` cuyo vencimiento ya pasó
+- **THEN** la reserva queda `EXPIRED`, las reservadas bajan en sus unidades y se publica `reservation.expired`
 
 #### Scenario: Expiry that is not due
-- **WHEN** se procesa el vencimiento de una reserva que fue prorrogada y aún no vence
-- **THEN** la reserva sigue activa y el stock no cambia
+- **WHEN** se procesa el `EXPIRE` de una reserva `ACTIVE` que todavía no vence (con un reloj inyectado)
+- **THEN** la reserva sigue `ACTIVE`, el stock no cambia y el comando queda `REJECTED` con `NOT_DUE`
+
+#### Scenario: Frozen reservation reaches the end of its hold
+- **WHEN** una reserva `FROZEN` alcanza el fin de su congelamiento y corre el barrido
+- **THEN** el barrido la vence y el par vuelve al disponible
 
 ### Requirement: A periodic sweep expires overdue reservations
-El sistema SHALL revisar las reservas vencidas con un periodo configurable de 15 s por defecto y nunca mayor que 30 s, y MUST encolar un vencimiento por cada una. El barrido MUST NOT cambiar estados por su cuenta y SHALL poder apagarse por configuración.
+El sistema SHALL revisar las reservas vencidas con un periodo de 15 s por defecto, configurable y nunca mayor que 30 s, y MUST encolar un `EXPIRE` por cada una, en orden de vencimiento y sin repetir las que ya tienen uno pendiente. El barrido MUST NOT cambiar estados por su cuenta y SHALL poder apagarse por configuración.
 
 #### Scenario: Expired reservation returns the pair
-- **WHEN** vence una reserva de 1 par con el barrido y la cola encendidos
-- **THEN** el par vuelve al disponible en 60 s o menos desde su vencimiento
+- **WHEN** vence una reserva de 1 par con el barrido y la cola encendidos (en la prueba, `RESERVATION_TTL_SECONDS=1` y `RESERVATION_SWEEP_MS=500`)
+- **THEN** el par vuelve al disponible en un periodo de barrido más una pasada de la cola, y como el periodo nunca pasa de 30 s, en 60 s o menos desde su vencimiento
+
+#### Scenario: More than one pass of overdue reservations
+- **WHEN** hay 150 reservas vencidas a la vez y cada pasada toma como mucho 100
+- **THEN** dos pasadas del barrido encolan un `EXPIRE` por cada una de las 150, sin encolar dos veces la misma
 
 #### Scenario: Sweep repeated
 - **WHEN** el barrido encuentra dos veces la misma reserva vencida antes de que la cola la procese
-- **THEN** existe un solo comando de vencimiento para ese vencimiento
+- **THEN** existe un solo `EXPIRE` para ese vencimiento
 
-### Requirement: A reservation can be extended once
-El sistema SHALL permitir prorrogar una reserva activa y no vencida una sola vez, sumando 30 minutos a su vencimiento. Una segunda prórroga o la de una reserva en otro estado MUST NOT cambiar nada.
+#### Scenario: Expiry that failed is retried
+- **WHEN** el `EXPIRE` de una reserva vencida quedó `REJECTED` con `PROCESSING_FAILED` y corre el barrido
+- **THEN** se encola un `EXPIRE` nuevo para esa reserva, como mucho 3 veces, y después solo se registra el error
 
-#### Scenario: Second extension
-- **WHEN** se prorroga dos veces la misma reserva activa
-- **THEN** el vencimiento queda 30 minutos más tarde que el original, no 60
+### Requirement: Retained reservations are visible
+El estado de la cola SHALL informar como reservas retenidas las `ACTIVE` o `FROZEN` vencidas hace más de 60 s y las `ACTIVE` o `FROZEN` cuya liberación quedó `REJECTED` con `PROCESSING_FAILED`.
 
-### Requirement: A person can freeze a reservation up to a cap
-El sistema SHALL permitir congelar una reserva activa y no vencida: queda congelada con un tope de 24 horas y solo termina vendida, liberada o vencida al cumplirse el tope. Congelar una reserva ya congelada MUST tener éxito sin mover su tope.
+#### Scenario: Release that exhausted its retries
+- **WHEN** el `RELEASE` de una reserva `ACTIVE` agota sus reintentos
+- **THEN** el estado de la cola cuenta esa reserva entre las retenidas
 
-#### Scenario: Frozen reservation is not expired by its original deadline
-- **WHEN** una reserva congelada pasa su vencimiento original de 30 minutos y corre el barrido
-- **THEN** sigue congelada y el par sigue apartado
+### Requirement: Confirming a payment holds all reservations of the order or none
+Al confirmar el pago de un pedido, el sistema MUST congelar todas sus reservas no vendidas o ninguna. Una `ACTIVE` que no venció pasa a `FROZEN` por un plazo corto (15 minutos por defecto, configurable). Una `FROZEN` cuyo plazo no terminó cuenta como congelada y su plazo no se mueve. Si alguna ya pasó su vencimiento o su plazo, o no está `ACTIVE` ni `FROZEN`, ninguna cambia.
 
-#### Scenario: Freeze cap reached
-- **WHEN** una reserva congelada alcanza su tope de 24 horas
-- **THEN** el barrido la vence y el par vuelve al disponible
+#### Scenario: Two reservations held for the sale
+- **WHEN** se confirma el pago de un pedido con dos reservas `ACTIVE` que no vencieron
+- **THEN** las dos quedan `FROZEN` con el mismo fin de congelamiento, 15 minutos después
 
-### Requirement: Freezing all reservations of an order is all or none
-Al congelar las reservas de un mismo pedido, el sistema MUST congelarlas todas o ninguna. Si alguna está vencida, ya pasó su vencimiento o no está activa ni congelada, ninguna cambia.
+#### Scenario: One of two reservations already overdue
+- **WHEN** se congelan las dos reservas de un pedido y una ya pasó su vencimiento sin que el barrido la procesara
+- **THEN** ninguna queda congelada y el pedido sabe que no se pudo
 
-#### Scenario: One of two reservations already expired
-- **WHEN** se congelan las dos reservas de un pedido y una ya pasó su vencimiento
-- **THEN** ninguna queda congelada y quien lo pidió sabe que no se pudo
+#### Scenario: Freezing again keeps the hold
+- **WHEN** se congelan otra vez las reservas `FROZEN` de un pedido antes de que termine su plazo
+- **THEN** se informa que están congeladas y su fin de congelamiento no cambia
+
+#### Scenario: Frozen reservation past its hold
+- **WHEN** se congelan las reservas de un pedido y una está `FROZEN` con su plazo ya pasado sin que el barrido la procesara
+- **THEN** ninguna cambia y el pedido sabe que no se pudo
+
+### Requirement: Inventory turns order events into reservation commands
+Inventario SHALL convertir `order.placed` en un `RELEASE` por cada reserva a liberar y luego un `RESERVE` por cada línea nueva, `order.payment_confirmed` en un `SELL` por cada línea, y todo evento con reservas a liberar en `RELEASE`. Los comandos de un mismo evento MUST encolarse juntos, en ese orden, y una entrega repetida MUST NOT duplicarlos.
+
+#### Scenario: Release before reserve in a late payment
+- **WHEN** un pedido cuyo par era el último y seguía `ACTIVE` recibe un pago tardío, y su `order.placed` libera la reserva vieja y pide una nueva para la misma variante
+- **THEN** la cola procesa primero la liberación, la reserva nueva queda `ACTIVE` y el pedido no recibe un rechazo por stock insuficiente
+
+#### Scenario: Repeated delivery of an order event
+- **WHEN** la misma entrega de `order.placed` se ejecuta dos veces
+- **THEN** existe un solo `RESERVE` por línea y un solo `RELEASE` por reserva a liberar
+
+#### Scenario: Unknown event type
+- **WHEN** inventario recibe una entrega de un tipo que no maneja, por ejemplo `stock.applied`
+- **THEN** la entrega queda ejecutada sin crear ningún comando
 
 ### Requirement: Reservation facts are published as events
-El sistema SHALL publicar, en la misma transacción que el cambio, un evento cuando una reserva queda activa, rechazada, liberada, vencida o vendida, y cuando una venta no se aplica. Cada evento MUST llevar la reserva, su titular opaco, la variante, las unidades, el estado resultante, el disponible resultante y la hora, y MUST NOT llevar datos de personas.
+El sistema SHALL publicar, en la misma transacción que el cambio, `reservation.activated`, `reservation.rejected`, `reservation.released`, `reservation.expired`, `reservation.sold` y `reservation.sale_rejected`. Cada evento MUST llevar la reserva, su titular opaco, la línea, la variante, las unidades, el estado resultante, el disponible resultante, el motivo si es un rechazo y la hora, y MUST NOT llevar datos de personas.
 
 #### Scenario: Activated reservation event
-- **WHEN** una reserva queda activa
-- **THEN** existe un evento con la reserva, el titular, la variante, las unidades, el estado activo y el disponible resultante, sin teléfono ni nombre
+- **WHEN** una reserva queda `ACTIVE`
+- **THEN** existe un `reservation.activated` con la reserva, el titular, la línea, la variante, las unidades, el estado `ACTIVE` y el disponible resultante, sin teléfono ni nombre
 
 #### Scenario: Rejected reservation event
-- **WHEN** una reserva queda rechazada por stock insuficiente
-- **THEN** existe un evento de reserva rechazada con el motivo, para que el pedido que la espera reciba la respuesta
+- **WHEN** una reserva queda `REJECTED` con `INSUFFICIENT_STOCK`
+- **THEN** existe un `reservation.rejected` con ese motivo, para que el pedido que la espera reciba la respuesta
