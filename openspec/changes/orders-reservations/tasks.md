@@ -1023,7 +1023,7 @@ En este grupo, los casos de uso se prueban con los fakes de las tareas 9.x, `Fak
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/reconcile-open-orders.use-case.spec.ts`; 2) el cierre.
   - Depende de: 10.5.
 
-- [ ] 10.11 [application] `IssueCartUseCase`.
+- [x] 10.11 [application] `IssueCartUseCase`.
   - Archivos: crea `services/api/src/orders/application/dtos/cart.dtos.ts`, `services/api/src/orders/application/use-cases/issue-cart.use-case.ts` y `services/api/src/orders/application/use-cases/issue-cart.use-case.spec.ts`.
   - Hace (D9; D11 «400 o 422»): junta los errores por campo y lanza un `FieldValidationError` (422): `ref`; `lines` (vacía o por encima de los máximos, con `Cart.issue`); `lines[i].units` (menos de 1); `lines[i].variantId` (variante repetida, en la segunda aparición). Después `pricing.price`: ausente, inactiva o no publicada da 422 en `lines[i].variantId`. Después de validar y antes de insertar, `purgeExpired(now, 100)`; genera e `insert`, y reintenta hasta 3 veces (4 intentos); si los cuatro chocan, lanza `CartCodeUnavailableError` sin guardar nada. Devuelve `{ code, expiresAt }`. `execute` llama a una función privada por paso.
   - Pruebas: CC «Cart issued»; CC «Empty cart»; CC «Unpublished variant»; CC «Variant of an inactive category»; CC «Inactive variant of a published product»; CC «Unknown variant»; CC «Cart too large»; CC «Zero units and repeated variant»; CC «Invalid ref»; CC «Code collision is retried» (`CollidingCartsRepository` con 2); CC «Every attempt collides» (con 4: `CartCodeUnavailableError` y ningún carrito); parte de aplicación de CC «Purge on issue».
