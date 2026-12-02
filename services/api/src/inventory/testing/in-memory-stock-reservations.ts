@@ -1,0 +1,65 @@
+import { StockReservation } from '../domain/entities/stock-reservation.entity.js';
+import type {
+  DueReservation,
+  HolderReservationRow,
+  StockReservationsRepository,
+} from '../domain/stock-reservations.repository.port.js';
+import { InMemoryStockStore } from './in-memory-stock-store.js';
+
+// Fake en memoria del puerto, sobre `InMemoryStockStore.reservations`. La prueba de contrato garantiza
+// que se comporta igual que la implementación con Postgres.
+export class InMemoryStockReservations implements StockReservationsRepository {
+  constructor(private readonly store: InMemoryStockStore = new InMemoryStockStore()) {}
+
+  // Todas o ninguna (D3): se congela sobre copias y solo se guardan si todas se pudieron congelar.
+  async freezeAll(
+    holderRef: string,
+    reservationIds: string[],
+    now: Date,
+    holdSeconds: number
+  ): Promise<boolean> {
+    const requested = [...new Set(reservationIds)].map((id) => this.ofHolder(id, holderRef));
+    if (requested.some((reservation) => !reservation?.canFreeze(now))) return false;
+    for (const reservation of requested as StockReservation[]) {
+      reservation.freeze(now, holdSeconds);
+      this.store.reservations.set(reservation.id.value, reservation);
+    }
+    return true;
+  }
+
+  async findByHolder(holderRef: string): Promise<HolderReservationRow[]> {
+    return [...this.store.reservations.values()]
+      .filter((reservation) => reservation.holderRef?.value === holderRef)
+      .sort(
+        (a, b) => (a.lineNo ?? 0) - (b.lineNo ?? 0) || a.createdAt.getTime() - b.createdAt.getTime()
+      )
+      .map((reservation) => ({
+        reservationId: reservation.id.value,
+        lineNo: reservation.lineNo as number,
+        status: reservation.status,
+        rejectReason: reservation.rejectReason,
+        expiresAt: reservation.expiresAt,
+        frozenUntil: reservation.frozenUntil,
+        saleFailed: reservation.saleFailed,
+      }));
+  }
+
+  async findDue(_now: Date, _limit: number): Promise<DueReservation[]> {
+    throw new Error('no implementado: tarea 5.4');
+  }
+
+  async deferExpiry(_reservationId: string, _until: Date): Promise<void> {
+    throw new Error('no implementado: tarea 5.4');
+  }
+
+  async overdueCount(_now: Date): Promise<number> {
+    throw new Error('no implementado: tarea 5.5');
+  }
+
+  // Una copia de la reserva si existe y es de ese titular.
+  private ofHolder(id: string, holderRef: string): StockReservation | null {
+    const found = this.store.reservations.get(id);
+    if (!found || found.holderRef?.value !== holderRef) return null;
+    return StockReservation.restore({ ...found.snapshot });
+  }
+}

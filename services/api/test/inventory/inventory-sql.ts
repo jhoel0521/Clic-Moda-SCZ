@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DataSource } from 'typeorm';
 import { StockMovement } from '../../src/inventory/domain/entities/stock-movement.entity.js';
+import type { StockReservation } from '../../src/inventory/domain/entities/stock-reservation.entity.js';
 import { parseCommandType } from '../../src/inventory/domain/value-objects/command-values.js';
 import {
   CommandId,
@@ -117,4 +118,22 @@ export async function readEvents(
   return db.query('SELECT type, payload FROM domain_events WHERE aggregate_id = $1 ORDER BY seq', [
     variantId.value,
   ]);
+}
+
+// Siembra una reserva tal como está, con todas las columnas de la fila.
+export async function insertReservation(
+  db: DataSource,
+  reservation: StockReservation
+): Promise<void> {
+  const r = reservation.snapshot;
+  await db.query(
+    `INSERT INTO stock_reservations (id, variant_id, holder_ref, line_no, units, status, reject_reason,
+       sale_failed, expire_attempts, expire_retry_at, expires_at, frozen_until, resolved_at, created_at, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+    [
+      ...[r.id.value, r.variantId.value, r.holderRef?.value ?? null, r.lineNo, r.units, r.status],
+      ...[r.rejectReason, r.saleFailed, r.expireAttempts, r.expireRetryAt, r.expiresAt],
+      ...[r.frozenUntil, r.resolvedAt, r.createdAt, r.updatedAt],
+    ]
+  );
 }

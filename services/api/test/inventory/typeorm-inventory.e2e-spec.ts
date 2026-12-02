@@ -10,11 +10,17 @@ import type { StockMovement } from '../../src/inventory/domain/entities/stock-mo
 import { ReservationCommand } from '../../src/inventory/domain/entities/reservation-command.entity.js';
 import { RESERVATION_COMMANDS_REPOSITORY } from '../../src/inventory/domain/reservation-commands.repository.port.js';
 import { STOCK_COMMANDS_REPOSITORY } from '../../src/inventory/domain/stock-commands.repository.port.js';
+import { STOCK_RESERVATIONS_REPOSITORY } from '../../src/inventory/domain/stock-reservations.repository.port.js';
+import {
+  type ReservationRow,
+  toReservation,
+} from '../../src/inventory/infrastructure/persistence/inventory.rows.js';
 import { MOVEMENT_TYPES_REPOSITORY } from '../../src/inventory/domain/movement-types.repository.port.js';
 import { STOCK_LEVELS_REPOSITORY } from '../../src/inventory/domain/stock-levels.repository.port.js';
 import { ReservationId, type VariantId } from '../../src/inventory/domain/value-objects/ids.vo.js';
 import { HolderRef } from '../../src/inventory/domain/value-objects/reservation-values.js';
 import { movementTypesRepositoryContract } from '../../src/inventory/testing/movement-types-repository.contract.js';
+import { stockReservationsRepositoryContract } from '../../src/inventory/testing/stock-reservations-repository.contract.js';
 import { reservationCommandsRepositoryContract } from '../../src/inventory/testing/reservation-commands-repository.contract.js';
 import { movementTypesUpdateContract } from '../../src/inventory/testing/movement-types-update.contract.js';
 import { stockCommandProcessingContract } from '../../src/inventory/testing/stock-command-processing.contract.js';
@@ -26,7 +32,13 @@ import {
 } from '../../src/inventory/testing/stock-query.contract.js';
 import { variantLookupContract } from '../../src/inventory/testing/variant-lookup.contract.js';
 import { truncateAll } from '../support/db.js';
-import { insertCommandRow, insertVariant, readEvents, readMovements } from './inventory-sql.js';
+import {
+  insertCommandRow,
+  insertReservation,
+  insertVariant,
+  readEvents,
+  readMovements,
+} from './inventory-sql.js';
 
 interface Ctx {
   module: () => TestingModule;
@@ -69,6 +81,26 @@ function reservationQueueContracts(ctx: Ctx): void {
              WHERE variant_id = $1 AND status = 'PENDING' ORDER BY seq`,
           [id.value]
         ),
+    };
+  });
+}
+
+const reservationRow = async (ctx: Ctx, id: string) => {
+  const rows: ReservationRow[] = await ctx
+    .db()
+    .query('SELECT * FROM stock_reservations WHERE id = $1', [id]);
+  return rows[0] ? toReservation(rows[0]) : null;
+};
+
+function reservationsContracts(ctx: Ctx): void {
+  stockReservationsRepositoryContract('TypeORM + Postgres', async () => {
+    await truncateAll(ctx.db());
+    return {
+      reservations: ctx.module().get(STOCK_RESERVATIONS_REPOSITORY),
+      commands: ctx.module().get(RESERVATION_COMMANDS_REPOSITORY),
+      newVariant: () => variantFor(ctx),
+      seed: (reservation) => insertReservation(ctx.db(), reservation),
+      rowOf: (id) => reservationRow(ctx, id),
     };
   });
 }
@@ -226,6 +258,7 @@ describe('Inventario sobre Postgres (e2e)', () => {
 
   queueContracts(ctx);
   reservationQueueContracts(ctx);
+  reservationsContracts(ctx);
   reservationHolderGuard(ctx);
   reservationTypeCodeGuard(ctx);
   processingContracts(ctx);

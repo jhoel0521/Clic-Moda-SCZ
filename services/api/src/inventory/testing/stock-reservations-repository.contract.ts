@@ -1,0 +1,227 @@
+import { ReservationCommand } from '../domain/entities/reservation-command.entity.js';
+import {
+  StockReservation,
+  type StockReservationProps,
+} from '../domain/entities/stock-reservation.entity.js';
+import type { ReservationCommandsRepository } from '../domain/reservation-commands.repository.port.js';
+import type { StockReservationsRepository } from '../domain/stock-reservations.repository.port.js';
+import { ReservationId, type VariantId } from '../domain/value-objects/ids.vo.js';
+import { HolderRef } from '../domain/value-objects/reservation-values.js';
+
+export interface ReservationsWorld {
+  reservations: StockReservationsRepository;
+  commands: ReservationCommandsRepository;
+  newVariant(): Promise<VariantId>;
+  // Guarda la reserva tal como está, con todas sus columnas.
+  seed(reservation: StockReservation): Promise<void>;
+  rowOf(id: string): Promise<StockReservation | null>;
+}
+type Factory = () => Promise<ReservationsWorld> | ReservationsWorld;
+
+const NOW = new Date('2026-11-10T10:00:00Z');
+const at = (seconds: number): Date => new Date(NOW.getTime() + seconds * 1000);
+const HOLDER = 'pedido-1';
+let lastLine = 0;
+
+// Una reserva ACTIVE del titular, con una línea propia, salvo lo que se cambie.
+const reservation = (
+  variantId: VariantId,
+  change: Partial<StockReservationProps> = {}
+): StockReservation =>
+  StockReservation.restore({
+    ...{ id: ReservationId.generate(), holderRef: HolderRef.of(HOLDER), lineNo: ++lastLine },
+    ...{ variantId, units: 1, status: 'ACTIVE', rejectReason: null, saleFailed: false },
+    ...{ expireAttempts: 0, expireRetryAt: null, expiresAt: at(1800), frozenUntil: null },
+    ...{ createdAt: NOW, updatedAt: NOW, resolvedAt: null },
+    ...change,
+  });
+
+async function seedAll(world: ReservationsWorld, list: StockReservation[]): Promise<void> {
+  for (const item of list) await world.seed(item);
+}
+
+const statusOf = async (world: ReservationsWorld, id: string) =>
+  (await world.rowOf(id))?.status ?? null;
+
+const freeze = (world: ReservationsWorld, ids: string[], now: Date = NOW) =>
+  world.reservations.freezeAll(HOLDER, ids, now, 900);
+
+function freezeHoldCases(make: Factory): void {
+  it('dos reservas ACTIVE quedan FROZEN con el mismo plazo, 900 s después', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    const [a, b] = [reservation(variantId), reservation(variantId)];
+    await seedAll(world, [a, b]);
+
+    expect(await freeze(world, [a.id.value, b.id.value])).toBe(true);
+    const rows = [await world.rowOf(a.id.value), await world.rowOf(b.id.value)];
+    expect(rows.map((row) => [row?.status, row?.frozenUntil?.getTime()])).toEqual([
+      ['FROZEN', at(900).getTime()],
+      ['FROZEN', at(900).getTime()],
+    ]);
+  });
+
+  it('congelar otra vez conserva el plazo', async () => {
+    const world = await make();
+    const a = reservation(await world.newVariant());
+    await world.seed(a);
+    await freeze(world, [a.id.value]);
+
+    expect(await freeze(world, [a.id.value], at(60))).toBe(true);
+    expect((await world.rowOf(a.id.value))?.frozenUntil?.getTime()).toBe(at(900).getTime());
+  });
+}
+
+function freezeOverdueCases(make: Factory): void {
+  it('una de dos ya vencida: false y ninguna cambia', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    const [a, b] = [reservation(variantId), reservation(variantId, { expiresAt: NOW })];
+    await seedAll(world, [a, b]);
+
+    expect(await freeze(world, [a.id.value, b.id.value])).toBe(false);
+    expect([await statusOf(world, a.id.value), await statusOf(world, b.id.value)]).toEqual([
+      'ACTIVE',
+      'ACTIVE',
+    ]);
+  });
+
+  it('una FROZEN con el plazo pasado: false', async () => {
+    const world = await make();
+    const a = reservation(await world.newVariant(), { status: 'FROZEN', frozenUntil: NOW });
+    await world.seed(a);
+
+    expect(await freeze(world, [a.id.value])).toBe(false);
+  });
+}
+
+const closed = (status: 'SOLD' | 'RELEASED' | 'EXPIRED') => (variantId: VariantId) =>
+  reservation(variantId, { status, resolvedAt: NOW });
+
+const REFUSED: [string, (variantId: VariantId) => StockReservation | null][] = [
+  ['de otro titular', (variantId) => reservation(variantId, { holderRef: HolderRef.of('otro') })],
+  ['sin fila', () => null],
+  ['SOLD', closed('SOLD')],
+  ['RELEASED', closed('RELEASED')],
+  ['EXPIRED', closed('EXPIRED')],
+  [
+    'REJECTED',
+    (variantId) =>
+      reservation(variantId, {
+        ...{ status: 'REJECTED', rejectReason: 'INSUFFICIENT_STOCK' },
+        ...{ expiresAt: null, resolvedAt: NOW },
+      }),
+  ],
+];
+
+function freezeRefusedCases(make: Factory): void {
+  it.each(REFUSED)(
+    'con una reserva %s junto a una ACTIVE: false y ninguna cambia',
+    async (_, build) => {
+      const world = await make();
+      const variantId = await world.newVariant();
+      const [mine, other] = [reservation(variantId), build(variantId)];
+      await seedAll(world, other ? [mine, other] : [mine]);
+      const otherId = other?.id.value ?? ReservationId.generate().value;
+
+      expect(await freeze(world, [mine.id.value, otherId])).toBe(false);
+      expect([await statusOf(world, mine.id.value), await statusOf(world, otherId)]).toEqual([
+        'ACTIVE',
+        other?.status ?? null,
+      ]);
+    }
+  );
+}
+
+function freezeListCases(make: Factory): void {
+  it('el mismo id dos veces congela una vez y da true', async () => {
+    const world = await make();
+    const a = reservation(await world.newVariant());
+    await world.seed(a);
+
+    expect(await freeze(world, [a.id.value, a.id.value])).toBe(true);
+    expect(await statusOf(world, a.id.value)).toBe('FROZEN');
+  });
+
+  it('con una lista vacía da true y nada cambia', async () => {
+    const world = await make();
+    const a = reservation(await world.newVariant());
+    await world.seed(a);
+
+    expect(await freeze(world, [])).toBe(true);
+    expect(await statusOf(world, a.id.value)).toBe('ACTIVE');
+  });
+}
+
+const expiryState = async (world: ReservationsWorld, id: string) => {
+  const row = await world.rowOf(id);
+  return [row?.expireAttempts, row?.expireRetryAt?.getTime() ?? null];
+};
+
+function freezeExpiryStateCases(make: Factory): void {
+  it('congelar una ACTIVE reinicia su vencimiento; otra vez sobre una FROZEN no lo cambia', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    const retry = { expireAttempts: 2, expireRetryAt: at(30) };
+    const active = reservation(variantId, retry);
+    const frozen = reservation(variantId, { ...retry, status: 'FROZEN', frozenUntil: at(600) });
+    await seedAll(world, [active, frozen]);
+
+    expect(await freeze(world, [active.id.value, frozen.id.value])).toBe(true);
+    expect(await expiryState(world, active.id.value)).toEqual([0, null]);
+    expect(await expiryState(world, frozen.id.value)).toEqual([2, at(30).getTime()]);
+  });
+}
+
+function freezeCases(make: Factory): void {
+  freezeHoldCases(make);
+  freezeOverdueCases(make);
+  freezeRefusedCases(make);
+  freezeListCases(make);
+  freezeExpiryStateCases(make);
+}
+
+// Lo que el titular tiene: dos intentos de la línea 1, una venta fallida en la 2, un RESERVE sin fila
+// en la 3 y un cierre previo (sin titular) en la 4.
+async function seedHolder(world: ReservationsWorld, variantId: VariantId) {
+  const sold = reservation(variantId, { lineNo: 1, status: 'SOLD', resolvedAt: NOW });
+  const rejected = reservation(variantId, {
+    ...{ lineNo: 1, status: 'REJECTED', rejectReason: 'LINE_ALREADY_HELD' },
+    ...{ expiresAt: null, createdAt: at(1), resolvedAt: at(1) },
+  });
+  const failed = reservation(variantId, {
+    ...{ lineNo: 2, status: 'FROZEN', frozenUntil: at(900), saleFailed: true },
+  });
+  const target = { variantId, units: 1, holderRef: HolderRef.of(HOLDER), lineNo: 3 };
+  const reserve = ReservationCommand.reserve(
+    { ...target, reservationId: ReservationId.generate() },
+    NOW
+  );
+  await world.commands.enqueueAll([reserve]);
+  await seedAll(world, [sold, rejected, failed]);
+  await world.seed(StockReservation.preClosed(ReservationId.generate(), variantId, NOW));
+  return [sold, rejected, failed];
+}
+
+function holderCases(make: Factory): void {
+  it('lee por titular con línea, estado, motivo, vencimientos y venta fallida', async () => {
+    const world = await make();
+    const seeded = await seedHolder(world, await world.newVariant());
+
+    expect(await world.reservations.findByHolder(HOLDER)).toEqual(
+      seeded.map((row) => ({
+        ...{ reservationId: row.id.value, lineNo: row.lineNo, status: row.status },
+        ...{ rejectReason: row.rejectReason, expiresAt: row.expiresAt },
+        ...{ frozenUntil: row.frozenUntil, saleFailed: row.saleFailed },
+      }))
+    );
+  });
+}
+
+// Suite de contrato: toda implementación del puerto (fake en memoria y TypeORM) debe pasarla.
+export function stockReservationsRepositoryContract(label: string, make: Factory): void {
+  describe(`StockReservationsRepository: ${label}`, () => {
+    freezeCases(make);
+    holderCases(make);
+  });
+}

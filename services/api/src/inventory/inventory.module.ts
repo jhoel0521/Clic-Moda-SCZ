@@ -27,6 +27,7 @@ import { MOVEMENT_TYPES_REPOSITORY } from './domain/movement-types.repository.po
 import { RESERVATION_COMMANDS_REPOSITORY } from './domain/reservation-commands.repository.port.js';
 import { STOCK_COMMANDS_REPOSITORY } from './domain/stock-commands.repository.port.js';
 import { STOCK_LEVELS_REPOSITORY } from './domain/stock-levels.repository.port.js';
+import { STOCK_RESERVATIONS_REPOSITORY } from './domain/stock-reservations.repository.port.js';
 import type { Env } from '../shared/infrastructure/config/env.schema.js';
 import { ClockModule } from '../shared/infrastructure/clock/clock.module.js';
 import { EventDeliveriesController } from './infrastructure/http/event-deliveries.controller.js';
@@ -38,6 +39,7 @@ import { TypeOrmMovementTypesRepository } from './infrastructure/persistence/typ
 import { TypeOrmReservationCommandsRepository } from './infrastructure/persistence/typeorm-reservation-commands.repository.js';
 import { TypeOrmStockCommandsRepository } from './infrastructure/persistence/typeorm-stock-commands.repository.js';
 import { TypeOrmStockLevelsRepository } from './infrastructure/persistence/typeorm-stock-levels.repository.js';
+import { TypeOrmStockReservationsRepository } from './infrastructure/persistence/typeorm-stock-reservations.repository.js';
 import { TypeOrmStockProcessingAdapter } from './infrastructure/persistence/typeorm-stock-processing.adapter.js';
 import { TypeOrmStockQueries } from './infrastructure/persistence/typeorm-stock-queries.js';
 import { StockCommandProcessor } from './infrastructure/queue/stock-command-processor.js';
@@ -74,6 +76,7 @@ const USE_CASES = [
     { provide: RESERVATION_COMMANDS_REPOSITORY, useClass: TypeOrmReservationCommandsRepository },
     { provide: MOVEMENT_TYPES_REPOSITORY, useClass: TypeOrmMovementTypesRepository },
     { provide: STOCK_LEVELS_REPOSITORY, useClass: TypeOrmStockLevelsRepository },
+    { provide: STOCK_RESERVATIONS_REPOSITORY, useClass: TypeOrmStockReservationsRepository },
     { provide: STOCK_COMMAND_PROCESSING, useClass: TypeOrmStockProcessingAdapter },
     { provide: STOCK_QUERY, useClass: TypeOrmStockQueries },
     { provide: VARIANT_LOOKUP, useClass: SqlVariantLookup },

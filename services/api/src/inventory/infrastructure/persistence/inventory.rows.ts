@@ -2,6 +2,7 @@ import { ReservationCommand } from '../../domain/entities/reservation-command.en
 import { StockCommand } from '../../domain/entities/stock-command.entity.js';
 import { StockLevel } from '../../domain/entities/stock-level.entity.js';
 import { StockMovement } from '../../domain/entities/stock-movement.entity.js';
+import { StockReservation } from '../../domain/entities/stock-reservation.entity.js';
 import {
   type CommandStatus,
   parseCommandType,
@@ -14,7 +15,11 @@ import {
   ReservationId,
   VariantId,
 } from '../../domain/value-objects/ids.vo.js';
-import { HolderRef } from '../../domain/value-objects/reservation-values.js';
+import {
+  HolderRef,
+  type ReservationRejectReason,
+  type ReservationStatus,
+} from '../../domain/value-objects/reservation-values.js';
 import { TypeCode } from '../../domain/value-objects/type-values.vo.js';
 import {
   IdempotencyKey,
@@ -47,6 +52,24 @@ export interface CommandRow {
   reservation_id: string | null;
   holder_ref: string | null;
   line_no: number | null;
+}
+
+export interface ReservationRow {
+  id: string;
+  variant_id: string;
+  holder_ref: string | null;
+  line_no: number | null;
+  units: number;
+  status: string;
+  reject_reason: string | null;
+  sale_failed: boolean;
+  expire_attempts: number;
+  expire_retry_at: Date | null;
+  expires_at: Date | null;
+  frozen_until: Date | null;
+  resolved_at: Date | null;
+  created_at: Date;
+  updated_at: Date;
 }
 
 export interface LevelRow {
@@ -113,6 +136,25 @@ export const toReservationCommand = (row: CommandRow): ReservationCommand =>
     acceptedAt: row.accepted_at,
     resolvedAt: row.resolved_at,
     movementId: row.movement_id ? MovementId.of(row.movement_id) : null,
+  });
+
+export const toReservation = (row: ReservationRow): StockReservation =>
+  StockReservation.restore({
+    id: ReservationId.of(row.id),
+    holderRef: row.holder_ref ? HolderRef.of(row.holder_ref) : null,
+    lineNo: row.line_no,
+    variantId: VariantId.of(row.variant_id),
+    units: row.units,
+    status: row.status as ReservationStatus,
+    rejectReason: row.reject_reason as ReservationRejectReason | null,
+    saleFailed: row.sale_failed,
+    expireAttempts: row.expire_attempts,
+    expireRetryAt: row.expire_retry_at,
+    expiresAt: row.expires_at,
+    frozenUntil: row.frozen_until,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    resolvedAt: row.resolved_at,
   });
 
 export const toLevel = (row: LevelRow): StockLevel =>

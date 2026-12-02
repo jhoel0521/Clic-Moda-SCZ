@@ -21,6 +21,9 @@ import { stockCommandProcessingContract } from './stock-command-processing.contr
 import { stockLevelsRepositoryContract } from './stock-levels-repository.contract.js';
 import { InMemoryReservationCommands } from './in-memory-reservation-commands.repository.js';
 import { reservationCommandsRepositoryContract } from './reservation-commands-repository.contract.js';
+import { InMemoryStockReservations } from './in-memory-stock-reservations.js';
+import { stockReservationsRepositoryContract } from './stock-reservations-repository.contract.js';
+import { StockReservation } from '../domain/entities/stock-reservation.entity.js';
 
 const newVariant = async (): Promise<VariantId> => VariantId.generate();
 
@@ -70,6 +73,23 @@ reservationCommandsRepositoryContract('fake en memoria', () => {
     movements: new InMemoryStockCommandsRepository(store),
     newVariant,
     pendingOf: async (variantId) => pendingIn(store, variantId),
+  };
+});
+
+stockReservationsRepositoryContract('fake en memoria', () => {
+  const store = new InMemoryStockStore();
+  const copy = (reservation: StockReservation) =>
+    StockReservation.restore({ ...reservation.snapshot });
+  return {
+    reservations: new InMemoryStockReservations(store),
+    commands: new InMemoryReservationCommands(store),
+    newVariant,
+    seed: async (reservation) =>
+      void store.reservations.set(reservation.id.value, copy(reservation)),
+    rowOf: async (id) => {
+      const found = store.reservations.get(id);
+      return found ? copy(found) : null;
+    },
   };
 });
 
