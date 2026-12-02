@@ -739,7 +739,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
 
 ## 7. Clientas
 
-- [ ] 7.1 [domain] Clienta, teléfono y nombre.
+- [x] 7.1 [domain] Clienta, teléfono y nombre.
   - Archivos: crea `services/api/src/customers/domain/entities/customer.entity.ts`, `services/api/src/customers/domain/value-objects/phone-number.vo.ts`, `services/api/src/customers/domain/value-objects/customer-name.vo.ts`, `services/api/src/customers/domain/errors/customer.errors.ts`, `services/api/src/customers/domain/customers.repository.port.ts` y `services/api/src/customers/domain/value-objects/value-objects.spec.ts`.
   - Hace (D10):
     - `PhoneNumber.of(raw)` quita espacios y guiones (`raw.replace(/[\s-]/g, '')`) y exige `^\+[1-9][0-9]{7,14}$`; si no, lanza `InvalidPhoneNumberError`.
