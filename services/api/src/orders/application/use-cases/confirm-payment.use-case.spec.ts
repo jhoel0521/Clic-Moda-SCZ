@@ -1,0 +1,261 @@
+import { randomUUID } from 'node:crypto';
+import { FakeClock } from '../../../shared/testing/fake-clock.js';
+import type { Order } from '../../domain/entities/order.entity.js';
+import {
+  OrderNotFoundError,
+  OrderTransitionConflictError,
+} from '../../domain/errors/order.errors.js';
+import type { OrderStatus } from '../../domain/value-objects/order-values.js';
+import { FakeOrderReservations } from '../../testing/fake-order-reservations.js';
+import { ImmediateSettleWaiter } from '../../testing/immediate-settle-waiter.js';
+import { InMemoryOrdersRepository } from '../../testing/in-memory-orders.repository.js';
+import { InMemoryOrdersStore } from '../../testing/in-memory-orders-store.js';
+import {
+  BASE_TIME,
+  CUSTOMER_ID,
+  ORDER_ID,
+  orderIn,
+  resOf,
+  snap,
+  typesOf,
+  type LineSpec,
+  type OrderOptions,
+} from '../../testing/order-builders.js';
+import type { ConfirmPaymentCommand } from '../dtos/order.dtos.js';
+import type { OrderSettings } from '../ports/order-settings.js';
+import type { SettleWaiterPort } from '../ports/settle-waiter.port.js';
+import { ConfirmPaymentUseCase } from './confirm-payment.use-case.js';
+
+const SETTINGS: OrderSettings = {
+  ...{ maxPairsPerCustomer: 2, settleWaitMs: 5000, settlePollMs: 100 },
+  ...{ reservingTimeoutSeconds: 120, cartMaxLines: 10, cartMaxUnits: 10, cartTtlSeconds: 86400 },
+};
+const CONFIRMER = '44444444-4444-4444-8444-444444444444';
+
+// Un waiter que anota cada espera, corre `onWait` y después lee el pedido como el fake.
+class SpyWaiter implements SettleWaiterPort {
+  readonly calls: { timeoutMs: number; settled: (status: OrderStatus) => boolean }[] = [];
+  onWait: () => void = () => undefined;
+
+  constructor(private readonly inner: SettleWaiterPort) {}
+
+  async waitUntil(orderId: string, settled: (status: OrderStatus) => boolean, timeoutMs: number) {
+    this.calls.push({ timeoutMs, settled });
+    this.onWait();
+    return this.inner.waitUntil(orderId, settled, timeoutMs);
+  }
+}
+
+function setup() {
+  const store = new InMemoryOrdersStore();
+  const orders = new InMemoryOrdersRepository(store);
+  const clock = new FakeClock(BASE_TIME);
+  const reservations = new FakeOrderReservations(clock);
+  const waiter = new SpyWaiter(new ImmediateSettleWaiter(orders));
+  const useCase = new ConfirmPaymentUseCase(orders, reservations, waiter, clock, SETTINGS);
+  return { store, orders, clock, reservations, waiter, useCase };
+}
+type World = ReturnType<typeof setup>;
+
+function seed(world: World, status: OrderStatus, lines: LineSpec[], options: OrderOptions = {}) {
+  const order = orderIn(status, lines, options);
+  world.store.orders.set(order.id, order);
+  return order;
+}
+
+// Un pedido RESERVED de 1 par con su reserva ACTIVE.
+function reserved(world: World): void {
+  seed(world, 'RESERVED', ['ACTIVE']);
+  world.reservations.set(ORDER_ID, [snap(resOf(1), 1, 'ACTIVE')]);
+}
+
+const confirm = (change: Partial<ConfirmPaymentCommand> = {}): ConfirmPaymentCommand => ({
+  ...{ orderId: ORDER_ID, confirmedBy: CONFIRMER },
+  ...change,
+});
+const stored = async (world: World): Promise<Order> => (await world.orders.findById(ORDER_ID))!;
+const count = (world: World, type: string): number =>
+  world.store.published.filter((event) => event.type === type).length;
+
+function twiceCases(): void {
+  it('OL «Confirm twice»: la segunda confirmación no publica otro order.payment_confirmed', async () => {
+    const world = setup();
+    reserved(world);
+    const first = await world.useCase.execute(confirm());
+    world.clock.advance(1000);
+    const second = await world.useCase.execute(confirm());
+
+    expect([first.status, second.status]).toEqual(['CONFIRMING', 'CONFIRMING']);
+    expect(count(world, 'order.payment_confirmed')).toBe(1);
+    expect(second.paymentClaimedAt).toEqual(first.paymentClaimedAt);
+    expect(second.lines[0]?.reservationStatus).toBe('FROZEN');
+  });
+
+  it('OL «Confirm twice at the same time»: un solo order.payment_confirmed', async () => {
+    const world = setup();
+    reserved(world);
+    const results = await Promise.all([
+      world.useCase.execute(confirm()),
+      world.useCase.execute(confirm({ confirmedBy: randomUUID() })),
+    ]);
+
+    expect(results.map((result) => result.status)).toEqual(['CONFIRMING', 'CONFIRMING']);
+    expect(count(world, 'order.payment_confirmed')).toBe(1);
+    expect((await stored(world)).paymentClaimedBy).toBe(CONFIRMER);
+  });
+}
+
+function confirmingCases(): void {
+  it('OL «Confirm a confirming order»: espera y devuelve el pedido PAID, sin otra venta', async () => {
+    const world = setup();
+    seed(world, 'CONFIRMING', ['ACTIVE'], { paid: true });
+    world.reservations.set(ORDER_ID, [snap(resOf(1), 1, 'FROZEN')]);
+    world.waiter.onWait = () =>
+      world.store.orders.set(ORDER_ID, orderIn('PAID', ['SOLD'], { paid: true }));
+    const result = await world.useCase.execute(confirm());
+
+    expect(result.status).toBe('PAID');
+    expect(world.waiter.calls).toHaveLength(1);
+    expect(count(world, 'order.payment_confirmed')).toBe(0);
+  });
+}
+
+async function expectConflict(world: World): Promise<void> {
+  await expect(world.useCase.execute(confirm())).rejects.toBeInstanceOf(
+    OrderTransitionConflictError
+  );
+}
+
+function closedCases(): void {
+  for (const status of ['CANCELLED', 'REJECTED'] as const) {
+    it(`OL «Confirm a closed order» (${status}): 409 con el pago anotado y guardado`, async () => {
+      const world = setup();
+      seed(world, status, ['RELEASED']);
+      await expectConflict(world);
+
+      const after = await stored(world);
+      expect([after.status, after.paymentClaimedBy]).toEqual([status, CONFIRMER]);
+      expect(after.attentionReason).toBe('PAYMENT_ON_CLOSED_ORDER');
+      expect(typesOf(world.store.published)).toEqual(['order.attention_required']);
+    });
+  }
+
+  it('OL «Confirm an order that the same call rejects»: REJECTED, 409 y el pago anotado', async () => {
+    const world = setup();
+    seed(world, 'RESERVING', ['REQUESTED']);
+    const rejected = snap(resOf(1), 1, 'REJECTED', { rejectReason: 'INSUFFICIENT_STOCK' });
+    world.reservations.set(ORDER_ID, [rejected]);
+    await expectConflict(world);
+
+    const after = await stored(world);
+    expect([after.status, after.paymentClaimedBy]).toEqual(['REJECTED', CONFIRMER]);
+    expect(after.attentionReason).toBe('PAYMENT_ON_CLOSED_ORDER');
+    expect(typesOf(world.store.published)).toEqual(['order.rejected', 'order.attention_required']);
+  });
+}
+
+function lateCases(): void {
+  it('OL «Reserved order with an expired line is reconciled before paying late»', async () => {
+    const world = setup();
+    seed(world, 'RESERVED', ['ACTIVE']);
+    world.reservations.set(ORDER_ID, [snap(resOf(1), 1, 'EXPIRED')]);
+    const result = await world.useCase.execute(confirm());
+
+    expect(result).toMatchObject({ status: 'RESERVING', attempt: 2, paymentClaimedBy: CONFIRMER });
+    expect(typesOf(world.store.published)).toEqual(['order.expired', 'order.placed']);
+    expect(world.store.published[0]?.toPayload()).toMatchObject({ reason: 'TTL' });
+    expect(result.attentionReason).toBeNull();
+  });
+
+  it('OL «Reserved order whose reservation cannot be frozen»: toma el pago tardío', async () => {
+    const world = setup();
+    seed(world, 'RESERVED', ['ACTIVE']);
+    world.reservations.set(ORDER_ID, [snap(resOf(1), 1, 'ACTIVE', { expiresAt: BASE_TIME })]);
+    const result = await world.useCase.execute(confirm());
+
+    expect(result).toMatchObject({ status: 'RESERVING', attempt: 2, paymentClaimedBy: CONFIRMER });
+    expect((await stored(world)).lines[0]?.reservationId).not.toBe(resOf(1));
+    expect(typesOf(world.store.published)).toEqual(['order.placed']);
+    const placed = world.store.published[0]?.toPayload() as unknown as {
+      release: { reservationId: string }[];
+    };
+    expect(placed.release.map((ref) => ref.reservationId)).toEqual([resOf(1)]);
+  });
+}
+
+function capCases(): void {
+  it('OL «Late payment is not capped»: con 2 pares apartados, el pago tardío reserva otra vez', async () => {
+    const world = setup();
+    for (const n of [1, 2]) {
+      const other = orderIn('RESERVED', [{ status: 'ACTIVE', reservationId: `otro-${n}` }], {
+        id: randomUUID(),
+        customerId: CUSTOMER_ID,
+      });
+      world.store.orders.set(other.id, other);
+    }
+    seed(world, 'EXPIRED', ['EXPIRED'], { expireReason: 'TTL' });
+    world.reservations.set(ORDER_ID, [snap(resOf(1), 1, 'EXPIRED')]);
+    const result = await world.useCase.execute(confirm());
+
+    expect(result).toMatchObject({ status: 'RESERVING', attempt: 2 });
+    expect(typesOf(world.store.published)).toEqual(['order.placed']);
+  });
+}
+
+function readFailureCases(): void {
+  it('OL «Confirm and cancel when the reservation read fails» (confirmar): no cambia nada', async () => {
+    const world = setup();
+    reserved(world);
+    world.reservations.failFor(ORDER_ID);
+    await expect(world.useCase.execute(confirm())).rejects.toThrow(/falló/);
+
+    const after = await stored(world);
+    expect([after.status, after.paymentClaimedAt]).toEqual(['RESERVED', null]);
+    expect(world.store.published).toEqual([]);
+  });
+
+  it('un id desconocido da OrderNotFoundError', async () => {
+    const world = setup();
+    await expect(world.useCase.execute(confirm({ orderId: randomUUID() }))).rejects.toBeInstanceOf(
+      OrderNotFoundError
+    );
+  });
+}
+
+function waitCases(): void {
+  it('OL «Shorter wait per call on confirm»: con 0 ms devuelve enseguida el pedido CONFIRMING', async () => {
+    const world = setup();
+    reserved(world);
+    const result = await world.useCase.execute(confirm({ maxWaitMs: 0 }));
+
+    expect(result.status).toBe('CONFIRMING');
+    expect(world.waiter.calls.map((call) => call.timeoutMs)).toEqual([0]);
+  });
+
+  it('espera hasta salir de RESERVING y de CONFIRMING, como mucho settleWaitMs', async () => {
+    const world = setup();
+    reserved(world);
+    await world.useCase.execute(confirm({ maxWaitMs: 60_000 }));
+
+    const [call] = world.waiter.calls;
+    expect(call?.timeoutMs).toBe(5000);
+    const statuses = ['RESERVING', 'CONFIRMING', 'RESERVED', 'PAID', 'EXPIRED'] as const;
+    expect(statuses.map((status) => call?.settled(status))).toEqual([
+      false,
+      false,
+      true,
+      true,
+      true,
+    ]);
+  });
+}
+
+describe('ConfirmPaymentUseCase', () => {
+  twiceCases();
+  confirmingCases();
+  closedCases();
+  lateCases();
+  capCases();
+  readFailureCases();
+  waitCases();
+});

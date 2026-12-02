@@ -31,6 +31,14 @@ export interface PlaceOrderCommand {
   readonly maxWaitMs?: number;
 }
 
+// Comando de «Confirmar pago» (D6). `confirmedBy` es el id de la persona que confirma.
+export interface ConfirmPaymentCommand {
+  readonly orderId: string;
+  readonly confirmedBy: string;
+  // Espera máxima de esta llamada; la de configuración la acota (D7).
+  readonly maxWaitMs?: number;
+}
+
 // Una línea del resultado. `reservationStatus`, `expiresAt` y `frozenUntil` salen de la lectura de las
 // reservas del titular y son nulos si la reserva todavía no tiene fila.
 export interface OrderLineResult {

@@ -983,7 +983,7 @@ En este grupo, los casos de uso se prueban con los fakes de las tareas 9.x, `Fak
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/reconcile-order.use-case.spec.ts`; 2) el cierre.
   - Depende de: 10.2, 8.8.
 
-- [ ] 10.6 [application] `ConfirmPaymentUseCase`: los cinco pasos.
+- [x] 10.6 [application] `ConfirmPaymentUseCase`: los cinco pasos.
   - Archivos: crea `services/api/src/orders/application/use-cases/confirm-payment.use-case.ts` y `services/api/src/orders/application/use-cases/confirm-payment.use-case.spec.ts`. Suma `ConfirmPaymentCommand { orderId; confirmedBy; maxWaitMs?: number }` a `services/api/src/orders/application/dtos/order.dtos.ts`.
   - Hace (D6 «Acciones de una persona» y «Confirmar pago, paso a paso»), una función privada por paso, cada una con su propia hora del reloj:
     1. `listByHolder`. Si lanza, el caso de uso relanza el error sin cambiar nada (500; no anota el pago).
