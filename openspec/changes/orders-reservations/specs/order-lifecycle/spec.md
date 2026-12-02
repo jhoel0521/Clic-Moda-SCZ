@@ -612,8 +612,8 @@ Cada evento del pedido SHALL llevar `orderId`, `number`, `customerId`, `attempt`
 - **THEN** `order.placed` lleva en `lines` cada reserva con su `reservationId`, `lineNo`, `variantId` y `units`, y `release` vacío; y `order.payment_confirmed` lleva en `lines` las 2 reservas a vender con su `lineNo`, y `confirmedBy` con el id de quien confirmó
 
 #### Scenario: Release of a new attempt
-- **WHEN** Atención confirma el pago tardío de un pedido `EXPIRED` de 2 líneas, con la línea 1 `SOLD`, la reserva de la línea 2 `EXPIRED` y una reserva del intento anterior todavía `ACTIVE` (su liberación agotó sus reintentos)
-- **THEN** el `order.placed` del intento 2 lleva en `lines` solo la línea 2, y en `release` solo la reserva `ACTIVE` del intento anterior
+- **WHEN** Atención confirma el pago tardío de un pedido `EXPIRED` de 2 líneas, con la línea 1 `SOLD`, la reserva de la línea 2 `EXPIRED` y otra reserva `ACTIVE` del mismo titular en la línea 2 (sembrada en la prueba: por las rutas no ocurre, porque una línea no puede tener dos reservas vivas a la vez)
+- **THEN** el `order.placed` del intento 2 lleva en `lines` solo la línea 2, y en `release` solo la reserva `ACTIVE` sembrada
 
 ### Requirement: Order events release what the order leaves
 `order.cancelled`, `order.rejected`, `order.expired` y el `order.placed` de un intento nuevo MUST llevar en `release` toda reserva del titular `ACTIVE` o `FROZEN` que el pedido deja, más las vigentes sin fila. `order.paid` MUST NOT llevar `release`.
