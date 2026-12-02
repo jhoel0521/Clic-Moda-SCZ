@@ -12,9 +12,14 @@ import type { StockLevelsRepository } from '../domain/stock-levels.repository.po
 import { ReservationPolicy } from '../domain/reservation-policy.js';
 import { StockPolicy } from '../domain/stock-policy.js';
 import type { CommandType } from '../domain/value-objects/command-values.js';
-import { ReservationId, type VariantId } from '../domain/value-objects/ids.vo.js';
+import { CommandId, ReservationId, type VariantId } from '../domain/value-objects/ids.vo.js';
 import { HolderRef, type ReservationStatus } from '../domain/value-objects/reservation-values.js';
-import { Operator, Quantity, Reason } from '../domain/value-objects/stock-values.vo.js';
+import {
+  IdempotencyKey,
+  Operator,
+  Quantity,
+  Reason,
+} from '../domain/value-objects/stock-values.vo.js';
 import { alwaysThrows } from './test-deciders.js';
 
 export interface ProcessingWorld {
@@ -341,6 +346,8 @@ export interface ReservationProcessingWorld extends ProcessingWorld {
   setLevel(variantId: VariantId, onHand: number, reserved: number): Promise<void>;
   // Los eventos guardados con ese id de agregado (el de la reserva), en orden.
   eventsOfAggregate(id: string): Promise<Events>;
+  // Desactiva un tipo de movimiento (en el fake no hace nada: no valida tipos al vender).
+  deactivateType(code: string): Promise<void>;
 }
 type ReservationFactory = () => Promise<ReservationProcessingWorld> | ReservationProcessingWorld;
 
@@ -981,6 +988,283 @@ function expireCases(make: ReservationFactory): void {
   expireChangedDueCases(make);
 }
 
+const sellOf = (row: StockReservation, units = 1, confirmedBy = 'u-atencion') =>
+  ReservationCommand.sell(
+    {
+      ...{ reservationId: row.id, variantId: row.variantId, units },
+      ...{ orderNumber: '7', confirmedBy },
+    },
+    T0
+  );
+
+// Otra venta de la misma reserva con otra clave: la cola la trata como un comando distinto.
+const sellAgain = (sell: ReservationCommand) =>
+  ReservationCommand.restore({
+    ...sell.snapshot,
+    id: CommandId.generate(),
+    idempotencyKey: IdempotencyKey.of(`${sell.idempotencyKey.value}:2`),
+  });
+
+const levelAndRow = async (world: ReservationProcessingWorld, row: StockReservation) => [
+  await world.levelOf(row.variantId),
+  (await world.reservationOf(row.id.value))?.status,
+];
+
+function sellStateCases(make: ReservationFactory): void {
+  it('sin fila: no crea fila, stock igual, NOT_APPLICABLE y sin evento', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    await world.setLevel(variantId, 3, 1);
+    const missing = reservationIn(variantId, 'ACTIVE');
+    const result = await processOne(world, sellOf(missing));
+
+    expect(outcomeOf(result)).toEqual(['RESERVATION', 'REJECTED', 'NOT_APPLICABLE']);
+    expect(await levelAndRow(world, missing)).toEqual([{ onHand: 3, reserved: 1 }, undefined]);
+    expect(await world.eventsOf(variantId)).toEqual([]);
+    expect(await world.eventsOfAggregate(missing.id.value)).toEqual([]);
+  });
+}
+
+function sellLiveCases(make: ReservationFactory): void {
+  it.each(['ACTIVE', 'FROZEN'] as const)(
+    'una %s queda SOLD con su movimiento y dos eventos',
+    async (status) => {
+      const world = await make();
+      const { variantId, row } = await seededIn(world, status);
+      const result = await processOne(world, sellOf(row));
+
+      expect(outcomeOf(result)).toEqual(['RESERVATION', 'APPLIED', null]);
+      expect(await levelAndRow(world, row)).toEqual([{ onHand: 2, reserved: 0 }, 'SOLD']);
+      const [movement] = await world.movementsOf(variantId);
+      expect([movement?.type, movement?.typeCode.value, movement?.delta]).toEqual([
+        'WITHDRAW',
+        'SALE',
+        -1,
+      ]);
+      expect((await world.eventsOf(variantId)).map((e) => e.type)).toEqual(['stock.applied']);
+      expect(await typesOf(world, row.id.value)).toEqual(['reservation.sold']);
+    }
+  );
+}
+
+function sellClosedCases(make: ReservationFactory): void {
+  it.each([
+    ['SOLD', []],
+    ['RELEASED', ['reservation.sale_rejected']],
+    ['EXPIRED', ['reservation.sale_rejected']],
+    ['REJECTED', ['reservation.sale_rejected']],
+  ] as const)('una %s no cambia: NOT_APPLICABLE y eventos %j', async (status, types) => {
+    const world = await make();
+    const { row } = await seededIn(world, status);
+    const result = await processOne(world, sellOf(row));
+
+    expect(outcomeOf(result)).toEqual(['RESERVATION', 'REJECTED', 'NOT_APPLICABLE']);
+    expect(await levelAndRow(world, row)).toEqual([{ onHand: 3, reserved: 1 }, status]);
+    expect(await typesOf(world, row.id.value)).toEqual(types);
+    expect(await world.movementsOf(row.variantId)).toEqual([]);
+  });
+}
+
+function sellUnitsCases(make: ReservationFactory): void {
+  it('las unidades salen de la fila: un SELL de 2 para una ACTIVE de 1 deja 2 físicas y −1', async () => {
+    const world = await make();
+    const { variantId, row } = await seededIn(world, 'ACTIVE');
+    await processOne(world, sellOf(row, 2));
+
+    expect(await world.levelOf(variantId)).toEqual({ onHand: 2, reserved: 0 });
+    expect((await world.movementsOf(variantId)).map((m) => m.delta)).toEqual([-1]);
+  });
+
+  it('una línea vendida (SOLD) también ocupa la línea: LINE_ALREADY_HELD', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    await world.setLevel(variantId, 5, 0);
+    await world.seedReservation(reservationIn(variantId, 'SOLD', 1));
+    const { command, result } = await reserveOne(world, variantId, { lineNo: 1 });
+
+    expect(outcomeOf(result)).toEqual(['RESERVATION', 'REJECTED', 'LINE_ALREADY_HELD']);
+    expect(await world.levelOf(variantId)).toEqual({ onHand: 5, reserved: 0 });
+    expect(await typesOf(world, command.reservationId.value)).toEqual(['reservation.rejected']);
+  });
+}
+
+function sellFrozenCases(make: ReservationFactory): void {
+  it('vender una FROZEN de 1 par con 3 físicas y 1 reservada deja 2 y 0, y un movimiento de saldo 2', async () => {
+    const world = await make();
+    const { variantId, row } = await seededIn(world, 'FROZEN');
+    await processOne(world, sellOf(row));
+
+    expect(await levelAndRow(world, row)).toEqual([{ onHand: 2, reserved: 0 }, 'SOLD']);
+    const [movement] = await world.movementsOf(variantId);
+    expect([movement?.type, movement?.typeCode.value, movement?.balanceAfter]).toEqual([
+      'WITHDRAW',
+      'SALE',
+      2,
+    ]);
+  });
+
+  it('vender el último par reservado deja 0 físicas y 0 reservadas', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    await world.setLevel(variantId, 1, 1);
+    const row = reservationIn(variantId, 'ACTIVE');
+    await world.seedReservation(row);
+    await processOne(world, sellOf(row));
+
+    expect(await levelAndRow(world, row)).toEqual([{ onHand: 0, reserved: 0 }, 'SOLD']);
+  });
+}
+
+function sellTwiceCases(make: ReservationFactory): void {
+  it('la venta pedida dos veces descuenta una sola vez y la segunda no publica', async () => {
+    const world = await make();
+    const { variantId, row } = await seededIn(world, 'ACTIVE');
+    const sell = sellOf(row);
+    await processOne(world, sell);
+    const events = (await world.eventsOfAggregate(row.id.value)).length;
+    const second = await processOne(world, sellAgain(sell));
+
+    expect(outcomeOf(second)).toEqual(['RESERVATION', 'REJECTED', 'NOT_APPLICABLE']);
+    expect(await world.movementsOf(variantId)).toHaveLength(1);
+    expect(await world.levelOf(variantId)).toEqual({ onHand: 2, reserved: 0 });
+    expect(await world.eventsOfAggregate(row.id.value)).toHaveLength(events);
+  });
+}
+
+function sellDeactivatedCases(make: ReservationFactory): void {
+  it('con el tipo SALE desactivado, la venta se aplica igual con SALE', async () => {
+    const world = await make();
+    const { variantId, row } = await seededIn(world, 'ACTIVE');
+    await world.deactivateType('SALE');
+    const result = await processOne(world, sellOf(row));
+
+    expect(result?.command.status).toBe('APPLIED');
+    expect((await world.movementsOf(variantId)).map((m) => m.typeCode.value)).toEqual(['SALE']);
+  });
+}
+
+const ORDERS = [
+  ['ACTIVE', 'SELL'],
+  ['ACTIVE', 'EXPIRE'],
+  ['FROZEN', 'SELL'],
+  ['FROZEN', 'EXPIRE'],
+] as const;
+
+function sellOverdueCases(make: ReservationFactory): void {
+  it.each(ORDERS)('una %s vencida sin barrer: gana el primero, %s', async (status, first) => {
+    const world = await make();
+    const { row } = await seededIn(world, status);
+    const [sell, expire] = [sellOf(row), expireOf(row)];
+    await world.reservationCommands.enqueueAll(first === 'SELL' ? [sell, expire] : [expire, sell]);
+    const results = await drain(world, DUE_NOW);
+
+    const loser = first === 'SELL' ? expire : sell;
+    const lost = results.find((r) => r.command.id.equals(loser.id));
+    const winner = first === 'SELL' ? 'SOLD' : 'EXPIRED';
+    expect((await world.reservationOf(row.id.value))?.status).toBe(winner);
+    expect([lost?.command.status, lost?.command.rejectReason]).toEqual([
+      'REJECTED',
+      'NOT_APPLICABLE',
+    ]);
+  });
+}
+
+function sellWithoutRowCases(make: ReservationFactory): void {
+  it('la venta de una reserva sin fila no publica nada', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    await world.setLevel(variantId, 3, 1);
+    const missing = reservationIn(variantId, 'ACTIVE');
+    const result = await processOne(world, sellOf(missing));
+
+    expect(outcomeOf(result)).toEqual(['RESERVATION', 'REJECTED', 'NOT_APPLICABLE']);
+    expect(await world.levelOf(variantId)).toEqual({ onHand: 3, reserved: 1 });
+    expect(await world.eventsOfAggregate(missing.id.value)).toEqual([]);
+  });
+}
+
+function sellEventCases(make: ReservationFactory): void {
+  it('la venta de un par reservado crea un solo stock.applied de −1 WITHDRAW y un reservation.sold', async () => {
+    const world = await make();
+    const { variantId, row } = await seededIn(world, 'ACTIVE');
+    await processOne(world, sellOf(row));
+
+    const applied = await world.eventsOf(variantId);
+    expect(applied.map((e) => [e.type, e.payload.delta, e.payload.kind])).toEqual([
+      ['stock.applied', -1, 'WITHDRAW'],
+    ]);
+    expect(await typesOf(world, row.id.value)).toEqual(['reservation.sold']);
+  });
+}
+
+// Un RESERVE y su RELEASE, un RESERVE y su EXPIRE vencido, y un RESERVE y su SELL.
+async function fullCycle(world: ReservationProcessingWorld, variantId: VariantId) {
+  const ids = [ReservationId.generate(), ReservationId.generate(), ReservationId.generate()];
+  const reserves = ids.map((id, i) =>
+    reserveCommand(variantId, { reservationId: id, lineNo: i + 1 })
+  );
+  await world.reservationCommands.enqueueAll(reserves);
+  await drain(world);
+  const rows = await Promise.all(ids.map((id) => world.reservationOf(id.value)));
+  await world.reservationCommands.enqueueAll([
+    releaseOf(variantId, ids[0] as ReservationId),
+    expireOf(rows[1] as StockReservation),
+    sellOf(rows[2] as StockReservation),
+  ]);
+  await drain(world, DUE_NOW);
+}
+
+function sellHistoryCases(make: ReservationFactory): void {
+  it('solo la venta escribe en el historial', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    await world.setLevel(variantId, 5, 0);
+    await fullCycle(world, variantId);
+
+    const movements = await world.movementsOf(variantId);
+    expect(movements.map((m) => [m.type, m.typeCode.value, m.delta])).toEqual([
+      ['WITHDRAW', 'SALE', -1],
+    ]);
+  });
+
+  it('el movimiento de la venta lleva como operador a quien confirmó el pago', async () => {
+    const world = await make();
+    const { variantId, row } = await seededIn(world, 'ACTIVE');
+    await processOne(world, sellOf(row, 1, 'persona-atencion'));
+
+    expect((await world.movementsOf(variantId)).map((m) => m.operator.value)).toEqual([
+      'persona-atencion',
+    ]);
+  });
+}
+
+function sellOutOfStepCases(make: ReservationFactory): void {
+  it('con las reservadas incoherentes, el SELL se agota sin tocar el stock ni la reserva', async () => {
+    const world = await make();
+    const { variantId, row } = await outOfStep(world);
+    const result = await exhaust(world, sellOf(row));
+
+    expect(outcomeOf(result)).toEqual(['RESERVATION', 'REJECTED', 'PROCESSING_FAILED']);
+    expect(await levelAndRow(world, row)).toEqual([{ onHand: 3, reserved: 0 }, 'ACTIVE']);
+    expect(await world.movementsOf(variantId)).toEqual([]);
+  });
+}
+
+function sellCases(make: ReservationFactory): void {
+  sellStateCases(make);
+  sellLiveCases(make);
+  sellClosedCases(make);
+  sellUnitsCases(make);
+  sellFrozenCases(make);
+  sellTwiceCases(make);
+  sellDeactivatedCases(make);
+  sellOverdueCases(make);
+  sellWithoutRowCases(make);
+  sellEventCases(make);
+  sellHistoryCases(make);
+  sellOutOfStepCases(make);
+}
+
 // Suite de contrato de los comandos de reserva sobre el puerto de procesamiento.
 export function reservationProcessingContract(label: string, make: ReservationFactory): void {
   describe(`StockCommandProcessingPort, comandos de reserva: ${label}`, () => {
@@ -988,5 +1272,6 @@ export function reservationProcessingContract(label: string, make: ReservationFa
     laneCases(make);
     releaseCases(make);
     expireCases(make);
+    sellCases(make);
   });
 }

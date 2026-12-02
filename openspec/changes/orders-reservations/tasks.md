@@ -562,7 +562,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 5.10.
 
-- [ ] 5.12 [infrastructure] `ReservationCommandHandler`: `SELL`.
+- [x] 5.12 [infrastructure] `ReservationCommandHandler`: `SELL`.
   - Archivos: modifica `services/api/src/inventory/infrastructure/persistence/reservation-command.handler.ts` (usa `writeMovement` y `recordStockApplied` de `services/api/src/inventory/infrastructure/persistence/stock-writes.ts`), `services/api/src/inventory/testing/in-memory-stock-processing.ts`, `services/api/src/inventory/testing/stock-command-processing.contract.ts`, `services/api/test/inventory/typeorm-inventory.e2e-spec.ts` y `services/api/test/inventory/inventory-api.e2e-spec.ts` (describe «Inventario: eventos y transacción»).
   - Hace (D2, filas `SELL`, «Vender contra vencer»):
     - `UPDATE stock_levels SET on_hand = on_hand - $2, reserved = reserved - $2, updated_at = $3 WHERE variant_id = $1 AND reserved >= $2 RETURNING on_hand, reserved` con las unidades de la fila (sin filas, lanza; no reutiliza `changeStock`).

@@ -244,6 +244,9 @@ function reservationProcessingContracts(ctx: Ctx): void {
       levelOf: (variantId) => levelRow(ctx, variantId),
       setLevel: (variantId, onHand, reserved) => upsertLevel(ctx, variantId, [onHand, reserved]),
       eventsOfAggregate: (id) => eventsOfAggregate(ctx, id),
+      deactivateType: async (code) => {
+        await ctx.db().query('UPDATE movement_types SET active = false WHERE code = $1', [code]);
+      },
     };
   });
 }

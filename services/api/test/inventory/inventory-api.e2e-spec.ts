@@ -294,6 +294,54 @@ describe('Inventario: eventos y transacción', () => {
   });
 });
 
+// Una reserva ACTIVE de 1 par en una variante con 3 físicas, ya procesada.
+async function reservedPair(): Promise<{ variantId: string; reserve: ReservationCommand }> {
+  const variantId = await newVariant();
+  await send(tokens.gerente, variantId, 'RECEIVE', 3).expect(202);
+  const reserve = await queuedReserve(variantId);
+  await drain();
+  return { variantId, reserve };
+}
+
+const stockOf = async (variantId: string) =>
+  (
+    await app
+      .get(DataSource)
+      .query('SELECT on_hand, reserved FROM stock_levels WHERE variant_id = $1', [variantId])
+  )[0];
+
+const sellOf = (variantId: string, reserve: ReservationCommand) =>
+  ReservationCommand.sell(
+    {
+      ...{ reservationId: reserve.reservationId, variantId: VariantId.of(variantId), units: 1 },
+      ...{ orderNumber: '1', confirmedBy: 'u-1' },
+    },
+    new Date()
+  );
+
+describe('Inventario: eventos y transacción', () => {
+  it('si guardar el evento de una venta falla, no queda movimiento, evento ni cambio de stock', async () => {
+    const db = app.get(DataSource);
+    const { variantId, reserve } = await reservedPair();
+    const before = [await count('stock_movements'), await count('domain_events')];
+    await db.query(`CREATE FUNCTION fail_event() RETURNS trigger AS $$
+      BEGIN RAISE EXCEPTION 'evento rechazado a propósito'; END; $$ LANGUAGE plpgsql`);
+    await db.query(`CREATE TRIGGER tr_fail_event BEFORE INSERT ON domain_events
+      FOR EACH ROW EXECUTE FUNCTION fail_event()`);
+    try {
+      await app.get(RESERVATION_COMMANDS_REPOSITORY).enqueueAll([sellOf(variantId, reserve)]);
+      await drain();
+
+      expect([await count('stock_movements'), await count('domain_events')]).toEqual(before);
+      expect(await stockOf(variantId)).toEqual({ on_hand: 3, reserved: 1 });
+      expect((await call(app, 'get', '/inventory/queue', tokens.gerente)).body.pending).toBe(1);
+    } finally {
+      await db.query('DROP TRIGGER tr_fail_event ON domain_events');
+      await db.query('DROP FUNCTION fail_event()');
+    }
+  });
+});
+
 // Reclama una entrega ya creada y la deja agotada, esperando revisión (se prepara con el puerto).
 async function sendOneToReview(): Promise<string> {
   const deliveries = app.get(EVENT_DELIVERIES);

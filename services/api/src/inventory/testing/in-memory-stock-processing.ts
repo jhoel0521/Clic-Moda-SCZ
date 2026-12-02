@@ -29,6 +29,7 @@ import { RETRY_POLICY } from '../domain/value-objects/command-values.js';
 import { parseExpireKey } from '../domain/value-objects/expire-key.js';
 import { MovementId } from '../domain/value-objects/ids.vo.js';
 import { ReorderLevel } from '../domain/value-objects/stock-values.vo.js';
+import { TypeCode } from '../domain/value-objects/type-values.vo.js';
 import { copyCommand } from './in-memory-stock-commands.repository.js';
 import { copyLevel } from './in-memory-stock-levels.repository.js';
 import { InMemoryStockStore } from './in-memory-stock-store.js';
@@ -150,9 +151,9 @@ export class InMemoryStockProcessing implements StockCommandProcessingPort {
   ): ProcessedCommand {
     const state = this.reservationState(command);
     const decision = decide(copyReservationCommand(command), state, now, this.settings);
-    if (command.type === 'SELL') throw new Error('pendiente: tarea 5.12');
     const level = this.levelAfter(state.level, decision);
-    this.commitReservation(command, decision, level, now);
+    const sale = this.recordSale(command, decision, level, now);
+    this.commitReservation(command, decision, level, { now, movementId: sale?.id ?? null });
     if (decision.rejectReason === 'NOT_DUE')
       advanceExpiryInStore(this.store, command.idempotencyKey.value, now);
     if (decision.fact)
@@ -196,18 +197,37 @@ export class InMemoryStockProcessing implements StockCommandProcessingPort {
     });
   }
 
-  private commitReservation(
+  // Una venta aplicada escribe su movimiento WITHDRAW/SALE y `stock.applied` (D2).
+  private recordSale(
     command: ReservationCommand,
     decision: ReservationDecision,
     level: StockLevel,
     now: Date
+  ): StockMovement | null {
+    if (command.type !== 'SELL' || decision.outcome !== 'APPLIED') return null;
+    const movement = StockMovement.restore({
+      ...{ id: MovementId.generate(), variantId: command.variantId, commandId: command.id },
+      ...{ type: 'WITHDRAW', typeCode: TypeCode.of('SALE'), delta: decision.onHandDelta },
+      ...{ balanceAfter: level.onHand, reason: command.reason, operator: command.operator },
+      occurredAt: now,
+    });
+    this.store.movements.push(movement);
+    this.store.published.push(StockApplied.of(movement, level.reserved));
+    return movement;
+  }
+
+  private commitReservation(
+    command: ReservationCommand,
+    decision: ReservationDecision,
+    level: StockLevel,
+    { now, movementId }: { now: Date; movementId: MovementId | null }
   ): void {
     this.store.levels.set(command.variantId.value, level);
     if (decision.write !== 'NONE' && decision.reservation) {
       const row = copyReservation(decision.reservation);
       this.store.reservations.set(row.id.value, row);
     }
-    if (decision.outcome === 'APPLIED') command.apply(null, now);
+    if (decision.outcome === 'APPLIED') command.apply(movementId, now);
     else command.reject(decision.rejectReason as RejectReason, now);
   }
 

@@ -159,6 +159,7 @@ reservationProcessingContract('fake en memoria', () => {
     setLevel: async (variantId, onHand, reserved) =>
       setLevelIn(store, variantId, [onHand, reserved]),
     eventsOfAggregate: async (id) => publishedFor(store, id),
+    deactivateType: async () => undefined,
   };
 });
 

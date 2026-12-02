@@ -20,9 +20,13 @@ import {
   type ReservationEventType,
 } from '../../domain/events/reservation-events.js';
 import type { ReservationDecision, ReservationState } from '../../domain/reservation-policy.js';
+import { StockMovement } from '../../domain/entities/stock-movement.entity.js';
 import type { RejectReason } from '../../domain/value-objects/command-values.js';
+import { MovementId } from '../../domain/value-objects/ids.vo.js';
+import { TypeCode } from '../../domain/value-objects/type-values.vo.js';
 import { EventOutbox } from '../../../shared/infrastructure/events/event-outbox.js';
 import { advanceExpiryGeneration } from './expiry-generation.js';
+import { recordStockApplied, writeMovement } from './stock-writes.js';
 import {
   type LevelRow,
   type ReservationRow,
@@ -66,6 +70,26 @@ const INSERT_RESERVATION = `
     (id, variant_id, holder_ref, line_no, units, status, reject_reason, expires_at, created_at, updated_at, resolved_at)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`;
 
+// El movimiento de una venta: clase WITHDRAW y tipo SALE, aunque SALE esté desactivado (D2).
+const saleMovement = (
+  command: ReservationCommand,
+  units: number,
+  balanceAfter: number,
+  now: Date
+): StockMovement =>
+  StockMovement.restore({
+    id: MovementId.generate(),
+    variantId: command.variantId,
+    commandId: command.id,
+    type: 'WITHDRAW',
+    typeCode: TypeCode.of('SALE'),
+    delta: -units,
+    balanceAfter,
+    reason: command.reason,
+    operator: command.operator,
+    occurredAt: now,
+  });
+
 // Procesa los comandos de reserva dentro de la transacción del adaptador (D2 «Un carril, dos
 // decisiones»): lee el estado bloqueado, decide con `ReservationPolicy` y aplica con sentencias
 // condicionales, de modo que el disponible nunca queda negativo.
@@ -91,8 +115,8 @@ export class ReservationCommandHandler {
         return this.release(manager, command, { state, decision, decide }, now);
       case 'EXPIRE':
         return this.expire(manager, command, { state, decision }, now);
-      default:
-        throw new Error('pendiente: tareas 5.10 a 5.12');
+      case 'SELL':
+        return this.sell(manager, command, { state, decision }, now);
     }
   }
 
@@ -188,6 +212,51 @@ export class ReservationCommandHandler {
     return this.closeRow(manager, command, decided, now);
   }
 
+  // Vender (D2): baja físicas y reservadas a la vez, escribe el movimiento WITHDRAW/SALE con su saldo y
+  // publica `stock.applied` y `reservation.sold`. Sin aplicar, la fila decide (y el aviso, si lo hay).
+  private async sell(
+    manager: EntityManager,
+    command: ReservationCommand,
+    decided: Decided,
+    now: Date
+  ): Promise<ProcessedCommand> {
+    const { decision } = decided;
+    if (decision.outcome !== 'APPLIED') return this.closeRow(manager, command, decided, now);
+    const row = decision.reservation as StockReservation;
+    const stock = await this.sellUnits(manager, command, row.units, now);
+    const movement = saleMovement(command, row.units, stock.onHand, now);
+    await writeMovement(manager, movement);
+    await recordStockApplied(manager, this.outbox, movement, stock.reserved);
+    await this.closeReservation(manager, row);
+    await manager.query('UPDATE stock_commands SET movement_id = $2 WHERE id = $1', [
+      command.id.value,
+      movement.id.value,
+    ]);
+    await this.resolveCommand(manager, command, decision, now, movement.id);
+    const holder = { holderRef: row.holderRef!.value, lineNo: row.lineNo! };
+    await this.publish(manager, decision, holder, stock.onHand - stock.reserved, now);
+    return this.processed(command, decision);
+  }
+
+  // No reutiliza `changeStock`, cuya condición falla con el último par reservado (D2).
+  private async sellUnits(
+    manager: EntityManager,
+    command: ReservationCommand,
+    units: number,
+    now: Date
+  ): Promise<Stock> {
+    const updated = rowsOf<{ on_hand: number; reserved: number }>(
+      await manager.query(
+        `UPDATE stock_levels SET on_hand = on_hand - $2, reserved = reserved - $2, updated_at = $3
+         WHERE variant_id = $1 AND reserved >= $2 RETURNING on_hand, reserved`,
+        [command.variantId.value, units, now]
+      )
+    );
+    const row = updated[0];
+    if (!row) throw new Error('Las reservadas no alcanzan para vender la reserva');
+    return { onHand: row.on_hand, reserved: row.reserved };
+  }
+
   // Un comando sobre una fila existente: si se aplica, devuelve sus unidades y la cierra.
   private async closeRow(
     manager: EntityManager,
@@ -266,14 +335,15 @@ export class ReservationCommandHandler {
     manager: EntityManager,
     command: ReservationCommand,
     decision: ReservationDecision,
-    now: Date
+    now: Date,
+    movementId: MovementId | null = null
   ): Promise<void> {
     await manager.query(
       `UPDATE stock_commands SET status = $2, reject_reason = $3, resolved_at = $4
        WHERE id = $1 AND status = 'PENDING'`,
       [command.id.value, decision.outcome, decision.rejectReason, now]
     );
-    if (decision.outcome === 'APPLIED') command.apply(null, now);
+    if (decision.outcome === 'APPLIED') command.apply(movementId, now);
     else command.reject(decision.rejectReason as RejectReason, now);
   }
 
