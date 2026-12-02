@@ -12,8 +12,10 @@ export async function insertCustomer(db: DataSource): Promise<string> {
   return id;
 }
 
-// Una variante real, activa y publicada, para las líneas de un pedido; devuelve su id.
+// Una variante real, activa y publicada, para las líneas de un pedido; devuelve su id. Cada una en
+// su propio producto, porque talla y color no se repiten dentro de un producto.
 export async function insertOrderVariant(db: DataSource): Promise<string> {
-  const sku = `SKU-${randomUUID().slice(0, 8)}`;
-  return (await insertVariant(db, { productName: 'Zapato de pedido', sku })).value;
+  const suffix = randomUUID().slice(0, 8);
+  const info = { productName: `Zapato de pedido ${suffix}`, sku: `SKU-${suffix}` };
+  return (await insertVariant(db, info)).value;
 }

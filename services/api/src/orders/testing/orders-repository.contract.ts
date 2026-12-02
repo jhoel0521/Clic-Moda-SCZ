@@ -165,10 +165,16 @@ function replayCases(make: Factory): void {
 }
 
 // Contrato de creación de `OrdersRepository`: lo cumplen el fake y la implementación con Postgres.
-export function ordersCreateContract(label: string, make: Factory): void {
+// Con `replay: false` quedan fuera la búsqueda por clave, la repetición y el conflicto.
+export function ordersCreateContract(
+  label: string,
+  make: Factory,
+  options: { replay: boolean } = { replay: true }
+): void {
   describe(`OrdersRepository, creación (${label})`, () => {
     createCases(make);
     eventCases(make);
+    if (!options.replay) return;
     keyCases(make);
     replayCases(make);
   });

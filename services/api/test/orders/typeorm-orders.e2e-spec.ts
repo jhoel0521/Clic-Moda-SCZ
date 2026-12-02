@@ -5,12 +5,22 @@ import {
   CARTS_REPOSITORY,
   type CartsRepository,
 } from '../../src/orders/domain/carts.repository.port.js';
+import {
+  ORDERS_REPOSITORY,
+  type OrdersRepository,
+} from '../../src/orders/domain/orders.repository.port.js';
 import { cartsRepositoryContract } from '../../src/orders/testing/carts-repository.contract.js';
+import {
+  ordersCreateContract,
+  type OrdersWorld,
+} from '../../src/orders/testing/orders-repository.contract.js';
 import { truncateAll } from '../support/db.js';
+import { insertCustomer, insertOrderVariant } from './orders-sql.js';
 
 let moduleRef: TestingModule;
 
 const CONSUME = 'UPDATE carts SET consumed_at = $3, order_id = $2 WHERE code = $1';
+const EVENTS_OF = 'SELECT type, payload FROM domain_events WHERE aggregate_id = $1 ORDER BY seq';
 
 // Carritos: el consumo lo hace `OrdersRepository.create`; aquí lo imita una sentencia directa.
 function cartsContract(): void {
@@ -26,6 +36,24 @@ function cartsContract(): void {
   });
 }
 
+// El mundo de los contratos de pedidos, con la base vacía.
+async function ordersWorld(): Promise<OrdersWorld> {
+  const db = moduleRef.get(DataSource);
+  await truncateAll(db);
+  return {
+    orders: moduleRef.get<OrdersRepository>(ORDERS_REPOSITORY),
+    carts: moduleRef.get<CartsRepository>(CARTS_REPOSITORY),
+    newCustomer: () => insertCustomer(db),
+    newVariant: () => insertOrderVariant(db),
+    eventsOf: (orderId) => db.query(EVENTS_OF, [orderId]),
+  };
+}
+
+// Creación sin guardas: la búsqueda por clave y la repetición llegan con la tarea 11.4.
+function ordersCreate(): void {
+  ordersCreateContract('TypeORM + Postgres', ordersWorld, { replay: false });
+}
+
 describe('Infraestructura de pedidos (e2e)', () => {
   beforeAll(async () => {
     moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -36,4 +64,5 @@ describe('Infraestructura de pedidos (e2e)', () => {
   });
 
   cartsContract();
+  ordersCreate();
 });
