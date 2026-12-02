@@ -794,7 +794,7 @@ En este grupo, las pruebas de conciliación usan una ayuda de prueba `orderIn(st
   - Verifica: 1) `pnpm --dir services/api test src/orders/domain/value-objects/value-objects.spec.ts src/shared/infrastructure/http/domain-error.filter.spec.ts`; 2) `pnpm --dir services/api test` (ningún error existente cambia de código); 3) el cierre.
   - Depende de: ninguna.
 
-- [ ] 8.2 [domain] Eventos del pedido.
+- [x] 8.2 [domain] Eventos del pedido.
   - Archivos: crea `services/api/src/orders/domain/events/order-events.ts` y `services/api/src/orders/domain/events/order-events.spec.ts`.
   - Hace (D6 «Eventos del pedido»): payload base `{ orderId, number, customerId, attempt, status }`; `ReservationRef { reservationId, variantId, units }` y `LineRef { reservationId, lineNo, variantId, units }`. Clases con `type`, `aggregateId` (el id del pedido), `occurredAt` y `toPayload()`: `OrderPlaced` (`lines: LineRef[]`, `release: ReservationRef[]`), `OrderReserved`, `OrderPaymentConfirmed` (`lines: LineRef[]`, `confirmedBy`), `OrderPaid` (sin `release`), `OrderCancelled` y `OrderRejected` (`release`), `OrderExpired` (`release`, `reason: ExpireReason`) y `OrderAttentionRequired` (`reason: AttentionReason`). Unión `OrderEvent`. Nunca llevan teléfono ni nombre.
   - Pruebas: las claves de cada payload son exactamente las de su lista blanca y ninguna es `phone` ni `name` (parte de dominio de CR «Order event», OL «Common fields of every order event» y OL «Paid carries nothing to release»).
