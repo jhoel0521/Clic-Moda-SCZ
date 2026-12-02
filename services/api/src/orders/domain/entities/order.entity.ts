@@ -11,6 +11,7 @@ import type {
 import type { Ref } from '../value-objects/ref.vo.js';
 import type { ReservationSnapshot } from '../reservation-snapshot.js';
 import { OrderLine, type NewOrderLine } from './order-line.js';
+import { cancelChange } from './order-cancel.js';
 import {
   claim,
   completeConfirmationChange,
@@ -213,6 +214,11 @@ export class Order {
       startAttemptChange(change, { snapshots, now, newReservationIds });
       return { ...change, result: undefined };
     });
+  }
+
+  // Cancelar, después de conciliar (quien llama concilia antes). No lanza (D6).
+  cancel(snapshots: readonly ReservationSnapshot[], now: Date): 'DONE' | 'CONFLICT' {
+    return this.change(now, (props) => cancelChange(props, snapshots, now));
   }
 
   // Corre una función pura sobre una copia del estado, dentro de `touching`.

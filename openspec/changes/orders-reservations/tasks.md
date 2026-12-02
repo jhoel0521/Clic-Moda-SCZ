@@ -877,7 +877,7 @@ En este grupo, las pruebas de conciliación usan una ayuda de prueba `orderIn(st
   - Verifica: 1) `pnpm --dir services/api test src/orders/domain/entities`; 2) el cierre.
   - Depende de: 8.8.
 
-- [ ] 8.10 [domain] Cancelar.
+- [x] 8.10 [domain] Cancelar.
   - Archivos: crea `services/api/src/orders/domain/entities/order-cancel.ts` y `services/api/src/orders/domain/entities/order-cancel.spec.ts`. Modifica `services/api/src/orders/domain/entities/order.entity.ts`.
   - Hace (D6, filas de «Cancelar»): `cancel(snapshots, now): 'DONE' | 'CONFLICT'`, después de `reconcile`. Desde `RESERVING`, `RESERVED` y `EXPIRED`, `CANCELLED` con `order.cancelled` y `release`; con pago anotado, `CANCELLED_WITH_PAYMENT` y `order.attention_required`; sin pago, limpia `attentionReason`; `expireReason` se conserva. `CANCELLED` devuelve `DONE` sin cambiar; `CONFIRMING`, `PAID` y `REJECTED` devuelven `CONFLICT` sin lanzar.
   - Pruebas: OL «Cancel twice»; OL «Cancel a paid order»; OL «Cancel a confirming order»; OL «Cancel a rejected order»; OL «Cancel an order with a sold line»; OL «Cancel an order with a claimed payment»; OL «Cancel without a claimed payment clears the reason»; OL «Cancel with a claimed payment changes the reason»; OL «Cancel releases the attempt» (una reserva `ACTIVE` y otra sin fila: `order.cancelled` lleva las dos); partes de dominio de OL «Cancel reconciles first» y OL «Cancel an order that reconciles to paid»; «cancelar mueve updatedAt solo si cambia algo» (cancelar un `RESERVED` deja `updatedAt = now`; cancelar otra vez no lo mueve). `cancel` corre dentro de `touching` (tarea 8.5) y no llama a `reconcile`: quien llama concilia antes.
