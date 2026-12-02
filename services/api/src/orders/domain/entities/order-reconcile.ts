@@ -235,6 +235,16 @@ function confirmingRules(change: Change, ctx: RuleContext): void {
   }
 }
 
+// CANCELLED y REJECTED: una venta que llega después del cierre abre un caso, sin cambiar de estado.
+function closedRules(change: Change, ctx: RuleContext): void {
+  if (ctx.soldNow) flagAttention(change, 'SALE_AFTER_CLOSE', ctx.now);
+}
+
+function expiredRules(change: Change, ctx: RuleContext): void {
+  if (allSold(change.props)) return toPaid(change, ctx.now);
+  closedRules(change, ctx);
+}
+
 const noRules: StateRules = () => undefined;
 
 const STATE_RULES: Record<OrderStatus, StateRules> = {
@@ -242,9 +252,9 @@ const STATE_RULES: Record<OrderStatus, StateRules> = {
   RESERVED: reservedRules,
   CONFIRMING: confirmingRules,
   PAID: noRules,
-  CANCELLED: noRules,
-  EXPIRED: noRules,
-  REJECTED: noRules,
+  CANCELLED: closedRules,
+  EXPIRED: expiredRules,
+  REJECTED: closedRules,
 };
 
 // La primera regla de la tabla del estado del pedido que se cumpla (D6, tabla de conciliación).

@@ -859,7 +859,7 @@ En este grupo, las pruebas de conciliación usan una ayuda de prueba `orderIn(st
   - Verifica: 1) `pnpm --dir services/api test src/orders/domain/entities`; 2) el cierre.
   - Depende de: 8.6.
 
-- [ ] 8.8 [domain] `Order.reconcile`: pedidos cerrados o vencidos y lecturas viejas.
+- [x] 8.8 [domain] `Order.reconcile`: pedidos cerrados o vencidos y lecturas viejas.
   - Archivos: modifica `services/api/src/orders/domain/entities/order-reconcile.ts` y crea `services/api/src/orders/domain/entities/order-reconcile-closed.spec.ts`.
   - Hace (D6, filas de `PAID`, `CANCELLED`, `REJECTED` y `EXPIRED`): `PAID` no cambia. `CANCELLED` y `REJECTED`: si alguna línea pasó a `SOLD` en esta conciliación, guarda `SALE_AFTER_CLOSE` y publica `order.attention_required`, sin cambiar de estado. `EXPIRED`: regla 1, todas `SOLD` a `PAID`; regla 2, alguna vendida ahora, `SALE_AFTER_CLOSE` y `order.attention_required`.
   - Pruebas: OL «Paid does not change»; OL «Sale after a cancelled or rejected order»; OL «Other changes on a closed order»; OL «Expired order with all lines sold»; OL «Sale after an expired order»; OL «Sale that arrives after the sale failure» en el dominio (dos conciliaciones: la venta fallida y después la línea 1 `SOLD`); OL «Expired order without news»; OL «Expired order keeps its reason and releases» en el dominio; OL «Expire reason cleared when paid»; OL «Stale read applied after a newer one»; partes de dominio de OL «Repeated notice» y OL «Notice of a previous attempt».
