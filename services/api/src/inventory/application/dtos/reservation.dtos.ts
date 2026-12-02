@@ -1,5 +1,9 @@
 import type { ReservationCommand } from '../../domain/entities/reservation-command.entity.js';
 import type {
+  ReservationRejectReason,
+  ReservationStatus,
+} from '../../domain/value-objects/reservation-values.js';
+import type {
   CommandStatus,
   RejectReason,
   ReservationCommandType,
@@ -61,4 +65,15 @@ export interface EnqueueReservationResult {
 export interface SweepResult {
   readonly created: number;
   readonly failed: readonly { readonly reservationId: string; readonly error: unknown }[];
+}
+
+// Una reserva de un titular, tal como la lee el pedido (D3). Los vencimientos son fechas.
+export interface HolderReservationView {
+  readonly reservationId: string;
+  readonly lineNo: number;
+  readonly status: ReservationStatus;
+  readonly rejectReason: ReservationRejectReason | null;
+  readonly expiresAt: Date | null;
+  readonly frozenUntil: Date | null;
+  readonly saleFailed: boolean;
 }

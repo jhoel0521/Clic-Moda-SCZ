@@ -719,7 +719,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Verifica: 1) `pnpm --dir services/api test:e2e test/inventory/many-overdue.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 6.3, 0.3.
 
-- [ ] 6.7 [application] Casos de uso que `inventory` exporta para `orders`.
+- [x] 6.7 [application] Casos de uso que `inventory` exporta para `orders`.
   - Archivos: crea `services/api/src/inventory/application/use-cases/freeze-holder-reservations.use-case.ts`, `services/api/src/inventory/application/use-cases/list-holder-reservations.use-case.ts` y `services/api/src/inventory/application/use-cases/holder-reservations.use-cases.spec.ts`. Amplía `services/api/src/inventory/application/dtos/reservation.dtos.ts` con `HolderReservationView`. Modifica `services/api/src/inventory/inventory.module.ts` (los dos en `USE_CASES`, que también es la lista de `exports`) y amplía `services/api/test/inventory/inventory-wiring.e2e-spec.ts`.
   - Hace (D3 «Puerto en `orders`»; «Puertos nuevos y firmas», servicios; D1):
     - `FreezeHolderReservationsUseCase.execute({ holderRef, reservationIds, now }): Promise<boolean>` llama a `STOCK_RESERVATIONS_REPOSITORY.freezeAll(holderRef, reservationIds, now, settings.confirmHoldSeconds)`, con `RESERVATION_SETTINGS` inyectado: el plazo solo lo conoce inventario.

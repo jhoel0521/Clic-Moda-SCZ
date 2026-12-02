@@ -10,9 +10,11 @@ import {
 import { CreateMovementTypeUseCase } from '../../src/inventory/application/use-cases/create-movement-type.use-case.js';
 import { EnqueueReservationCommandUseCase } from '../../src/inventory/application/use-cases/enqueue-reservation-command.use-case.js';
 import { EnqueueStockCommandUseCase } from '../../src/inventory/application/use-cases/enqueue-stock-command.use-case.js';
+import { FreezeHolderReservationsUseCase } from '../../src/inventory/application/use-cases/freeze-holder-reservations.use-case.js';
 import { GetInventorySummaryUseCase } from '../../src/inventory/application/use-cases/get-inventory-summary.use-case.js';
 import { GetQueueStatusUseCase } from '../../src/inventory/application/use-cases/get-queue-status.use-case.js';
 import { GetStockCommandUseCase } from '../../src/inventory/application/use-cases/get-stock-command.use-case.js';
+import { ListHolderReservationsUseCase } from '../../src/inventory/application/use-cases/list-holder-reservations.use-case.js';
 import { ListLowStockUseCase } from '../../src/inventory/application/use-cases/list-low-stock.use-case.js';
 import { ListMovementTypesUseCase } from '../../src/inventory/application/use-cases/list-movement-types.use-case.js';
 import { ListMovementsUseCase } from '../../src/inventory/application/use-cases/list-movements.use-case.js';
@@ -105,7 +107,9 @@ function providersCases(): void {
 
   it('InventoryModule sigue exportando lo de antes y no exporta lo interno de reservas (D1)', () => {
     const exported = exportsOf();
-    for (const token of [...USE_CASES, ...PORTS, ClockModule]) expect(exported).toContain(token);
+    const orders = [FreezeHolderReservationsUseCase, ListHolderReservationsUseCase];
+    for (const token of [...USE_CASES, ...PORTS, ...orders, ClockModule])
+      expect(exported).toContain(token);
     const internal = [
       ...[RESERVATION_COMMANDS_REPOSITORY, STOCK_RESERVATIONS_REPOSITORY],
       ...[EnqueueReservationCommandUseCase, SweepDueReservationsUseCase],

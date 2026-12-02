@@ -13,9 +13,11 @@ import {
 } from './application/use-cases/review-event-deliveries.use-cases.js';
 import { EnqueueReservationCommandUseCase } from './application/use-cases/enqueue-reservation-command.use-case.js';
 import { EnqueueStockCommandUseCase } from './application/use-cases/enqueue-stock-command.use-case.js';
+import { FreezeHolderReservationsUseCase } from './application/use-cases/freeze-holder-reservations.use-case.js';
 import { GetInventorySummaryUseCase } from './application/use-cases/get-inventory-summary.use-case.js';
 import { GetQueueStatusUseCase } from './application/use-cases/get-queue-status.use-case.js';
 import { GetStockCommandUseCase } from './application/use-cases/get-stock-command.use-case.js';
+import { ListHolderReservationsUseCase } from './application/use-cases/list-holder-reservations.use-case.js';
 import { ListLowStockUseCase } from './application/use-cases/list-low-stock.use-case.js';
 import { ListMovementTypesUseCase } from './application/use-cases/list-movement-types.use-case.js';
 import { ListMovementsUseCase } from './application/use-cases/list-movements.use-case.js';
@@ -64,6 +66,8 @@ const USE_CASES = [
   SetMovementTypeActiveUseCase,
   ListEventDeliveriesInReviewUseCase,
   RetryEventDeliveryUseCase,
+  FreezeHolderReservationsUseCase,
+  ListHolderReservationsUseCase,
 ];
 
 // Raíz de composición del contexto: enlaza cada puerto con su implementación.
