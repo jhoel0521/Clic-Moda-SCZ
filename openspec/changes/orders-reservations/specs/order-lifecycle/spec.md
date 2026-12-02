@@ -120,11 +120,15 @@ El pedido SHALL reaccionar solo a los hechos de las reservas de su intento vigen
 - **THEN** el pedido cambia una sola vez
 
 ### Requirement: Cases needing a person are flagged on the order
-Cuando un pedido necesita a una persona (pago tardío sin stock o venta no aplicada), el sistema SHALL guardar el motivo en el pedido y publicar un evento de atención requerida con el pedido y el motivo, sin datos de la clienta salvo su identificador.
+Cuando un pedido necesita a una persona (pago tardío sin stock, venta no aplicada o pago anotado que no se pudo retener), el sistema SHALL guardar el motivo en el pedido y publicar un evento de atención requerida con el pedido y el motivo, sin datos de la clienta salvo su identificador.
 
 #### Scenario: Sale not applied
 - **WHEN** la venta de un pedido cobrando no se aplica porque su reserva ya había vencido
 - **THEN** el pedido queda vencido con el motivo «venta no aplicada» y se publica que requiere atención
+
+#### Scenario: Payment claimed but not held
+- **WHEN** un pedido con el pago ya anotado termina de apartarse y sus reservas no se pueden congelar
+- **THEN** el pedido queda apartado con el motivo «pago no retenido» y se publica que requiere atención
 
 ### Requirement: The caller learns the outcome in the same request
 Crear un pedido y confirmar su pago SHALL esperar un tiempo acotado (5 s por defecto) a que el pedido salga de apartando o cobrando, y responder con el pedido en su estado. Si la espera se agota, MUST responder aceptado con el pedido en tránsito, y el estado final se consulta después. Un pedido rechazado MUST devolverse con su estado y motivo, no como error.

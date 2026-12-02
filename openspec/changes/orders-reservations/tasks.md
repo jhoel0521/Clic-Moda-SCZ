@@ -64,6 +64,7 @@ Todas las tareas son de `services/api`, salvo las de documentación. Funciones d
 - [ ] 9.3 [infrastructure] `InventoryOrderReservationsAdapter` y `CustomersDirectoryAdapter`. Verificación: `order-reservations.contract.ts` y `customer-directory.contract.ts` contra fake y Postgres
 - [ ] 9.4 [infrastructure] `SqlCatalogPricing` (solo publicadas, precio, disponibilidad con reservadas, una consulta por conjunto). Verificación: `catalog-pricing.contract.ts` contra fake y Postgres
 - [ ] 9.5 [infrastructure] `PollingSettleWaiter` con reloj y temporizador inyectados. Verificación: `settle-waiter.contract.ts` contra el fake y la implementación, sin temporizadores reales
+- [ ] 9.6 [infrastructure] `OrdersModule` y `CustomersModule` registrados en `AppModule`; `ORDER_SETTINGS` armado desde `ConfigService` con `useFactory` (y `RESERVATION_SETTINGS` en el módulo de `inventory`). Verificación: `pnpm build` pasa, la API arranca y `pnpm test:e2e` sigue pasando
 
 ## 10. Código del carrito
 
