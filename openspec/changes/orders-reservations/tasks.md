@@ -1030,7 +1030,7 @@ En este grupo, los casos de uso se prueban con los fakes de las tareas 9.x, `Fak
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/issue-cart.use-case.spec.ts`; 2) el cierre.
   - Depende de: 9.6, 9.1.
 
-- [ ] 10.12 [application] `ReadCartUseCase`.
+- [x] 10.12 [application] `ReadCartUseCase`.
   - Archivos: crea `services/api/src/orders/application/use-cases/read-cart.use-case.ts` y `services/api/src/orders/application/use-cases/read-cart.use-case.spec.ts`. Amplía `services/api/src/orders/application/dtos/cart.dtos.ts`.
   - Hace (D7 «`ReadCart` y el agente»; D9 «`GET /carts/:code`»): `{ status: 'NOT_FOUND' }`, `{ status: 'EXPIRED' }`, `{ status: 'CONSUMED', orderId }` o `{ status: 'VALID', code, ref, expiresAt, lines, totalCents }` (`ref` nulo si el carrito no lo trae), con cada línea (`variantId`, `productName`, `size`, `color`, `sku`, `units`, `priceCents`, `subtotalCents`, `available`, `enough`) recalculada en cada lectura. Un código mal formado da `NOT_FOUND`. Leer no consume.
   - Pruebas: CC «Read twice before reserving»; CC «Line details»; CC «Availability changes between reads»; CC «Unknown code»; CC «Consumed code tells its order»; CC «Ambiguous letters»; parte de aplicación de CC «Altered price ignored»; CC «Expired code (al leer)» (con `FakeClock`).
