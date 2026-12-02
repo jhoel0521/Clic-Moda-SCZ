@@ -914,7 +914,7 @@ En este grupo, las pruebas de conciliación usan una ayuda de prueba `orderIn(st
   - Verifica: 1) `pnpm --dir services/api test src/orders/testing/in-memory-orders.spec.ts`; 2) el cierre.
   - Depende de: 9.3.
 
-- [ ] 9.5 [application] Puertos `OrderReservationsPort` y `CustomerDirectoryPort`, con fakes y contratos.
+- [x] 9.5 [application] Puertos `OrderReservationsPort` y `CustomerDirectoryPort`, con fakes y contratos.
   - Archivos: crea `services/api/src/orders/application/ports/order-reservations.port.ts`, `services/api/src/orders/application/ports/customer-directory.port.ts`, `services/api/src/orders/testing/fake-order-reservations.ts`, `services/api/src/orders/testing/fake-customer-directory.ts`, `services/api/src/orders/testing/order-reservations.contract.ts`, `services/api/src/orders/testing/customer-directory.contract.ts` y `services/api/src/orders/testing/fakes.spec.ts`.
   - Hace (D3 «Puerto en `orders`»; D10; «Puertos nuevos y firmas»):
     - `OrderReservationsPort`: `listByHolder(holderRef): Promise<ReservationSnapshot[]>` y `freezeAll(holderRef, reservationIds, now): Promise<boolean>`; token `ORDER_RESERVATIONS = Symbol('OrderReservationsPort')`.
