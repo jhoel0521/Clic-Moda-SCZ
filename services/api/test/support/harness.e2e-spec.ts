@@ -2,11 +2,14 @@ import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import type { App } from 'supertest/types.js';
+import { EnqueueStockCommand } from '../../src/inventory/application/dtos/stock.dtos.js';
+import { EnqueueStockCommandUseCase } from '../../src/inventory/application/use-cases/enqueue-stock-command.use-case.js';
 import { StockCommandProcessor } from '../../src/inventory/infrastructure/queue/stock-command-processor.js';
 import { EventSubscriberRegistry } from '../../src/shared/application/events/event-subscriber.registry.js';
 import { EventDispatcher } from '../../src/shared/infrastructure/events/event-dispatcher.js';
 import { resetCatalog, startApp } from './http.js';
 import { resetDatabase } from './identity.js';
+import { drainAll, stockedVariant } from './work.js';
 
 let app: INestApplication<App>;
 
@@ -69,5 +72,38 @@ describe('startApp con gancho', () => {
       spy.mockRestore();
     }
     expect(order).toEqual(['beforeInit', 'bootstrap']);
+  });
+});
+
+async function queryOne(sql: string, params: unknown[] = []): Promise<Record<string, unknown>> {
+  const rows = await app.get(DataSource).query(sql, params);
+  return rows[0];
+}
+
+async function enqueueReceive(variantId: string): Promise<string> {
+  const command = new EnqueueStockCommand(variantId, 'RECEIVE', 3, 'Prueba harness', 'u-1');
+  const result = await app.get(EnqueueStockCommandUseCase).execute(command);
+  return result.command.id;
+}
+
+describe('Ayudas de trabajo', () => {
+  it('drainAll aplica la cola y entrega los eventos', async () => {
+    const received: string[] = [];
+    const handle = async (event: { type: string }) => void received.push(event.type);
+    const subscriber = { name: 'prueba.harness', handle };
+    app = await startApp({
+      beforeInit: (a) => a.get(EventSubscriberRegistry).register(subscriber),
+    });
+    await resetCatalog(app);
+    const variantId = await stockedVariant(app, 0);
+    const commandId = await enqueueReceive(variantId);
+    await drainAll(app);
+    const sql = 'SELECT status FROM stock_commands WHERE id = $1';
+    expect((await queryOne(sql, [commandId])).status).toBe('APPLIED');
+    const level = 'SELECT on_hand FROM stock_levels WHERE variant_id = $1';
+    expect((await queryOne(level, [variantId])).on_hand).toBe(3);
+    expect(received).toContain('stock.applied');
+    const open = "SELECT count(*)::int AS n FROM event_deliveries WHERE status = 'pending'";
+    expect((await queryOne(open)).n).toBe(0);
   });
 });

@@ -69,7 +69,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
   - Verifica: 1) `pnpm --dir services/api test:e2e test/support/harness.e2e-spec.ts` (base levantada); 2) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts`; 3) el cierre.
   - Depende de: 0.1.
 
-- [ ] 0.3 [infrastructure] Ayudas para avanzar el trabajo y sembrar stock.
+- [x] 0.3 [infrastructure] Ayudas para avanzar el trabajo y sembrar stock.
   - Archivos: crea `services/api/test/support/work.ts` y amplía `services/api/test/support/harness.e2e-spec.ts`.
   - Hace:
     - `drainAll(app: INestApplication, maxRounds = 10_000): Promise<number>`: repite `const processed = await app.get(ProcessNextStockCommandUseCase).execute()` y `const delivered = await app.get(EventDispatcher).dispatchOnce(app.get<ClockPort>(CLOCK).now())` (la hora del reloj de la app, así funciona también con un `FakeClock` inyectado; `CLOCK` y `ClockPort` se importan hoy de `services/api/src/inventory/application/ports/inventory.ports.ts`, y la tarea 1.3 cambia este import) hasta una vuelta en la que `processed === null` y `delivered === false`. Si llega a `maxRounds`, lanza `new Error('drainAll no terminó')`. Devuelve la cantidad de vueltas. Una entrega reprogramada a futuro por un fallo no se toma.
