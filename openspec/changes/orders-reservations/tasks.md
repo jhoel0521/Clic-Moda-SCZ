@@ -356,7 +356,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
   - Verifica: 1) `pnpm --dir services/api test src/inventory/domain/reservation-policy.spec.ts`; 2) el cierre.
   - Depende de: 4.2, 4.3, 4.4.
 
-- [ ] 4.6 [domain] Puertos de repositorio de reservas.
+- [x] 4.6 [domain] Puertos de repositorio de reservas.
   - Archivos: crea `services/api/src/inventory/domain/stock-reservations.repository.port.ts` y `services/api/src/inventory/domain/reservation-commands.repository.port.ts`.
   - Hace («Puertos nuevos y firmas»):
     - `stock-reservations.repository.port.ts`:
