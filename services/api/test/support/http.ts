@@ -9,7 +9,7 @@ import { AppModule } from '../../src/app.module.js';
 import { Role } from '../../src/identity/domain/value-objects/role.vo.js';
 import { envSchema } from '../../src/shared/infrastructure/config/env.schema.js';
 import { configureHttp } from '../../src/shared/infrastructure/http/configure-http.js';
-import { reseedMovementTypes } from './db.js';
+import { reseedMovementTypes, retryOnDeadlock } from './db.js';
 import { registerSubscribersAgain } from './events.js';
 import { resetDatabase, seedStaff, STAFF_PASSWORD } from './identity.js';
 
@@ -101,8 +101,8 @@ export async function resetCatalog(app: INestApplication<App>): Promise<void> {
   if (!String(row.db).endsWith('_test'))
     throw new Error('Se niega a limpiar una base que no es de pruebas');
   const tables = CATALOG_TABLES.map((table) => `"${table}"`).join(', ');
-  await dataSource.query(`TRUNCATE ${tables} CASCADE`);
-  await dataSource.query('TRUNCATE "movement_types" CASCADE');
+  await retryOnDeadlock(() => dataSource.query(`TRUNCATE ${tables} CASCADE`));
+  await retryOnDeadlock(() => dataSource.query('TRUNCATE "movement_types" CASCADE'));
   await reseedMovementTypes(dataSource);
   await registerSubscribersAgain(app);
 }

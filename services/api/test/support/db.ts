@@ -8,6 +8,22 @@ export async function assertTestDatabase(dataSource: DataSource): Promise<void> 
   }
 }
 
+const isDeadlock = (error: unknown): boolean =>
+  (error as { code?: string } | null)?.code === '40P01' ||
+  String(error).includes('deadlock detected');
+
+// Repite `run` si Postgres la aborta por un interbloqueo (un trabajador encendido compite con el
+// vaciado); hasta `attempts` ejecuciones. Otro error y el último interbloqueo se relanzan tal cual.
+export async function retryOnDeadlock<T>(run: () => Promise<T>, attempts = 5): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await run();
+    } catch (error) {
+      if (attempt >= attempts || !isDeadlock(error)) throw error;
+    }
+  }
+}
+
 // Vacía todas las tablas de aplicación entre casos (excepto el historial de migraciones).
 export async function truncateAll(dataSource: DataSource): Promise<void> {
   await assertTestDatabase(dataSource);
@@ -16,7 +32,7 @@ export async function truncateAll(dataSource: DataSource): Promise<void> {
   );
   if (!rows.length) return;
   const tables = rows.map((row) => `"${row.tablename}"`).join(', ');
-  await dataSource.query(`TRUNCATE ${tables} RESTART IDENTITY CASCADE`);
+  await retryOnDeadlock(() => dataSource.query(`TRUNCATE ${tables} RESTART IDENTITY CASCADE`));
   await reseedMovementTypes(dataSource);
 }
 

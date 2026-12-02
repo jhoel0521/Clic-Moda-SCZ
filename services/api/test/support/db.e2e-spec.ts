@@ -3,7 +3,7 @@ import { DataSource } from 'typeorm';
 import { AppModule } from '../../src/app.module.js';
 import { envSchema } from '../../src/shared/infrastructure/config/env.schema.js';
 import { buildDataSourceOptions } from '../../src/shared/infrastructure/database/database.config.js';
-import { truncateAll } from './db.js';
+import { retryOnDeadlock, truncateAll } from './db.js';
 
 const PROBE = 'create table if not exists harness_probe (id serial primary key, v text)';
 
@@ -56,5 +56,40 @@ describe('Salvaguarda de la base de desarrollo', () => {
 
     await expect(truncateAll(devSource)).rejects.toThrow(/no es una base de pruebas/);
     await devSource.destroy();
+  });
+});
+
+const deadlock = (): Error => Object.assign(new Error('x'), { code: '40P01' });
+
+describe('retryOnDeadlock', () => {
+  it('repite tras dos interbloqueos y devuelve el resultado', async () => {
+    const run = vi.fn().mockRejectedValueOnce(deadlock()).mockRejectedValueOnce(deadlock());
+    run.mockResolvedValue(7);
+
+    expect(await retryOnDeadlock(run)).toBe(7);
+    expect(run).toHaveBeenCalledTimes(3);
+  });
+
+  it('reconoce el interbloqueo por su mensaje', async () => {
+    const run = vi.fn().mockRejectedValueOnce(new Error('deadlock detected'));
+    run.mockResolvedValue('ok');
+
+    expect(await retryOnDeadlock(run)).toBe('ok');
+  });
+
+  it('otro error no se repite', async () => {
+    const error = Object.assign(new Error('dup'), { code: '23505' });
+    const run = vi.fn().mockRejectedValue(error);
+
+    await expect(retryOnDeadlock(run)).rejects.toBe(error);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('el quinto interbloqueo se relanza', async () => {
+    const error = deadlock();
+    const run = vi.fn().mockRejectedValue(error);
+
+    await expect(retryOnDeadlock(run)).rejects.toBe(error);
+    expect(run).toHaveBeenCalledTimes(5);
   });
 });

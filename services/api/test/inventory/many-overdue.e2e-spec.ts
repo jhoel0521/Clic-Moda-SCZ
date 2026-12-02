@@ -11,25 +11,13 @@ import { insertReservation } from './inventory-sql.js';
 const COUNT = 100;
 let app: INestApplication<App>;
 
-// Los trabajadores ya corren cuando se vacía el catálogo: si un TRUNCATE pierde un interbloqueo con
-// uno de ellos, se repite (el trabajador reintenta solo en su siguiente vuelta).
-async function resetCatalogRetrying(target: INestApplication<App>): Promise<void> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await resetCatalog(target);
-    } catch (error) {
-      if (attempt === 5 || !String(error).includes('deadlock detected')) throw error;
-    }
-  }
-}
-
 beforeAll(async () => {
   const env = {
     ...{ STOCK_QUEUE_WORKER: 'on', RESERVATION_SWEEPER: 'on' },
     ...{ RESERVATION_SWEEP_MS: '30000' },
   };
   app = await startApp({ env });
-  await resetCatalogRetrying(app);
+  await resetCatalog(app);
 }, 60_000);
 
 afterAll(async () => {
