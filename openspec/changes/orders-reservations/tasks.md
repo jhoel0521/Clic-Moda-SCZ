@@ -1268,7 +1268,7 @@ En este grupo, `controlador de pedidos` es `services/api/src/orders/infrastructu
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-payment-api.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 13.7.
 
-- [ ] 13.9 [infrastructure] Respuesta en la misma petición con los trabajadores encendidos.
+- [x] 13.9 [infrastructure] Respuesta en la misma petición con los trabajadores encendidos.
   - Archivos: crea `services/api/test/orders/orders-settle.e2e-spec.ts`.
   - Hace (D7): `startApp({ env: { STOCK_QUEUE_WORKER: 'on', EVENT_DISPATCHER: 'on', ORDER_SETTLE_WAIT_MS: '5000' } })`, `beforeAll` de 30 000 ms y 30 000 ms por `it`.
   - Pruebas: OL «Pair reserved within the wait»; OL «Rejected order in the body»; OL «Staff order is not capped» (201 con 3 reservas `ACTIVE`); OL «Late payment answered in the body»; OL «Confirmation ending expired answers 200»; OL «Confirm a confirming order» (en un `describe` con `ORDER_SETTLE_WAIT_MS: '5000'` y los trabajadores apagados: la primera confirmación se hace con `app.get(ConfirmPaymentUseCase).execute({ …, maxWaitMs: 0 })`, que no espera y deja el pedido `CONFIRMING`; la segunda, por HTTP, con `drainAll` lanzado 200 ms después, responde 200 `PAID` con un solo `SELL`); OL «Wait runs out» (en un `describe` con `ORDER_SETTLE_WAIT_MS: '0'` y la cola detenida).
