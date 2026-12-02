@@ -8,6 +8,16 @@ import {
   UnauthenticatedError,
   ValidationError,
 } from '../../domain/errors/domain.error.js';
+import {
+  CartCodeConsumedError,
+  CartCodeExpiredError,
+  CartCodeNotFoundError,
+  CartCodeUnavailableError,
+  OrderIdempotencyConflictError,
+  OrderNotFoundError,
+  OrderTransitionConflictError,
+  PairLimitExceededError,
+} from '../../../orders/domain/errors/order.errors.js';
 import { DomainErrorFilter } from './domain-error.filter.js';
 
 type Captured = { status: number; body: Record<string, unknown> };
@@ -67,5 +77,26 @@ describe('DomainErrorFilter: casos especiales', () => {
     const { status, body } = respond(new Unmapped('detalle interno'));
 
     expect([status, body.message]).toEqual([500, 'Error interno']);
+  });
+});
+
+describe('DomainErrorFilter: errores del pedido', () => {
+  it.each([
+    [new PairLimitExceededError(), 409, 'PAIR_LIMIT_EXCEEDED'],
+    [new CartCodeConsumedError(), 409, 'CART_CODE_CONSUMED'],
+    [new CartCodeExpiredError(), 409, 'CART_CODE_EXPIRED'],
+    [new CartCodeNotFoundError(), 409, 'CART_CODE_NOT_FOUND'],
+    [new OrderTransitionConflictError(), 409, 'ORDER_TRANSITION_CONFLICT'],
+    [new OrderIdempotencyConflictError(), 409, 'ORDER_IDEMPOTENCY_CONFLICT'],
+    [new OrderNotFoundError(), 404, 'ORDER_NOT_FOUND'],
+  ])('%o sale con su estado y su código', (error, status, code) => {
+    expect(respond(error)).toMatchObject({ status, body: { statusCode: status, error: code } });
+  });
+
+  it('CartCodeUnavailableError sale con 500 y un mensaje genérico', () => {
+    expect(respond(new CartCodeUnavailableError())).toEqual({
+      status: 500,
+      body: { statusCode: 500, error: 'CART_CODE_UNAVAILABLE', message: 'Error interno' },
+    });
   });
 });

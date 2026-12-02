@@ -781,7 +781,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
 
 En este grupo, las pruebas de conciliación usan una ayuda de prueba `orderIn(status, lines, opciones)` y `snap(reservationId, lineNo, status, extra)` que arman el estado; la crea la tarea 8.5 en `services/api/src/orders/testing/order-builders.ts` (fuera de las capas, como los fakes; lo importan solo las pruebas). Cada regla tiene su `it` y los `it` se agrupan en funciones `xxxCases()` por regla, de 25 líneas como máximo.
 
-- [ ] 8.1 [domain] Valores, errores del pedido y código fijo por clase.
+- [x] 8.1 [domain] Valores, errores del pedido y código fijo por clase.
   - Archivos:
     - Crea `services/api/src/orders/domain/value-objects/order-values.ts`, `services/api/src/orders/domain/value-objects/ref.vo.ts`, `services/api/src/orders/domain/value-objects/units.vo.ts`, `services/api/src/orders/domain/errors/order.errors.ts` y `services/api/src/orders/domain/value-objects/value-objects.spec.ts`.
     - Modifica `services/api/src/shared/domain/errors/domain.error.ts`: en `ValidationError`, `NotFoundError`, `ConflictError`, `ForbiddenError`, `UnauthenticatedError` y `FieldValidationError`, `readonly code = '…'` pasa a `readonly code: string = '…'`, con el mismo valor (D11, «Cambio en `shared`»). Las subclases existentes no cambian.
