@@ -1166,7 +1166,7 @@ En las e2e de este grupo cada `it` tiene un plazo de 30 000 ms, y la app arranca
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-helpers.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 12.1, 12.2, 6.5.
 
-- [ ] 12.4 [infrastructure] e2e del pedido por la cola y los avisos: apartar, cancelar y vender.
+- [x] 12.4 [infrastructure] e2e del pedido por la cola y los avisos: apartar, cancelar y vender.
   - Archivos: crea `services/api/test/orders/order-flow.e2e-spec.ts`.
   - Hace: `startApp()`, `resetCatalog`, `stockedVariant`, `placeTestOrder`, `bringOrderTo` y `drainAll`.
   - Pruebas: OL «Pairs reserved»; OL «Multi-variant cart with stock»; OL «Cancel a reserved order» y SR «Cancelled order releases its pair»; OL «Sale applied» (`PAID` sin motivo de atención, `order.paid`, un movimiento `SALE`); OL «Reservation activated after cancelling»; OL «Shape of order.placed and order.payment_confirmed»; OL «Common fields of every order event» y CR «Order event» (ningún `payload::text` de los eventos del pedido contiene el teléfono, el nombre ni el `recipientName`).
