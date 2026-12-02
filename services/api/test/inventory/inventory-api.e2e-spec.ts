@@ -2,6 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import type { App } from 'supertest/types.js';
 import { EVENT_DELIVERIES } from '../../src/shared/application/events/event-deliveries.port.js';
+import { EventSubscriberRegistry } from '../../src/shared/application/events/event-subscriber.registry.js';
 import { ProcessNextStockCommandUseCase } from '../../src/inventory/application/use-cases/process-next-stock-command.use-case.js';
 import { ReservationCommand } from '../../src/inventory/domain/entities/reservation-command.entity.js';
 import { RESERVATION_COMMANDS_REPOSITORY } from '../../src/inventory/domain/reservation-commands.repository.port.js';
@@ -265,7 +266,8 @@ describe('Inventario: eventos al aplicar', () => {
     await drain();
 
     const [event] = await app.get(DataSource).query('SELECT type, payload FROM domain_events');
-    expect([await count('domain_events'), await count('event_deliveries')]).toEqual([1, 2]);
+    const n = app.get(EventSubscriberRegistry).names().length;
+    expect([await count('domain_events'), await count('event_deliveries')]).toEqual([1, 2 + n]);
     expect(event).toMatchObject({
       type: 'stock.applied',
       payload: { typeCode: 'PURCHASE', delta: 5, onHandAfter: 5, availableAfter: 5 },
@@ -372,8 +374,9 @@ describe('Inventario: estado de las entregas de eventos', () => {
     await sendOneToReview();
     const after = await call(app, 'get', '/inventory/queue', tokens.atencion).expect(200);
 
-    expect(before.body.events).toMatchObject({ pending: 2, needsReview: 0 });
-    expect(after.body.events).toMatchObject({ pending: 1, needsReview: 1 });
+    const n = app.get(EventSubscriberRegistry).names().length;
+    expect(before.body.events).toMatchObject({ pending: 2 + n, needsReview: 0 });
+    expect(after.body.events).toMatchObject({ pending: 1 + n, needsReview: 1 });
   });
 });
 

@@ -37,6 +37,7 @@ import { ClockModule } from '../shared/infrastructure/clock/clock.module.js';
 import { EventDeliveriesController } from './infrastructure/http/event-deliveries.controller.js';
 import { InventoryCommandsController } from './infrastructure/http/inventory.controller.js';
 import { MovementTypesController } from './infrastructure/http/movement-types.controller.js';
+import { OrderEventsSubscriber } from './infrastructure/events/order-events.subscriber.js';
 import { StockController } from './infrastructure/http/stock.controller.js';
 import { SqlVariantLookup } from './infrastructure/persistence/sql-variant-lookup.js';
 import { TypeOrmMovementTypesRepository } from './infrastructure/persistence/typeorm-movement-types.repository.js';
@@ -101,6 +102,7 @@ const USE_CASES = [
     SweepDueReservationsUseCase,
     StockCommandProcessor,
     ReservationSweeper,
+    OrderEventsSubscriber,
     ...USE_CASES,
   ],
   exports: [
