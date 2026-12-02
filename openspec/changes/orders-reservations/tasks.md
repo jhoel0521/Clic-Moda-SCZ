@@ -1037,7 +1037,7 @@ En este grupo, los casos de uso se prueban con los fakes de las tareas 9.x, `Fak
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/read-cart.use-case.spec.ts`; 2) el cierre.
   - Depende de: 10.11, 10.4.
 
-- [ ] 10.13 [application] `ReadCartUseCase`: una variante que dejó de estar publicada se lee sin disponible.
+- [x] 10.13 [application] `ReadCartUseCase`: una variante que dejó de estar publicada se lee sin disponible.
   - Archivos: modifica `services/api/src/orders/application/use-cases/read-cart.use-case.ts` y `services/api/src/orders/application/use-cases/read-cart.use-case.spec.ts`.
   - Hace (D9 «`GET /carts/:code`»): `lineView` usa `available = 0` cuando `pricing.published` es falso, así que `enough` queda falso. El resto de la línea (nombre, talla, color, SKU, precio y subtotal) no cambia, y el código sigue `VALID` y sin consumir.
   - Pruebas: CC «Variant unpublished after the cart was issued (read)»: se emite un carrito, la variante pasa a no publicada en el fake de precios y la lectura trae `available` 0 y `enough` falso con el estado `VALID`; una segunda lectura devuelve lo mismo.

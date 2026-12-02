@@ -45,9 +45,11 @@ export class ReadCartUseCase implements UseCase<string, CartReadResult> {
   }
 }
 
-// La línea con el precio y el disponible de hoy; el precio que llegó al emitir no se guarda.
+// La línea con el precio y el disponible de hoy; el precio que llegó al emitir no se guarda. Una
+// variante que dejó de estar publicada se lee con disponible 0, así que no alcanza (D9).
 function lineView(line: CartLine, pricing: VariantPricing): CartLineView {
-  const { productName, size, color, sku, priceCents, available } = pricing;
+  const { productName, size, color, sku, priceCents, published } = pricing;
+  const available = published ? pricing.available : 0;
   const { variantId, units } = line;
   const subtotalCents = priceCents * units;
   const enough = available >= units;

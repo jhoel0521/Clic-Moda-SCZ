@@ -99,6 +99,24 @@ function availabilityCases(): void {
   });
 }
 
+function unpublishedCases(): void {
+  it('CC «Variant unpublished after the cart was issued (read)»: disponible 0 y sigue VALID', async () => {
+    const world = setup();
+    const variantId = variant(world, 5);
+    const { code } = await issued(world, variantId, 1);
+    const current = (await world.pricing.price([variantId])).get(variantId)!;
+    world.pricing.set({ ...current, published: false });
+    const first = await world.read.execute(code);
+    const second = await world.read.execute(code);
+
+    expect(first).toMatchObject({ status: 'VALID', code, totalCents: 35000 });
+    expect(linesOf(first)[0]).toMatchObject({ available: 0, enough: false, priceCents: 35000 });
+    expect(linesOf(first)[0]).toMatchObject({ sku: 'ZAP-38-NEG', subtotalCents: 35000 });
+    expect(second).toEqual(first);
+    expect((await world.carts.findByCode(CartCode.parse(code)))?.consumedAt).toBeNull();
+  });
+}
+
 function alteredCases(): void {
   it('CC «Altered price ignored»: el precio que llegó al emitir no cuenta, vale el del catálogo', async () => {
     const world = setup();
@@ -162,6 +180,7 @@ describe('ReadCartUseCase', () => {
   alteredCases();
   readTwiceCases();
   availabilityCases();
+  unpublishedCases();
   statusCases();
   ambiguousCases();
   consumedCases();
