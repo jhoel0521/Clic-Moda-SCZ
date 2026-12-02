@@ -1,6 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { CLOCK, type ClockPort } from '../../src/inventory/application/ports/inventory.ports.js';
+import { CLOCK, type ClockPort } from '../../src/shared/application/clock.port.js';
 import {
   EVENT_DELIVERIES,
   type EventDeliveriesPort,

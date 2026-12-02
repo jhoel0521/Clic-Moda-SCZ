@@ -7,7 +7,8 @@ import {
 } from '../../domain/errors/inventory.errors.js';
 import { CommandId, VariantId } from '../../domain/value-objects/ids.vo.js';
 import { InMemoryEventDeliveries } from '../../../shared/testing/in-memory-event-deliveries.js';
-import { FakeClock, InMemoryVariantLookup } from '../../testing/fakes.js';
+import { FakeClock } from '../../../shared/testing/fake-clock.js';
+import { InMemoryVariantLookup } from '../../testing/fakes.js';
 import { InMemoryMovementTypesRepository } from '../../testing/in-memory-movement-types.repository.js';
 import { InMemoryStockCommandsRepository } from '../../testing/in-memory-stock-commands.repository.js';
 import { InMemoryStockLevelsRepository } from '../../testing/in-memory-stock-levels.repository.js';

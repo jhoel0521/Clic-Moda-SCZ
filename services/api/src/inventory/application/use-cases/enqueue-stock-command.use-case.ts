@@ -29,12 +29,8 @@ import {
   type EnqueueStockCommand,
   toCommandResult,
 } from '../dtos/stock.dtos.js';
-import {
-  CLOCK,
-  type ClockPort,
-  VARIANT_LOOKUP,
-  type VariantLookupPort,
-} from '../ports/inventory.ports.js';
+import { CLOCK, type ClockPort } from '../../../shared/application/clock.port.js';
+import { VARIANT_LOOKUP, type VariantLookupPort } from '../ports/inventory.ports.js';
 
 // Acepta un cambio de stock: lo valida, lo guarda de forma duradera y responde PENDING. El stock NO
 // cambia aquí: lo aplica el procesador de la cola, en orden de llegada.

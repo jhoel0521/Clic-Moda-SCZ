@@ -9,7 +9,7 @@ import {
   type StockCommandsRepository,
 } from '../../domain/stock-commands.repository.port.js';
 import type { QueueStatusResult } from '../dtos/stock.dtos.js';
-import { CLOCK, type ClockPort } from '../ports/inventory.ports.js';
+import { CLOCK, type ClockPort } from '../../../shared/application/clock.port.js';
 
 const seconds = (ms: number | null): number | null => (ms === null ? null : Math.floor(ms / 1000));
 

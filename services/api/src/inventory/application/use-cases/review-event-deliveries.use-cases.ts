@@ -6,7 +6,7 @@ import {
 } from '../../../shared/application/events/event-deliveries.port.js';
 import type { UseCase } from '../../../shared/application/use-case.js';
 import { NotFoundError } from '../../../shared/domain/errors/domain.error.js';
-import { CLOCK, type ClockPort } from '../ports/inventory.ports.js';
+import { CLOCK, type ClockPort } from '../../../shared/application/clock.port.js';
 
 const REVIEW_LIMIT = 100;
 

@@ -139,7 +139,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
   - Verifica: 1) `pnpm --dir services/api test src/shared/infrastructure/http/configure-http.spec.ts`; 2) `pnpm --dir services/api test:e2e test/shared/configure-http.e2e-spec.ts` (base levantada); 3) `pnpm --dir services/api test:e2e test/config.e2e-spec.ts`; 4) `pnpm --dir services/api test:e2e test/identity/auth-login.e2e-spec.ts` (`trust proxy` cambia `request.ip` también en el inicio de sesión; debe seguir pasando); 5) el cierre.
   - Depende de: 1.1, 0.2.
 
-- [ ] 1.3 [shared] Mover el reloj a `shared` y crear la ayuda de espera `SLEEP`, con sus usos en el mismo commit.
+- [x] 1.3 [shared] Mover el reloj a `shared` y crear la ayuda de espera `SLEEP`, con sus usos en el mismo commit.
   - Archivos:
     - Crea `services/api/src/shared/application/clock.port.ts` (`ClockPort` y `CLOCK`, mismo texto que `services/api/src/inventory/application/ports/inventory.ports.ts:22-26`).
     - Crea `services/api/src/shared/infrastructure/clock/system-clock.ts` (`SystemClock`), `services/api/src/shared/infrastructure/clock/sleep.ts` y `services/api/src/shared/infrastructure/clock/clock.module.ts` (`ClockModule`).

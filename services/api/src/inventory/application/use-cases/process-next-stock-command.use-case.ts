@@ -2,9 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { UseCase } from '../../../shared/application/use-case.js';
 import { StockPolicy } from '../../domain/stock-policy.js';
 import { type StockCommandResult, toCommandResult } from '../dtos/stock.dtos.js';
+import { CLOCK, type ClockPort } from '../../../shared/application/clock.port.js';
 import {
-  CLOCK,
-  type ClockPort,
   type ProcessOutcome,
   STOCK_COMMAND_PROCESSING,
   type StockCommandProcessingPort,

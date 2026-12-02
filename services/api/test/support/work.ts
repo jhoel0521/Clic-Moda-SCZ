@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { CLOCK, type ClockPort } from '../../src/inventory/application/ports/inventory.ports.js';
+import { CLOCK, type ClockPort } from '../../src/shared/application/clock.port.js';
 import { ProcessNextStockCommandUseCase } from '../../src/inventory/application/use-cases/process-next-stock-command.use-case.js';
 import { EventDispatcher } from '../../src/shared/infrastructure/events/event-dispatcher.js';
 import { insertVariant } from '../inventory/inventory-sql.js';

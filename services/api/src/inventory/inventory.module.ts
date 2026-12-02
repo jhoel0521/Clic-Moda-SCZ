@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import {
-  CLOCK,
   STOCK_COMMAND_PROCESSING,
   STOCK_QUERY,
   VARIANT_LOOKUP,
@@ -25,7 +24,7 @@ import { UpdateStockSettingsUseCase } from './application/use-cases/update-stock
 import { MOVEMENT_TYPES_REPOSITORY } from './domain/movement-types.repository.port.js';
 import { STOCK_COMMANDS_REPOSITORY } from './domain/stock-commands.repository.port.js';
 import { STOCK_LEVELS_REPOSITORY } from './domain/stock-levels.repository.port.js';
-import { SystemClock } from './infrastructure/clock/system-clock.js';
+import { ClockModule } from '../shared/infrastructure/clock/clock.module.js';
 import { EventDeliveriesController } from './infrastructure/http/event-deliveries.controller.js';
 import { InventoryCommandsController } from './infrastructure/http/inventory.controller.js';
 import { MovementTypesController } from './infrastructure/http/movement-types.controller.js';
@@ -58,6 +57,7 @@ const USE_CASES = [
 
 // Raíz de composición del contexto: enlaza cada puerto con su implementación.
 @Module({
+  imports: [ClockModule],
   controllers: [
     InventoryCommandsController,
     StockController,
@@ -71,7 +71,6 @@ const USE_CASES = [
     { provide: STOCK_COMMAND_PROCESSING, useClass: TypeOrmStockProcessingAdapter },
     { provide: STOCK_QUERY, useClass: TypeOrmStockQueries },
     { provide: VARIANT_LOOKUP, useClass: SqlVariantLookup },
-    { provide: CLOCK, useClass: SystemClock },
     StockCommandProcessor,
     ...USE_CASES,
   ],
@@ -83,7 +82,7 @@ const USE_CASES = [
     STOCK_COMMAND_PROCESSING,
     STOCK_QUERY,
     VARIANT_LOOKUP,
-    CLOCK,
+    ClockModule,
   ],
 })
 export class InventoryModule {}
