@@ -1,9 +1,14 @@
 import { Order } from '../domain/entities/order.entity.js';
 import {
+  CartCodeConsumedError,
+  CartCodeExpiredError,
+  CartCodeNotFoundError,
   OrderIdempotencyConflictError,
   OrderNotFoundError,
+  PairLimitExceededError,
 } from '../domain/errors/order.errors.js';
 import type { CreateGuard, OrdersRepository } from '../domain/orders.repository.port.js';
+import type { CartCode } from '../domain/value-objects/cart-code.vo.js';
 import { OPEN_STATUSES } from '../domain/value-objects/order-values.js';
 import { InMemoryOrdersStore } from './in-memory-orders-store.js';
 
@@ -27,10 +32,18 @@ export class InMemoryOrdersRepository implements OrdersRepository {
     this.failOnCall = n;
   }
 
-  async create(order: Order, guard: CreateGuard): Promise<{ order: Order; replayed: boolean }> {
+  // Los pasos de D8, en su orden: la clave, el tope de pares, el código del carrito y el guardado. Una
+  // falla en un paso no deja nada de los siguientes.
+  async create(
+    order: Order,
+    guard: CreateGuard,
+    now: Date
+  ): Promise<{ order: Order; replayed: boolean }> {
     const { key, requestHash } = guard.idempotency;
     const known = this.store.idempotency.get(key);
     if (known) return this.replay(known, requestHash);
+    if (guard.pairLimit !== null) this.checkPairLimit(order, guard.pairLimit);
+    if (guard.cartCode) this.consumeCode(guard.cartCode, order.id, now);
     order.assignNumber(this.store.nextNumber());
     this.save(order);
     this.store.idempotency.set(key, { orderId: order.id, requestHash });
@@ -87,6 +100,26 @@ export class InMemoryOrdersRepository implements OrdersRepository {
     if (known.requestHash !== requestHash) throw new OrderIdempotencyConflictError();
     const original = this.store.orders.get(known.orderId) as Order;
     return { order: copyOf(original), replayed: true };
+  }
+
+  // Cuenta las unidades de la clienta en pedidos abiertos de cualquier origen, más las del nuevo.
+  private checkPairLimit(order: Order, limit: number): void {
+    const units = (list: Order) => list.lines.reduce((total, line) => total + line.units, 0);
+    const held = [...this.store.orders.values()]
+      .filter((other) => other.customerId === order.customerId)
+      .filter((other) => (OPEN_STATUSES as readonly string[]).includes(other.status))
+      .reduce((total, other) => total + units(other), 0);
+    if (held + units(order) > limit) throw new PairLimitExceededError();
+  }
+
+  // Un código consumido o vencido (`expires_at <= now`) o inexistente lanza su error.
+  private consumeCode(code: CartCode, orderId: string, now: Date): void {
+    const cart = this.store.carts.get(code.value);
+    if (!cart) throw new CartCodeNotFoundError();
+    const status = cart.statusAt(now);
+    if (status === 'CONSUMED') throw new CartCodeConsumedError();
+    if (status === 'EXPIRED') throw new CartCodeExpiredError();
+    this.store.consume(code, orderId, now);
   }
 
   private countsAsFailure(): boolean {

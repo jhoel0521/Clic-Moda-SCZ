@@ -1,10 +1,18 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Order } from '../domain/entities/order.entity.js';
-import { OrderIdempotencyConflictError } from '../domain/errors/order.errors.js';
+import { Cart } from '../domain/entities/cart.entity.js';
+import {
+  CartCodeConsumedError,
+  CartCodeExpiredError,
+  CartCodeNotFoundError,
+  OrderIdempotencyConflictError,
+  PairLimitExceededError,
+} from '../domain/errors/order.errors.js';
 import type { CartsRepository } from '../domain/carts.repository.port.js';
 import type { OrdersRepository } from '../domain/orders.repository.port.js';
-import type { CartCode } from '../domain/value-objects/cart-code.vo.js';
+import { CartCode } from '../domain/value-objects/cart-code.vo.js';
 import type { OrderSource } from '../domain/value-objects/order-values.js';
+import { snap } from './order-builders.js';
 
 // Un evento guardado con el pedido: su tipo y lo que lleva.
 export interface StoredEvent {
@@ -149,5 +157,238 @@ export function ordersCreateContract(label: string, make: Factory): void {
     eventCases(make);
     keyCases(make);
     replayCases(make);
+  });
+}
+
+type SeedStatus = 'RESERVING' | 'RESERVED' | 'PAID' | 'EXPIRED' | 'CANCELLED';
+
+// Cómo lleva la prueba un pedido `RESERVING` a cada estado, solo con `modify` (vale con Postgres).
+const MOVES: Partial<Record<SeedStatus, (order: Order, reservationId: string) => unknown>> = {
+  RESERVED: (o, r) => o.reconcile([snap(r, 1, 'ACTIVE')], NOW, NOW, 120),
+  PAID: (o, r) => o.reconcile([snap(r, 1, 'SOLD')], NOW, NOW, 120),
+  EXPIRED: (o, r) => o.reconcile([snap(r, 1, 'EXPIRED')], NOW, NOW, 120),
+  CANCELLED: (o) => o.cancel([], NOW),
+};
+
+// Crea un pedido (sin tope ni código) y lo lleva a `status`.
+async function seeded(world: OrdersWorld, status: SeedStatus, spec: PlaceSpec): Promise<Order> {
+  const order = await placed(world, spec);
+  await createWith(world, order);
+  const move = MOVES[status];
+  const reservationId = (order.lines[0] as Order['lines'][number]).reservationId;
+  if (move) await world.orders.modify(order.id, (o) => move(o, reservationId), NOW);
+  return order;
+}
+
+// Un carrito emitido `ageSeconds` antes de NOW con vida de 60 s: vence en NOW si `ageSeconds` es 60.
+async function issuedCart(world: OrdersWorld, ageSeconds = 0): Promise<CartCode> {
+  const code = CartCode.generate();
+  const lines = [{ variantId: await world.newVariant(), units: 1 }];
+  const limits = { maxLines: 10, maxUnits: 10, ttlSeconds: 60 };
+  const at = new Date(NOW.getTime() - ageSeconds * 1000);
+  await world.carts.insert(Cart.issue({ code, lines, ref: null }, at, limits));
+  return code;
+}
+
+const exists = async (world: OrdersWorld, order: Order): Promise<boolean> =>
+  (await world.orders.findById(order.id)) !== null;
+
+// Un pedido `AGENT` de `units` pares con tope 2: el pedido y la promesa de crearlo.
+async function agentCreate(world: OrdersWorld, customerId: string, units: number) {
+  const order = await placed(world, { customerId, units, source: 'AGENT' });
+  return { order, result: createWith(world, order, { pairLimit: 2 }) };
+}
+
+function capRejectCases(make: Factory): void {
+  it('2 abiertos más 1 con límite 2 se rechaza', async () => {
+    const world = await make();
+    const customerId = await world.newCustomer();
+    await (
+      await agentCreate(world, customerId, 1)
+    ).result;
+    await (
+      await agentCreate(world, customerId, 1)
+    ).result;
+    const third = await agentCreate(world, customerId, 1);
+
+    await expect(third.result).rejects.toBeInstanceOf(PairLimitExceededError);
+    expect(await exists(world, third.order)).toBe(false);
+  });
+
+  it('3 pares solos se rechazan', async () => {
+    const world = await make();
+    const { order, result } = await agentCreate(world, await world.newCustomer(), 3);
+
+    await expect(result).rejects.toBeInstanceOf(PairLimitExceededError);
+    expect(await exists(world, order)).toBe(false);
+  });
+}
+
+function capStaffCases(make: Factory): void {
+  it('un STAFF RESERVED de 2 pares cuenta', async () => {
+    const world = await make();
+    const customerId = await world.newCustomer();
+    await seeded(world, 'RESERVED', { customerId, units: 2, source: 'STAFF' });
+    const { result } = await agentCreate(world, customerId, 1);
+
+    await expect(result).rejects.toBeInstanceOf(PairLimitExceededError);
+  });
+}
+
+function capCountCases(make: Factory): void {
+  it('PAID, EXPIRED y CANCELLED no cuentan (OL «Closed orders do not count»)', async () => {
+    const world = await make();
+    const customerId = await world.newCustomer();
+    for (const status of ['PAID', 'EXPIRED', 'CANCELLED'] as const) {
+      await seeded(world, status, { customerId, units: 2 });
+    }
+    const { order, result } = await agentCreate(world, customerId, 2);
+
+    expect((await result).order.id).toBe(order.id);
+  });
+
+  it('pairLimit nulo no revisa', async () => {
+    const world = await make();
+    const order = await placed(world, { customerId: await world.newCustomer(), units: 5 });
+
+    expect((await createWith(world, order)).order.id).toBe(order.id);
+  });
+
+  it('tres a la vez con límite 2 crean dos', async () => {
+    const world = await make();
+    const customerId = await world.newCustomer();
+    const tries = await Promise.all([1, 2, 3].map(() => agentCreate(world, customerId, 1)));
+    const settled = await Promise.allSettled(tries.map((attempt) => attempt.result));
+
+    expect(settled.filter((entry) => entry.status === 'fulfilled')).toHaveLength(2);
+    const rejected = settled.filter((entry) => entry.status === 'rejected');
+    expect(rejected.map((entry) => entry.reason)).toEqual([expect.any(PairLimitExceededError)]);
+  });
+}
+
+function capCases(make: Factory): void {
+  capRejectCases(make);
+  capStaffCases(make);
+  capCountCases(make);
+}
+
+function replayCartCases(make: Factory): void {
+  it('la repetición no cuenta para el tope ni toca el código', async () => {
+    const world = await make();
+    const customerId = await world.newCustomer();
+    const cartCode = await issuedCart(world);
+    const first = await placed(world, { customerId, units: 2, source: 'AGENT', cartCode });
+    const spec = { key: 'clave-repetida-3', pairLimit: 2, cartCode };
+    await createWith(world, first, spec);
+    const again = await placed(world, { customerId, units: 2, source: 'AGENT', cartCode });
+    const replay = await createWith(world, again, spec);
+
+    expect([replay.replayed, replay.order.id]).toEqual([true, first.id]);
+    expect((await world.carts.findByCode(cartCode))?.orderId).toBe(first.id);
+  });
+
+  it('la misma clave a la vez con el mismo código da el mismo pedido a las dos', async () => {
+    const world = await make();
+    const customerId = await world.newCustomer();
+    const cartCode = await issuedCart(world);
+    const spec = { key: 'clave-repetida-4', cartCode };
+    const orders = await Promise.all([1, 2].map(() => placed(world, { customerId, cartCode })));
+    const results = await Promise.all(orders.map((order) => createWith(world, order, spec)));
+
+    expect(results[1]?.order.id).toBe(results[0]?.order.id);
+    expect(results.map((result) => result.replayed).sort()).toEqual([false, true]);
+  });
+}
+
+function consumeCases(make: Factory): void {
+  it('consume el código en la misma transacción que crea el pedido', async () => {
+    const world = await make();
+    const cartCode = await issuedCart(world);
+    const order = await placed(world, { customerId: await world.newCustomer(), cartCode });
+    await createWith(world, order, { cartCode });
+
+    const cart = await world.carts.findByCode(cartCode);
+    expect([cart?.orderId, cart?.consumedAt?.getTime()]).toEqual([order.id, NOW.getTime()]);
+    expect(await exists(world, order)).toBe(true);
+  });
+
+  it('un código consumido lanza CartCodeConsumedError y no crea nada', async () => {
+    const world = await make();
+    const customerId = await world.newCustomer();
+    const cartCode = await issuedCart(world);
+    await createWith(world, await placed(world, { customerId, cartCode }), { cartCode });
+    const other = await placed(world, { customerId, cartCode });
+
+    await expect(createWith(world, other, { cartCode })).rejects.toBeInstanceOf(
+      CartCodeConsumedError
+    );
+    expect(await exists(world, other)).toBe(false);
+  });
+}
+
+function refusedCodeCases(make: Factory): void {
+  it('un código vencido (expires_at <= now) lanza CartCodeExpiredError y no crea nada', async () => {
+    const world = await make();
+    const cartCode = await issuedCart(world, 60);
+    const order = await placed(world, { customerId: await world.newCustomer(), cartCode });
+
+    await expect(createWith(world, order, { cartCode })).rejects.toBeInstanceOf(
+      CartCodeExpiredError
+    );
+    expect(await exists(world, order)).toBe(false);
+  });
+
+  it('un código inexistente lanza CartCodeNotFoundError y no crea nada', async () => {
+    const world = await make();
+    const cartCode = CartCode.generate();
+    const order = await placed(world, { customerId: await world.newCustomer(), cartCode });
+
+    await expect(createWith(world, order, { cartCode })).rejects.toBeInstanceOf(
+      CartCodeNotFoundError
+    );
+    expect(await exists(world, order)).toBe(false);
+  });
+}
+
+function codeAndCapCases(make: Factory): void {
+  it('con el tope rechazado el código sigue sin consumir', async () => {
+    const world = await make();
+    const customerId = await world.newCustomer();
+    await seeded(world, 'RESERVED', { customerId, units: 2 });
+    const cartCode = await issuedCart(world);
+    const order = await placed(world, { customerId, source: 'AGENT', cartCode });
+
+    const result = createWith(world, order, { pairLimit: 2, cartCode });
+    await expect(result).rejects.toBeInstanceOf(PairLimitExceededError);
+    expect((await world.carts.findByCode(cartCode))?.consumedAt).toBeNull();
+  });
+
+  it('dos claves distintas con el mismo código a la vez: una se crea y la otra no', async () => {
+    const world = await make();
+    const customerId = await world.newCustomer();
+    const cartCode = await issuedCart(world);
+    const orders = await Promise.all([1, 2].map(() => placed(world, { customerId, cartCode })));
+    const settled = await Promise.allSettled(
+      orders.map((order) => createWith(world, order, { cartCode }))
+    );
+
+    expect(settled.filter((entry) => entry.status === 'fulfilled')).toHaveLength(1);
+    const rejected = settled.filter((entry) => entry.status === 'rejected');
+    expect(rejected.map((entry) => entry.reason)).toEqual([expect.any(CartCodeConsumedError)]);
+  });
+}
+
+function cartCases(make: Factory): void {
+  replayCartCases(make);
+  consumeCases(make);
+  refusedCodeCases(make);
+  codeAndCapCases(make);
+}
+
+// Contrato de las guardas de `create` (D8): el tope de pares y el código del carrito.
+export function ordersGuardContract(label: string, make: Factory): void {
+  describe(`OrdersRepository, guardas de creación (${label})`, () => {
+    capCases(make);
+    cartCases(make);
   });
 }

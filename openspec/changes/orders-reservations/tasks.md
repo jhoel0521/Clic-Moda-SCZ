@@ -900,7 +900,7 @@ En este grupo, las pruebas de conciliación usan una ayuda de prueba `orderIn(st
   - Verifica: 1) `pnpm --dir services/api test src/orders/testing/in-memory-orders.spec.ts`; 2) el cierre.
   - Depende de: 9.1.
 
-- [ ] 9.3 [testing] Contrato de las guardas de creación: tope y código del carrito.
+- [x] 9.3 [testing] Contrato de las guardas de creación: tope y código del carrito.
   - Archivos: amplía `services/api/src/orders/testing/in-memory-orders.repository.ts`, `services/api/src/orders/testing/orders-repository.contract.ts` (exporta `ordersGuardContract`) y `services/api/src/orders/testing/in-memory-orders.spec.ts`.
   - Hace (D8 «Orden de los pasos en `OrdersRepository.create`»): el fake suma el tope (si `pairLimit` no es nulo, cuenta las unidades de las líneas de la clienta en pedidos `RESERVING`, `RESERVED` y `CONFIRMING` de cualquier origen) y el consumo del código; una falla no deja nada.
   - Pruebas: `ordersGuardContract` contra el fake, en funciones `capCases(make)` y `cartCases(make)`: la repetición no cuenta para el tope ni toca el código; la misma clave a la vez con el mismo código da el mismo pedido a las dos; 2 abiertos más 1 con límite 2 se rechaza; 3 pares solos se rechazan; un `STAFF` `RESERVED` de 2 pares cuenta; `PAID`, `EXPIRED` y `CANCELLED` no cuentan (parte de repositorio de OL «Closed orders do not count»); `pairLimit` nulo no revisa; tres a la vez con límite 2 crean dos; consumo del código en la misma transacción; consumido, vencido (`expires_at <= now`) e inexistente lanzan su error; con el tope rechazado el código sigue sin consumir; dos claves distintas con el mismo código a la vez: una se crea y la otra recibe `CartCodeConsumedError`.

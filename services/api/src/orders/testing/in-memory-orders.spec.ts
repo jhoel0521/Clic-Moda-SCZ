@@ -3,7 +3,11 @@ import { InMemoryCartsRepository } from './in-memory-carts.repository.js';
 import { InMemoryOrdersRepository } from './in-memory-orders.repository.js';
 import { InMemoryOrdersStore } from './in-memory-orders-store.js';
 import { cartsRepositoryContract, type CartsWorld } from './carts-repository.contract.js';
-import { ordersCreateContract, type OrdersWorld } from './orders-repository.contract.js';
+import {
+  ordersCreateContract,
+  ordersGuardContract,
+  type OrdersWorld,
+} from './orders-repository.contract.js';
 
 function cartsWorld(): CartsWorld {
   const store = new InMemoryOrdersStore();
@@ -29,3 +33,4 @@ function ordersWorld(): OrdersWorld {
 
 cartsRepositoryContract('fake en memoria', cartsWorld);
 ordersCreateContract('fake en memoria', ordersWorld);
+ordersGuardContract('fake en memoria', ordersWorld);
