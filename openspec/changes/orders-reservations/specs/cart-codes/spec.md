@@ -18,7 +18,7 @@ El sistema SHALL recibir sin sesión las variantes y cantidades de un carrito y 
 - **THEN** el precio se descarta y al leer el código la línea muestra el precio real de la variante
 
 ### Requirement: An issued cart is validated
-El sistema MUST rechazar con 422, sin guardar nada, un carrito vacío, uno que supera el máximo de líneas o de unidades (10 y 10 por defecto, configurables), uno con una variante que no existe o no está publicada (producto, categoría y variante activos), o uno con un `ref` que no cumple `^[a-z0-9_-]{1,32}$`.
+El sistema MUST rechazar con 422, sin guardar nada, un carrito vacío, uno que supera el máximo de líneas o de unidades (10 y 10 por defecto, configurables), uno con una variante que no existe o no está publicada (la variante pedida activa, y su producto y su categoría activos), o uno con un `ref` que no cumple `^[a-z0-9_-]{1,32}$`.
 
 #### Scenario: Empty cart
 - **WHEN** la tienda envía un carrito sin líneas
@@ -27,6 +27,14 @@ El sistema MUST rechazar con 422, sin guardar nada, un carrito vacío, uno que s
 #### Scenario: Unpublished variant
 - **WHEN** el carrito incluye una variante de un producto inactivo
 - **THEN** el sistema responde 422 y no emite código
+
+#### Scenario: Variant of an inactive category
+- **WHEN** el carrito incluye una variante activa cuyo producto está activo pero cuya categoría está inactiva
+- **THEN** el sistema responde 422 y no emite código
+
+#### Scenario: Code collision is retried
+- **WHEN** el generador de códigos de la prueba devuelve dos veces un código ya existente y después uno libre
+- **THEN** el carrito se emite con el tercer código; si los cuatro intentos chocan, la emisión falla sin guardar nada
 
 #### Scenario: Unknown variant
 - **WHEN** el carrito incluye un id de variante que no existe
@@ -49,11 +57,19 @@ El sistema MUST limitar los carritos que emite una misma IP de clienta (20 por 6
 
 #### Scenario: Client IP behind the shop server
 - **WHEN** dos peticiones llegan desde la dirección de confianza con `X-Forwarded-For` de dos clientas distintas, en una prueba que simula la cabecera
-- **THEN** cada clienta tiene su propio límite
+- **THEN** con un límite de 1 por ventana, cada clienta emite un carrito con 201, y una segunda emisión de la primera recibe 429
+
+#### Scenario: How TRUST_PROXY is read
+- **WHEN** la API arranca con `TRUST_PROXY` en `1`, en `false` y en `10.0.0.0/8`, y llega una petición con `X-Forwarded-For`
+- **THEN** con `1` se toma la dirección de un salto, con `false` se ignora la cabecera y con la subred solo se confía en una dirección dentro de ella
+
+#### Scenario: Untrusted forwarded header is warned once
+- **WHEN** llegan dos peticiones con `X-Forwarded-For` desde una dirección en la que no se confía
+- **THEN** la cabecera se ignora y el registro de la API tiene un solo aviso
 
 #### Scenario: Login limit unchanged
-- **WHEN** se agota el límite de emisión de carritos de una IP
-- **THEN** el inicio de sesión desde esa IP sigue con su propio límite, igual que antes
+- **WHEN** se agota el límite de emisión de carritos de una IP y después, desde esa IP, llegan 6 intentos de inicio de sesión con el mismo correo dentro de 15 minutos
+- **THEN** el sexto intento recibe 429, y un inicio de sesión correcto con otro correo entra
 
 ### Requirement: Reading a code recalculates on the server and does not consume it
 Atención y Gerente SHALL poder leer un código. El sistema MUST responder 200 con cada línea (nombre, talla, color, SKU, precio, subtotal, disponible y si alcanza para las unidades) calculados en ese momento, o 200 con `NOT_FOUND`, `EXPIRED` o `CONSUMED`, este último con el pedido que lo usó. Leerlo MUST NOT gastarlo. La lectura normaliza mayúsculas y las letras `O`, `I` y `L`.
@@ -70,8 +86,12 @@ Atención y Gerente SHALL poder leer un código. El sistema MUST responder 200 c
 - **WHEN** se lee un código que ya se usó para crear un pedido
 - **THEN** el sistema responde 200 con el estado `CONSUMED` y el id de ese pedido
 
+#### Scenario: Expired code
+- **WHEN** se lee un código emitido hace más de 24 horas (con un reloj inyectado)
+- **THEN** el sistema responde 200 con el estado `EXPIRED`
+
 #### Scenario: Ambiguous letters
-- **WHEN** se lee en minúsculas un código y con `O` en lugar de `0`
+- **WHEN** se lee en minúsculas un código y con `O` en lugar de `0`, `I` o `L` en lugar de `1`
 - **THEN** el sistema encuentra el mismo carrito
 
 #### Scenario: Dispatch cannot read a code
@@ -95,7 +115,7 @@ Al crear un pedido con un código, el sistema SHALL gastarlo en la misma transac
 
 #### Scenario: Code spent by a rejected order
 - **WHEN** se crea un pedido con un código y el pedido queda `REJECTED` por falta de stock
-- **THEN** el código queda `CONSUMED` y no sirve para otro pedido
+- **THEN** leer el código responde `CONSUMED` con el id de ese pedido, y crear otro pedido con él responde 409 `CART_CODE_CONSUMED`
 
 #### Scenario: Expired code
 - **WHEN** se crea un pedido con un código emitido hace más de 24 horas (con un reloj inyectado)
