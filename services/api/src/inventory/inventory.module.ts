@@ -23,6 +23,7 @@ import { ListStockUseCase } from './application/use-cases/list-stock.use-case.js
 import { ProcessNextStockCommandUseCase } from './application/use-cases/process-next-stock-command.use-case.js';
 import { RenameMovementTypeUseCase } from './application/use-cases/rename-movement-type.use-case.js';
 import { SetMovementTypeActiveUseCase } from './application/use-cases/set-movement-type-active.use-case.js';
+import { SweepDueReservationsUseCase } from './application/use-cases/sweep-due-reservations.use-case.js';
 import { UpdateStockSettingsUseCase } from './application/use-cases/update-stock-settings.use-case.js';
 import { MOVEMENT_TYPES_REPOSITORY } from './domain/movement-types.repository.port.js';
 import { RESERVATION_COMMANDS_REPOSITORY } from './domain/reservation-commands.repository.port.js';
@@ -92,6 +93,7 @@ const USE_CASES = [
     },
     ReservationCommandHandler,
     EnqueueReservationCommandUseCase,
+    SweepDueReservationsUseCase,
     StockCommandProcessor,
     ...USE_CASES,
   ],

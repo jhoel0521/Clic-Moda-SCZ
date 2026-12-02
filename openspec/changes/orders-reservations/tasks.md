@@ -640,7 +640,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Verifica: 1) `pnpm --dir services/api test src/inventory/application/use-cases/enqueue-reservation-command.use-case.spec.ts`; 2) el cierre.
   - Depende de: 5.7, 1.3.
 
-- [ ] 6.2 [application] `SweepDueReservationsUseCase`.
+- [x] 6.2 [application] `SweepDueReservationsUseCase`.
   - Archivos: crea `services/api/src/inventory/application/use-cases/sweep-due-reservations.use-case.ts`, `services/api/src/inventory/application/use-cases/sweep-due-reservations.use-case.spec.ts` y `services/api/src/inventory/testing/throwing-reservation-commands.ts`. Amplía `services/api/src/inventory/application/dtos/reservation.dtos.ts` con `SweepResult` y `services/api/src/inventory/testing/test-deciders.ts` con `decidesNotDue`. Registra el caso de uso en `services/api/src/inventory/inventory.module.ts`, fuera de `exports` (D1).
   - Hace (D4 «`SweepDueReservationsUseCase`», «Sin esperar cuando hay trabajo»):
     - `SWEEP_BATCH = 100`. `execute()` lee `findDue(now, 100)` y, por cada vencida, arma `ReservationCommand.expire({ reservationId, variantId, units, dueAt, generation }, now)` y llama a `enqueueAll([comando])` (una reserva por llamada).

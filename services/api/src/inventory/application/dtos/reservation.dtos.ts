@@ -56,3 +56,9 @@ export interface EnqueueReservationCommands {
 export interface EnqueueReservationResult {
   readonly created: number;
 }
+
+// Resultado de una pasada del barrido (D4): comandos `EXPIRE` creados y las reservas cuyo encolado falló.
+export interface SweepResult {
+  readonly created: number;
+  readonly failed: readonly { readonly reservationId: string; readonly error: unknown }[];
+}
