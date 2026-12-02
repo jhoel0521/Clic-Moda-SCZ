@@ -6,13 +6,14 @@ import {
   CartCodeExpiredError,
   CartCodeNotFoundError,
   OrderIdempotencyConflictError,
+  OrderNotFoundError,
   PairLimitExceededError,
 } from '../domain/errors/order.errors.js';
 import type { CartsRepository } from '../domain/carts.repository.port.js';
 import type { OrdersRepository } from '../domain/orders.repository.port.js';
 import { CartCode } from '../domain/value-objects/cart-code.vo.js';
 import type { OrderSource } from '../domain/value-objects/order-values.js';
-import { snap } from './order-builders.js';
+import { at, snap, STAFF_ID } from './order-builders.js';
 
 // Un evento guardado con el pedido: su tipo y lo que lleva.
 export interface StoredEvent {
@@ -160,7 +161,19 @@ export function ordersCreateContract(label: string, make: Factory): void {
   });
 }
 
-type SeedStatus = 'RESERVING' | 'RESERVED' | 'PAID' | 'EXPIRED' | 'CANCELLED';
+type SeedStatus =
+  'RESERVING' | 'RESERVED' | 'CONFIRMING' | 'PAID' | 'EXPIRED' | 'CANCELLED' | 'REJECTED';
+
+const reservationOf = (order: Order): string =>
+  (order.lines[0] as Order['lines'][number]).reservationId;
+
+// RESERVED y, con el pago anotado y las reservas congeladas, CONFIRMING.
+function toConfirming(order: Order, reservationId: string): void {
+  order.reconcile([snap(reservationId, 1, 'ACTIVE')], NOW, NOW, 120);
+  const frozen = [snap(reservationId, 1, 'FROZEN', { frozenUntil: at(900) })];
+  order.confirmPayment(STAFF_ID, frozen, NOW, () => randomUUID());
+  order.completeConfirmation(true, [reservationId], STAFF_ID, frozen, NOW, () => randomUUID());
+}
 
 // Cómo lleva la prueba un pedido `RESERVING` a cada estado, solo con `modify` (vale con Postgres).
 const MOVES: Partial<Record<SeedStatus, (order: Order, reservationId: string) => unknown>> = {
@@ -168,6 +181,9 @@ const MOVES: Partial<Record<SeedStatus, (order: Order, reservationId: string) =>
   PAID: (o, r) => o.reconcile([snap(r, 1, 'SOLD')], NOW, NOW, 120),
   EXPIRED: (o, r) => o.reconcile([snap(r, 1, 'EXPIRED')], NOW, NOW, 120),
   CANCELLED: (o) => o.cancel([], NOW),
+  CONFIRMING: toConfirming,
+  REJECTED: (o, r) =>
+    o.reconcile([snap(r, 1, 'REJECTED', { rejectReason: 'INSUFFICIENT_STOCK' })], NOW, NOW, 120),
 };
 
 // Crea un pedido (sin tope ni código) y lo lleva a `status`.
@@ -175,7 +191,7 @@ async function seeded(world: OrdersWorld, status: SeedStatus, spec: PlaceSpec): 
   const order = await placed(world, spec);
   await createWith(world, order);
   const move = MOVES[status];
-  const reservationId = (order.lines[0] as Order['lines'][number]).reservationId;
+  const reservationId = reservationOf(order);
   if (move) await world.orders.modify(order.id, (o) => move(o, reservationId), NOW);
   return order;
 }
@@ -390,5 +406,200 @@ export function ordersGuardContract(label: string, make: Factory): void {
   describe(`OrdersRepository, guardas de creación (${label})`, () => {
     capCases(make);
     cartCases(make);
+  });
+}
+
+// Una reserva `ACTIVE` de la única línea del pedido.
+const activeOf = (order: Order) => snap(reservationOf(order), 1, 'ACTIVE');
+
+// Un pedido nuevo `RESERVING` ya creado.
+async function created(world: OrdersWorld): Promise<Order> {
+  return seeded(world, 'RESERVING', { customerId: await world.newCustomer() });
+}
+
+const statusOf = async (world: OrdersWorld, order: Order) =>
+  (await world.orders.findById(order.id))?.status;
+
+const typesOf = async (world: OrdersWorld, order: Order) =>
+  (await world.eventsOf(order.id)).map((event) => event.type);
+
+function modifyApplyCases(make: Factory): void {
+  it('modify aplica fn, guarda, publica y devuelve el resultado de fn', async () => {
+    const world = await make();
+    const order = await created(world);
+    const run = (o: Order) => {
+      o.reconcile([activeOf(o)], NOW, NOW, 120);
+      return 'resultado de fn';
+    };
+    const done = await world.orders.modify(order.id, run, NOW);
+
+    expect([done.result, done.order.status]).toEqual(['resultado de fn', 'RESERVED']);
+    expect(await statusOf(world, order)).toBe('RESERVED');
+    expect(await typesOf(world, order)).toEqual(['order.placed', 'order.reserved']);
+  });
+
+  it('modify de un id inexistente lanza OrderNotFoundError', async () => {
+    const world = await make();
+    const missing = world.orders.modify(randomUUID(), (o) => o.status, NOW);
+
+    await expect(missing).rejects.toBeInstanceOf(OrderNotFoundError);
+  });
+}
+
+function modifyFailureCases(make: Factory): void {
+  it('si fn lanza no se guarda nada', async () => {
+    const world = await make();
+    const order = await created(world);
+    const fails = world.orders.modify(
+      order.id,
+      (o) => {
+        o.cancel([], NOW);
+        throw new Error('fn falla');
+      },
+      NOW
+    );
+
+    await expect(fails).rejects.toThrow('fn falla');
+    expect(await statusOf(world, order)).toBe('RESERVING');
+    expect(await typesOf(world, order)).toEqual(['order.placed']);
+  });
+}
+
+function modifySavedCases(make: Factory): void {
+  it('modify guarda aunque el caso de uso lance después', async () => {
+    const world = await make();
+    const order = await created(world);
+    const useCase = async () => {
+      const done = await world.orders.modify(order.id, (o) => o.cancel([], NOW), NOW);
+      if (done.result === 'DONE') throw new Error('el caso de uso falla después');
+    };
+
+    await expect(useCase()).rejects.toThrow('el caso de uso falla después');
+    expect(await statusOf(world, order)).toBe('CANCELLED');
+  });
+}
+
+function modifyClockCases(make: Factory): void {
+  it('statusSince cambia solo en cada cambio de estado', async () => {
+    const world = await make();
+    const order = await created(world);
+    const run = async (seconds: number, fn: (o: Order) => unknown) =>
+      (await world.orders.modify(order.id, fn, at(seconds))).order.statusSince.getTime();
+    const reserve = (o: Order) => o.reconcile([activeOf(o)], at(10), at(10), 120);
+
+    expect(await run(10, reserve)).toBe(at(10).getTime());
+    expect(await run(20, (o) => o.reconcile([activeOf(o)], at(20), at(20), 120))).toBe(
+      at(10).getTime()
+    );
+    expect(await run(30, (o) => o.cancel([], at(30)))).toBe(at(30).getTime());
+  });
+}
+
+function modifyUpdatedCases(make: Factory): void {
+  it('updatedAt se guarda tal como lo deja el pedido', async () => {
+    const world = await make();
+    const order = await created(world);
+    const run = async (seconds: number, fn: (o: Order) => unknown) =>
+      (await world.orders.modify(order.id, fn, at(seconds))).order.updatedAt.getTime();
+
+    expect(await run(10, (o) => o.reconcile([activeOf(o)], at(10), at(10), 120))).toBe(
+      at(10).getTime()
+    );
+    expect(await run(20, (o) => o.reconcile([activeOf(o)], at(20), at(20), 120))).toBe(
+      at(10).getTime()
+    );
+  });
+}
+
+function modifyCases(make: Factory): void {
+  modifyApplyCases(make);
+  modifyFailureCases(make);
+  modifySavedCases(make);
+  modifyClockCases(make);
+  modifyUpdatedCases(make);
+}
+
+function readOneCases(make: Factory): void {
+  it('findById devuelve el pedido con sus líneas', async () => {
+    const world = await make();
+    const order = await created(world);
+    const found = await world.orders.findById(order.id);
+
+    expect(found?.lines.map((line) => line.snapshot())).toEqual(
+      order.lines.map((line) => line.snapshot())
+    );
+    expect(found?.lines[0]).toMatchObject({ lineNo: 1, status: 'REQUESTED', units: 1 });
+  });
+
+  it('lo devuelto es una copia', async () => {
+    const world = await make();
+    const order = await created(world);
+    const found = (await world.orders.findById(order.id)) as Order;
+    found.cancel([], NOW);
+
+    expect(found.status).toBe('CANCELLED');
+    expect(await statusOf(world, order)).toBe('RESERVING');
+  });
+
+  it('findIdByReservationId encuentra el pedido por la reserva vigente y da null con otra', async () => {
+    const world = await make();
+    const order = await created(world);
+
+    expect(await world.orders.findIdByReservationId(reservationOf(order))).toBe(order.id);
+    expect(await world.orders.findIdByReservationId(randomUUID())).toBeNull();
+  });
+}
+
+const OPEN: SeedStatus[] = ['RESERVING', 'RESERVED', 'CONFIRMING'];
+const CLOSED: SeedStatus[] = ['PAID', 'EXPIRED', 'CANCELLED', 'REJECTED'];
+
+function reconciliationCases(make: Factory): void {
+  it('findForReconciliation trae solo los abiertos, por id desde afterId y hasta el límite', async () => {
+    const world = await make();
+    const customerId = await world.newCustomer();
+    const made = new Map<SeedStatus, Order>();
+    for (const status of [...OPEN, ...CLOSED]) {
+      made.set(status, await seeded(world, status, { customerId }));
+    }
+    const open = OPEN.map((status) => (made.get(status) as Order).id).sort();
+
+    expect(await world.orders.findForReconciliation(null, 100)).toEqual(open);
+    expect(await world.orders.findForReconciliation(open[0] as string, 100)).toEqual(open.slice(1));
+    expect(await world.orders.findForReconciliation(null, 2)).toEqual(open.slice(0, 2));
+    expect(await world.orders.findForReconciliation(open[2] as string, 100)).toEqual([]);
+  });
+}
+
+function raceCases(make: Factory): void {
+  it('carrera entre una conciliación y Confirmar pago: se conservan los dos efectos', async () => {
+    const world = await make();
+    const order = await seeded(world, 'RESERVED', { customerId: await world.newCustomer() });
+    const expired = snap(reservationOf(order), 1, 'EXPIRED');
+    const claim = world.orders.modify(order.id, (o) => o.claimPayment(STAFF_ID, NOW), NOW);
+    const reconcile = world.orders.modify(
+      order.id,
+      (o) => o.reconcile([expired], NOW, NOW, 120),
+      NOW
+    );
+    await Promise.all([claim, reconcile]);
+
+    const found = (await world.orders.findById(order.id)) as Order;
+    expect([found.status, found.lines[0]?.status]).toEqual(['EXPIRED', 'EXPIRED']);
+    expect(found.paymentClaimedAt?.getTime()).toBe(NOW.getTime());
+    expect(found.paymentClaimedBy).toBe(STAFF_ID);
+  });
+}
+
+function readCases(make: Factory): void {
+  readOneCases(make);
+  reconciliationCases(make);
+  raceCases(make);
+}
+
+// Contrato de `modify` y de las lecturas de `OrdersRepository` (D6 «Acciones directas»).
+export function ordersModifyContract(label: string, make: Factory): void {
+  describe(`OrdersRepository, modify y lecturas (${label})`, () => {
+    modifyCases(make);
+    readCases(make);
   });
 }

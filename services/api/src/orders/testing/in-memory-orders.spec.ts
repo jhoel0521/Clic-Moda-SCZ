@@ -6,6 +6,7 @@ import { cartsRepositoryContract, type CartsWorld } from './carts-repository.con
 import {
   ordersCreateContract,
   ordersGuardContract,
+  ordersModifyContract,
   type OrdersWorld,
 } from './orders-repository.contract.js';
 
@@ -34,3 +35,4 @@ function ordersWorld(): OrdersWorld {
 cartsRepositoryContract('fake en memoria', cartsWorld);
 ordersCreateContract('fake en memoria', ordersWorld);
 ordersGuardContract('fake en memoria', ordersWorld);
+ordersModifyContract('fake en memoria', ordersWorld);
