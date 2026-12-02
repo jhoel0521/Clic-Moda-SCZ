@@ -81,11 +81,15 @@ Una reserva SHALL estar en `ACTIVE`, `FROZEN`, `SOLD`, `RELEASED`, `EXPIRED` o `
 - **THEN** la reserva queda `RELEASED` con 0 unidades, el `RELEASE` queda `APPLIED` sin publicar ningún evento, y el `RESERVE` que llega después queda `REJECTED` con `NOT_APPLICABLE` sin apartar ningún par
 
 ### Requirement: Reservation commands that do not apply
-Un comando de reserva que llega a un estado que no lo acepta MUST quedar `REJECTED` con `NOT_APPLICABLE`, o con `NOT_DUE` si es un `EXPIRE` de una reserva viva que aún no vence. Hay dos excepciones: un `RELEASE` sin fila crea la fila de cierre previo y queda `APPLIED`, y un `SELL` sobre una reserva `RELEASED`, `EXPIRED` o `REJECTED` publica `reservation.sale_rejected`. Un `SELL` sin fila MUST NOT publicar nada.
+Un comando de reserva que llega a un estado que no lo acepta MUST quedar `REJECTED` con `NOT_APPLICABLE`, o con `NOT_DUE` si es un `EXPIRE` de una reserva viva que aún no vence. Hay dos excepciones: un `RELEASE` sin fila crea la fila de cierre previo y queda `APPLIED`, y un `SELL` sobre una reserva `RELEASED`, `EXPIRED` o `REJECTED` publica `reservation.sale_rejected`. Un `SELL` sin fila, o sobre la fila de un cierre previo (que no tiene titular a quien responder), MUST NOT publicar nada.
 
 #### Scenario: Sale of a reservation without a row
 - **WHEN** se procesa un `SELL` de una reserva que no tiene fila (borrada a mano en la prueba)
 - **THEN** el comando queda `REJECTED` con `NOT_APPLICABLE`, el stock no cambia y no se publica ningún evento
+
+#### Scenario: Sale of a pre-closed reservation
+- **WHEN** se procesa un `SELL` de una reserva cuya fila es la de un cierre previo: `RELEASED` con 0 unidades y sin titular
+- **THEN** el comando queda `REJECTED` con `NOT_APPLICABLE` en su primer intento, la fila y el stock no cambian y no se publica ningún evento
 
 ### Requirement: An order line is held at most once
 El sistema MUST NOT tener a la vez dos reservas `ACTIVE`, `FROZEN` o `SOLD` del mismo titular para la misma línea. Un `RESERVE` para una línea que ya tiene una reserva así MUST quedar `REJECTED` con `LINE_ALREADY_HELD`, guardar ese motivo en su fila y publicar el rechazo.
