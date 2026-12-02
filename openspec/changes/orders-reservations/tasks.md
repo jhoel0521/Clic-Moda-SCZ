@@ -214,7 +214,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/order-migrations.e2e-spec.ts` (base levantada); 2) `pnpm --dir services/api test:e2e test/support/harness.e2e-spec.ts`; 3) el cierre.
   - Depende de: 2.1, 0.3.
 
-- [ ] 2.3 [infrastructure] Migración `1794900000003-CreateOrders` (pedidos, líneas y carritos) y tablas que vacían las pruebas.
+- [x] 2.3 [infrastructure] Migración `1794900000003-CreateOrders` (pedidos, líneas y carritos) y tablas que vacían las pruebas.
   - Archivos: crea `services/api/src/shared/infrastructure/database/migrations/1794900000003-CreateOrders.ts` (`CreateOrders1794900000003`). Amplía `services/api/test/orders/order-migrations.e2e-spec.ts` y `services/api/test/support/harness.e2e-spec.ts`, y modifica `services/api/test/support/http.ts` (`CATALOG_TABLES`).
   - Hace (D12 punto 3), con `import type` en la primera línea y arreglos `UP` y `DOWN`. Las fechas `created_at` y `updated_at` son `timestamptz NOT NULL DEFAULT now()`; las demás fechas, `timestamptz`. Los nombres siguen el patrón del repo: `PK_<tabla>`, `FK_<tabla>_<columna sin _id>`, `UQ_<tabla>_<columna>`, `CK_<tabla>_<columna>` e `IDX_<tabla>_<columnas>`.
     - `orders`:

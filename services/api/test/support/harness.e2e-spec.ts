@@ -9,6 +9,7 @@ import { StockCommandProcessor } from '../../src/inventory/infrastructure/queue/
 import { EventSubscriberRegistry } from '../../src/shared/application/events/event-subscriber.registry.js';
 import { EventOutbox } from '../../src/shared/infrastructure/events/event-outbox.js';
 import { EventDispatcher } from '../../src/shared/infrastructure/events/event-dispatcher.js';
+import { insertVariant } from '../inventory/inventory-sql.js';
 import { delayDeliveries, exhaustDeliveries, failingSubscriber } from './events.js';
 import { resetCatalog, startApp } from './http.js';
 import { resetDatabase } from './identity.js';
@@ -19,6 +20,36 @@ let app: INestApplication<App>;
 afterEach(async () => {
   await app.close();
 });
+
+const TABLES_TO_RESET = ['customers', 'orders', 'order_lines', 'carts', 'stock_reservations'];
+
+async function seedOrderTables(db: DataSource): Promise<void> {
+  const [customerId, orderId, reservationId] = [randomUUID(), randomUUID(), randomUUID()];
+  const variant = (await insertVariant(db, { sku: 'RESET-1', productName: 'Reset' })).value;
+  await db.query('INSERT INTO customers (id, phone) VALUES ($1, $2)', [customerId, '59170000003']);
+  await db.query(
+    `INSERT INTO orders (id, customer_id, source, status, delivery_mode, attempt, status_since, idempotency_key, request_hash)
+     VALUES ($1, $2, 'STAFF', 'RESERVING', 'PICKUP', 1, now(), 'reset-1', repeat('a', 64))`,
+    [orderId, customerId]
+  );
+  await db.query(
+    `INSERT INTO order_lines (order_id, line_no, variant_id, units, price_cents, sku, reservation_id, reservation_status)
+     VALUES ($1, 1, $2, 1, 100, 'RESET-1', $3, 'REQUESTED')`,
+    [orderId, variant, reservationId]
+  );
+  await seedCartAndReservation(db, [variant, reservationId]);
+}
+
+async function seedCartAndReservation(db: DataSource, [variant, reservationId]: string[]) {
+  await db.query(
+    `INSERT INTO carts (code, lines, expires_at) VALUES ('ABCD2345', '[]', now() + interval '1 hour')`
+  );
+  await db.query(
+    `INSERT INTO stock_reservations (id, variant_id, holder_ref, line_no, units, status, expires_at)
+     VALUES ($1, $2, 'h-1', 1, 1, 'ACTIVE', now() + interval '1 hour')`,
+    [reservationId, variant]
+  );
+}
 
 async function registered(name: string): Promise<number> {
   const sql = 'SELECT count(*)::int AS n FROM event_subscribers WHERE name = $1';
@@ -37,6 +68,24 @@ describe('Registro de suscriptores tras vaciar la base', () => {
     expect(await registered('prueba.registro')).toBe(1);
   });
 
+  it('useTestDatabase apaga el barrido y no espera', async () => {
+    app = await startApp();
+    expect(process.env.RESERVATION_SWEEPER).toBe('off');
+    expect(process.env.ORDER_SETTLE_WAIT_MS).toBe('0');
+  });
+});
+
+describe('resetCatalog con las tablas de pedidos', () => {
+  it('resetCatalog vacía las tablas nuevas', async () => {
+    app = await startApp();
+    await seedOrderTables(app.get(DataSource));
+    await resetCatalog(app);
+    for (const table of TABLES_TO_RESET) {
+      const rows = await app.get(DataSource).query(`SELECT count(*)::int AS n FROM ${table}`);
+      expect([table, rows[0].n]).toEqual([table, 0]);
+    }
+  });
+
   it('resetCatalog vacía customers', async () => {
     app = await startApp();
     const sql = 'INSERT INTO customers (id, phone) VALUES ($1, $2)';
@@ -44,12 +93,6 @@ describe('Registro de suscriptores tras vaciar la base', () => {
     await resetCatalog(app);
     const rows = await app.get(DataSource).query('SELECT count(*)::int AS n FROM customers');
     expect(rows[0].n).toBe(0);
-  });
-
-  it('useTestDatabase apaga el barrido y no espera', async () => {
-    app = await startApp();
-    expect(process.env.RESERVATION_SWEEPER).toBe('off');
-    expect(process.env.ORDER_SETTLE_WAIT_MS).toBe('0');
   });
 });
 

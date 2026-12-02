@@ -88,6 +88,8 @@ const CATALOG_TABLES = [
   'product_variants',
   'products',
   'categories',
+  'orders', // order_lines y stock_reservations caen solas por sus FK
+  'carts', // sin FK: sin nombrarla sobrevive al CASCADE
   'customers', // no referencia a ninguna tabla listada: sin nombrarla sobrevive al CASCADE
 ];
 
