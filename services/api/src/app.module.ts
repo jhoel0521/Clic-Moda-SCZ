@@ -4,6 +4,7 @@ import { APP_FILTER, APP_PIPE } from '@nestjs/core';
 import { CatalogModule } from './catalog/catalog.module.js';
 import { CustomersModule } from './customers/customers.module.js';
 import { MediaModule } from './media/media.module.js';
+import { OrdersModule } from './orders/orders.module.js';
 import { SettingsModule } from './settings/settings.module.js';
 import { InventoryModule } from './inventory/inventory.module.js';
 import { HealthModule } from './health/infrastructure/http/health.module.js';
@@ -22,6 +23,7 @@ import { DomainErrorFilter } from './shared/infrastructure/http/domain-error.fil
     CatalogModule,
     InventoryModule,
     CustomersModule,
+    OrdersModule,
     MediaModule,
     SettingsModule,
     HealthModule,

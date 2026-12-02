@@ -12,6 +12,8 @@ export interface CartsWorld {
 type Factory = () => Promise<CartsWorld> | CartsWorld;
 
 const NOW = new Date('2026-12-02T10:00:00.000Z');
+// Id del pedido que consume un código: `carts.order_id` es `uuid`.
+const ORDER_ID = '11111111-1111-4111-8111-111111111111';
 const LIMITS = { maxLines: 10, maxUnits: 10, ttlSeconds: 60 };
 const LINES = [{ variantId: '44444444-4444-4444-8444-444444444444', units: 2 }];
 
@@ -77,13 +79,13 @@ function purgeCases(make: Factory): void {
     const world = await make();
     const expired = await insertExpired(world.carts, 150);
     const consumed = (await insertExpired(world.carts, 1))[0] as Cart;
-    await world.consume(consumed.code, 'pedido-1', NOW);
+    await world.consume(consumed.code, ORDER_ID, NOW);
 
     expect(await world.carts.purgeExpired(NOW, 100)).toBe(100);
     expect(await remaining(world.carts, expired)).toBe(50);
     expect(await world.carts.purgeExpired(NOW, 100)).toBe(50);
     expect(await remaining(world.carts, expired)).toBe(0);
-    expect((await world.carts.findByCode(consumed.code))?.orderId).toBe('pedido-1');
+    expect((await world.carts.findByCode(consumed.code))?.orderId).toBe(ORDER_ID);
   });
 }
 
