@@ -1453,6 +1453,13 @@ Una tarea por punto de la puerta de `openspec/ROADMAP.md` («Bloque 1 — Puerta
   - Verifica: 1) `pnpm check:full` termina con código 0 (cierra OL «Contract suites run on both sides»); 2) `openspec validate orders-reservations --strict`; 3) el cierre.
   - Depende de: 15.1, 15.2, 15.3, 15.4, 15.5, 15.6.
 
+- [ ] 15.8 [documentación] Notas de `docs/database.dbml` y fecha del roadmap al día.
+  - Archivos: modifica `docs/database.dbml` y `openspec/ROADMAP.md`.
+  - Hace: tres notas del esquema quedaron con el texto de antes de este change. La de `stock_levels.reserved` pasa a decir que suma las unidades de las reservas `ACTIVE` y `FROZEN`; la de `domain_events.type`, que lleva `stock.applied`, `reservation.*` y `order.*`; y la de `domain_events.aggregate_id`, que es la variante, la reserva o el pedido según el evento. En el roadmap, la fecha de «Actualizado el» pasa al 2026-12-02.
+  - Pruebas: sin prueba de código nueva; la e2e del dbml sigue pasando.
+  - Verifica: 1) `grep -c "rebanadas 4 y 5" docs/database.dbml` da 0; 2) `grep -q "reservation\.\*" docs/database.dbml`; 3) `grep -q "Actualizado el 2026-12-02" openspec/ROADMAP.md`; 4) `pnpm --dir services/api test:e2e test/docs/dbml.e2e-spec.ts` (base levantada); 5) `openspec validate --all`.
+  - Depende de: 15.2, 15.3.
+
 ## Cobertura
 
 ### Piezas del design → tarea
