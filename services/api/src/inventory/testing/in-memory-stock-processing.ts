@@ -59,6 +59,13 @@ const copyReservation = (reservation: StockReservation): StockReservation =>
 
 const LIVE_OR_SOLD = ['ACTIVE', 'FROZEN', 'SOLD'];
 
+// RESERVE lleva titular y línea; los demás los toman de la fila de la reserva (D2).
+function holderOf(command: ReservationCommand, row: StockReservation | null = null) {
+  const holderRef = command.holderRef ?? row?.holderRef;
+  const lineNo = command.lineNo ?? row?.lineNo;
+  return { holderRef: holderRef!.value, lineNo: lineNo! };
+}
+
 // Fake en memoria del puerto de procesamiento. Las reglas de orden y de reintento son las mismas que
 // la prueba de contrato exige a la implementación con Postgres.
 export class InMemoryStockProcessing implements StockCommandProcessingPort {
@@ -126,11 +133,17 @@ export class InMemoryStockProcessing implements StockCommandProcessingPort {
   ): ProcessedCommand {
     const state = this.reservationState(command);
     const decision = decide(copyReservationCommand(command), state, now, this.settings);
-    if (command.type !== 'RESERVE') throw new Error('pendiente: tareas 5.10 a 5.12');
+    if (command.type === 'EXPIRE' || command.type === 'SELL')
+      throw new Error('pendiente: tareas 5.11 y 5.12');
     const level = this.levelAfter(state.level, decision);
     this.commitReservation(command, decision, level, now);
-    const holder = { holderRef: command.holderRef!.value, lineNo: command.lineNo! };
-    if (decision.fact) this.publishReservation(decision, holder, level.available, now);
+    if (decision.fact)
+      this.publishReservation(
+        decision,
+        holderOf(command, decision.reservation),
+        level.available,
+        now
+      );
     const { reservation, outcome } = decision;
     return { kind: 'RESERVATION', command: copyReservationCommand(command), reservation, outcome };
   }

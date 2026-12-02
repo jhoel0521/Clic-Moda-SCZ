@@ -31,6 +31,14 @@ import {
 } from './inventory.rows.js';
 
 type Stock = { onHand: number; reserved: number };
+type Decided = { state: ReservationState; decision: ReservationDecision };
+
+const PRE_CLOSE = `
+  INSERT INTO stock_reservations
+    (id, variant_id, holder_ref, line_no, units, status, created_at, updated_at, resolved_at)
+  VALUES ($1, $2, NULL, NULL, 0, 'RELEASED', $3, $3, $3)
+  ON CONFLICT (id) DO NOTHING
+  RETURNING id`;
 
 type EventFactory = (
   input: ReservationEventInput,
@@ -78,6 +86,8 @@ export class ReservationCommandHandler {
     switch (command.type) {
       case 'RESERVE':
         return this.reserve(manager, command, { state, decision }, now);
+      case 'RELEASE':
+        return this.release(manager, command, { state, decision, decide }, now);
       default:
         throw new Error('pendiente: tareas 5.10 a 5.12');
     }
@@ -134,6 +144,79 @@ export class ReservationCommandHandler {
       await this.publish(manager, decision, holder, stock.onHand - stock.reserved, now);
     }
     return this.processed(command, decision);
+  }
+
+  // Sin fila, cierre previo (D2): la fila RELEASED de 0 unidades se inserta solo si no existe.
+  private async release(
+    manager: EntityManager,
+    command: ReservationCommand,
+    { state, decision, decide }: Decided & { decide: ReservationDecider },
+    now: Date
+  ): Promise<ProcessedCommand> {
+    if (state.reservation) return this.closeRow(manager, command, { state, decision }, now);
+    const inserted: unknown[] = await manager.query(PRE_CLOSE, [
+      command.reservationId.value,
+      command.variantId.value,
+      now,
+    ]);
+    if (inserted.length > 0) {
+      await this.resolveCommand(manager, command, decision, now);
+      return this.processed(command, decision);
+    }
+    const rows: ReservationRow[] = await manager.query(
+      'SELECT * FROM stock_reservations WHERE id = $1 FOR UPDATE',
+      [command.reservationId.value]
+    );
+    const current = { ...state, reservation: toReservation(rows[0] as ReservationRow) };
+    const redecided = decide(command, current, now, this.settings);
+    return this.closeRow(manager, command, { state: current, decision: redecided }, now);
+  }
+
+  // Un comando sobre una fila existente: si se aplica, devuelve sus unidades y la cierra.
+  private async closeRow(
+    manager: EntityManager,
+    command: ReservationCommand,
+    { state, decision }: Decided,
+    now: Date
+  ): Promise<ProcessedCommand> {
+    const row = decision.reservation as StockReservation;
+    const stock =
+      decision.outcome === 'APPLIED'
+        ? await this.returnUnits(manager, command, -decision.reservedDelta, now)
+        : { onHand: state.level.onHand, reserved: state.level.reserved };
+    if (decision.write === 'UPDATE') await this.closeReservation(manager, row);
+    await this.resolveCommand(manager, command, decision, now);
+    if (decision.fact) {
+      const holder = { holderRef: row.holderRef!.value, lineNo: row.lineNo! };
+      await this.publish(manager, decision, holder, stock.onHand - stock.reserved, now);
+    }
+    return this.processed(command, decision);
+  }
+
+  // Devuelve las unidades de la fila; sin fila afectada (reservadas incoherentes), es un error (D2).
+  private async returnUnits(
+    manager: EntityManager,
+    command: ReservationCommand,
+    units: number,
+    now: Date
+  ): Promise<Stock> {
+    const updated = rowsOf<{ on_hand: number; reserved: number }>(
+      await manager.query(
+        `UPDATE stock_levels SET reserved = reserved - $2, updated_at = $3
+         WHERE variant_id = $1 AND reserved >= $2 RETURNING on_hand, reserved`,
+        [command.variantId.value, units, now]
+      )
+    );
+    const row = updated[0];
+    if (!row) throw new Error('Las reservadas no alcanzan para devolver la reserva');
+    return { onHand: row.on_hand, reserved: row.reserved };
+  }
+
+  private async closeReservation(manager: EntityManager, row: StockReservation): Promise<void> {
+    await manager.query(
+      'UPDATE stock_reservations SET status = $2, resolved_at = $3, updated_at = $4 WHERE id = $1',
+      [row.id.value, row.status, row.resolvedAt, row.updatedAt]
+    );
   }
 
   // Aparta solo si alcanza el disponible; sin fila afectada, es un error (D2).

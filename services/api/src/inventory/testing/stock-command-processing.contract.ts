@@ -666,10 +666,183 @@ function reserveCases(make: ReservationFactory): void {
   reserveRejectedEventCases(make);
 }
 
+// Encola un comando de reserva ya armado y procesa el siguiente de la cola.
+async function processOne(
+  world: ReservationProcessingWorld,
+  command: ReservationCommand,
+  now: Date = T0
+) {
+  await world.reservationCommands.enqueueAll([command]);
+  return world.processing.processNext(decide, now);
+}
+
+const releaseOf = (variantId: VariantId, reservationId: ReservationId, units = 1) =>
+  ReservationCommand.release({ reservationId, variantId, units }, T0);
+
+// Una fila sembrada en ese estado, con las reservadas coherentes (3 físicas, 1 reservada).
+async function seededIn(world: ReservationProcessingWorld, status: ReservationStatus) {
+  const variantId = await world.newVariant();
+  await world.setLevel(variantId, 3, 1);
+  const row = reservationIn(variantId, status);
+  await world.seedReservation(row);
+  return { variantId, row };
+}
+
+function releaseStateCases(make: ReservationFactory): void {
+  it('sin fila: cierre previo RELEASED con 0 unidades y sin titular, APPLIED y sin evento', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    const reservationId = ReservationId.generate();
+    const result = await processOne(world, releaseOf(variantId, reservationId));
+
+    expect(outcomeOf(result)).toEqual(['RESERVATION', 'APPLIED', null]);
+    const row = await world.reservationOf(reservationId.value);
+    expect([row?.status, row?.units, row?.holderRef, row?.lineNo]).toEqual([
+      'RELEASED',
+      0,
+      null,
+      null,
+    ]);
+    expect(await world.eventsOfAggregate(reservationId.value)).toEqual([]);
+  });
+}
+
+function releaseLiveCases(make: ReservationFactory): void {
+  it.each(['ACTIVE', 'FROZEN'] as const)(
+    'una %s queda RELEASED y devuelve sus unidades',
+    async (status) => {
+      const world = await make();
+      const { variantId, row } = await seededIn(world, status);
+      const result = await processOne(world, releaseOf(variantId, row.id));
+
+      expect(outcomeOf(result)).toEqual(['RESERVATION', 'APPLIED', null]);
+      expect((await world.reservationOf(row.id.value))?.status).toBe('RELEASED');
+      expect(await world.levelOf(variantId)).toEqual({ onHand: 3, reserved: 0 });
+      expect(await typesOf(world, row.id.value)).toEqual(['reservation.released']);
+    }
+  );
+}
+
+function releaseClosedCases(make: ReservationFactory): void {
+  it.each(['SOLD', 'RELEASED', 'EXPIRED', 'REJECTED'] as const)(
+    'una %s no cambia: NOT_APPLICABLE, stock igual y sin evento',
+    async (status) => {
+      const world = await make();
+      const { variantId, row } = await seededIn(world, status);
+      const result = await processOne(world, releaseOf(variantId, row.id));
+
+      expect(outcomeOf(result)).toEqual(['RESERVATION', 'REJECTED', 'NOT_APPLICABLE']);
+      expect((await world.reservationOf(row.id.value))?.status).toBe(status);
+      expect(await world.levelOf(variantId)).toEqual({ onHand: 3, reserved: 1 });
+      expect(await world.eventsOfAggregate(row.id.value)).toEqual([]);
+    }
+  );
+}
+
+function releaseUnitsCases(make: ReservationFactory): void {
+  it('las unidades salen de la fila: un RELEASE de 2 para una ACTIVE de 1 baja las reservadas en 1', async () => {
+    const world = await make();
+    const { variantId, row } = await seededIn(world, 'ACTIVE');
+    await processOne(world, releaseOf(variantId, row.id, 2));
+
+    expect(await world.levelOf(variantId)).toEqual({ onHand: 3, reserved: 0 });
+  });
+
+  it('un pedido cancelado libera su par: RELEASED, reservadas −1, APPLIED y reservation.released', async () => {
+    const world = await make();
+    const { variantId, row } = await seededIn(world, 'ACTIVE');
+    const result = await processOne(world, releaseOf(variantId, row.id));
+
+    expect([result?.command.status, (await world.reservationOf(row.id.value))?.status]).toEqual([
+      'APPLIED',
+      'RELEASED',
+    ]);
+    expect((await world.levelOf(variantId))?.reserved).toBe(0);
+    expect(await typesOf(world, row.id.value)).toEqual(['reservation.released']);
+  });
+}
+
+function releaseOrderCases(make: ReservationFactory): void {
+  it('un RELEASE que llega antes que su RESERVE: cierre previo y el RESERVE no aparta nada', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    await world.setLevel(variantId, 2, 0);
+    const reservationId = ReservationId.generate();
+    const release = await processOne(world, releaseOf(variantId, reservationId));
+    const reserve = await processOne(world, reserveCommand(variantId, { reservationId }));
+
+    expect([release?.command.status, outcomeOf(reserve)]).toEqual([
+      'APPLIED',
+      ['RESERVATION', 'REJECTED', 'NOT_APPLICABLE'],
+    ]);
+    const row = await world.reservationOf(reservationId.value);
+    expect([row?.status, row?.units]).toEqual(['RELEASED', 0]);
+    expect(await world.levelOf(variantId)).toEqual({ onHand: 2, reserved: 0 });
+    expect(await world.eventsOfAggregate(reservationId.value)).toEqual([]);
+  });
+}
+
+function releaseMovementCases(make: ReservationFactory): void {
+  it('reservar y liberar un par sube y baja las reservadas sin crear movimiento', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    await world.setLevel(variantId, 2, 0);
+    const reservationId = ReservationId.generate();
+    await processOne(world, reserveCommand(variantId, { reservationId }));
+    expect((await world.levelOf(variantId))?.reserved).toBe(1);
+    await processOne(world, releaseOf(variantId, reservationId));
+
+    expect(await world.levelOf(variantId)).toEqual({ onHand: 2, reserved: 0 });
+    expect(await world.movementsOf(variantId)).toEqual([]);
+  });
+}
+
+// Procesa el comando con el reloj avanzando una hora entre intentos, hasta agotarlos.
+async function exhaust(world: ReservationProcessingWorld, command: ReservationCommand) {
+  await world.reservationCommands.enqueueAll([command]);
+  let result = null;
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    result = await world.processing.processNext(decide, later(attempt * 3_600_000));
+  }
+  return result;
+}
+
+// Una ACTIVE de 1 par en una variante cuyas reservadas se pusieron a mano en 0.
+async function outOfStep(world: ReservationProcessingWorld) {
+  const variantId = await world.newVariant();
+  const row = reservationIn(variantId, 'ACTIVE');
+  await world.seedReservation(row);
+  await world.setLevel(variantId, 3, 0);
+  return { variantId, row };
+}
+
+function releaseOutOfStepCases(make: ReservationFactory): void {
+  it('con las reservadas incoherentes, el RELEASE se agota sin tocar el stock ni la reserva', async () => {
+    const world = await make();
+    const { variantId, row } = await outOfStep(world);
+    const result = await exhaust(world, releaseOf(variantId, row.id));
+
+    expect(outcomeOf(result)).toEqual(['RESERVATION', 'REJECTED', 'PROCESSING_FAILED']);
+    expect(await world.levelOf(variantId)).toEqual({ onHand: 3, reserved: 0 });
+    expect((await world.reservationOf(row.id.value))?.status).toBe('ACTIVE');
+  });
+}
+
+function releaseCases(make: ReservationFactory): void {
+  releaseStateCases(make);
+  releaseLiveCases(make);
+  releaseClosedCases(make);
+  releaseUnitsCases(make);
+  releaseOrderCases(make);
+  releaseMovementCases(make);
+  releaseOutOfStepCases(make);
+}
+
 // Suite de contrato de los comandos de reserva sobre el puerto de procesamiento.
 export function reservationProcessingContract(label: string, make: ReservationFactory): void {
   describe(`StockCommandProcessingPort, comandos de reserva: ${label}`, () => {
     reserveCases(make);
     laneCases(make);
+    releaseCases(make);
   });
 }
