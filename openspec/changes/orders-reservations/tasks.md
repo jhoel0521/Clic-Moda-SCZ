@@ -45,7 +45,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
 
 ## 0. Soporte de pruebas
 
-- [ ] 0.1 [infrastructure] Volver a registrar los suscriptores tras vaciar la base y apagar el barrido en las pruebas.
+- [x] 0.1 [infrastructure] Volver a registrar los suscriptores tras vaciar la base y apagar el barrido en las pruebas.
   - Archivos: crea `services/api/test/support/events.ts` y `services/api/test/support/harness.e2e-spec.ts`. Modifica `services/api/test/support/test-db.ts` (función `useTestDatabase`), `services/api/test/support/identity.ts` (función `resetDatabase`, líneas 19-21) y `services/api/test/support/http.ts` (función `resetCatalog`, al final).
   - Hace:
     - `registerSubscribersAgain(app: INestApplication): Promise<void>` en `events.ts`: `await app.get<EventDeliveriesPort>(EVENT_DELIVERIES).registerSubscribers(app.get(EventSubscriberRegistry).names(), new Date())`. Motivo: `truncateAll` y `resetCatalog` vacían `event_subscribers`, y `EventOutbox.publish` solo crea entregas para las filas que existen (design, Context «Soporte de pruebas»; D7 «Registro de suscriptores al arrancar»).

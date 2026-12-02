@@ -6,6 +6,7 @@ import type { App } from 'supertest/types.js';
 import { AppModule } from '../../src/app.module.js';
 import { Role } from '../../src/identity/domain/value-objects/role.vo.js';
 import { reseedMovementTypes } from './db.js';
+import { registerSubscribersAgain } from './events.js';
 import { resetDatabase, seedStaff, STAFF_PASSWORD } from './identity.js';
 
 export interface StaffTokens {
@@ -78,4 +79,5 @@ export async function resetCatalog(app: INestApplication<App>): Promise<void> {
   await dataSource.query(`TRUNCATE ${tables} CASCADE`);
   await dataSource.query('TRUNCATE "movement_types" CASCADE');
   await reseedMovementTypes(dataSource);
+  await registerSubscribersAgain(app);
 }
