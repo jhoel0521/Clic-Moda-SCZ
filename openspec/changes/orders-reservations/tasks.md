@@ -1159,7 +1159,7 @@ En las e2e de este grupo cada `it` tiene un plazo de 30 000 ms, y la app arranca
   - Verifica: 1) `pnpm --dir services/api test src/orders/infrastructure/events/reservation-events.subscriber.spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/reservation-events-subscriber.e2e-spec.ts` (base levantada); 3) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts`; 4) el cierre.
   - Depende de: 11.9, 4.4, 3.1.
 
-- [ ] 12.3 [infrastructure] Ayudas de prueba para llevar un pedido a un estado.
+- [x] 12.3 [infrastructure] Ayudas de prueba para llevar un pedido a un estado.
   - Archivos: crea `services/api/test/support/orders.ts` y `services/api/test/orders/order-helpers.e2e-spec.ts`.
   - Hace: `placeTestOrder(app, { lines, source?, phone?, key? })` crea un pedido con `PlaceOrderUseCase` (clave aleatoria si no llega) y devuelve su id; `bringOrderTo(app, orderId, status)` lo avanza con los casos de uso, `drainAll` y `expireNow`: `RESERVED` (`drainAll`), `CONFIRMING` (`ConfirmPaymentUseCase` con `maxWaitMs: 0`, sin `drainAll`), `PAID` (`CONFIRMING` y `drainAll`), `EXPIRED` (`RESERVED` y `expireNow` con su reserva, `drainAll`), `CANCELLED` (`CancelOrderUseCase`). Las dos usan la hora de `CLOCK`.
   - Pruebas: `order-helpers.e2e-spec.ts` lleva un pedido a cada uno de los cinco estados y comprueba el estado.
