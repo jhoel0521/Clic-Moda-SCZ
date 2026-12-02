@@ -811,7 +811,7 @@ En este grupo, las pruebas de conciliación usan una ayuda de prueba `orderIn(st
   - Verifica: 1) `pnpm --dir services/api test src/orders/domain`; 2) el cierre.
   - Depende de: 8.1.
 
-- [ ] 8.4 [domain] `Order` al crearse, `OrderLine`, `ReservationSnapshot` y el puerto `OrdersRepository`.
+- [x] 8.4 [domain] `Order` al crearse, `OrderLine`, `ReservationSnapshot` y el puerto `OrdersRepository`.
   - Archivos: crea `services/api/src/orders/domain/entities/order-line.ts`, `services/api/src/orders/domain/entities/order.entity.ts`, `services/api/src/orders/domain/reservation-snapshot.ts`, `services/api/src/orders/domain/orders.repository.port.ts` y `services/api/src/orders/domain/entities/order.entity.spec.ts`.
   - Hace (D6 «Líneas», «Métodos de `Order`», tabla de acciones, fila «Crear»; «Puertos nuevos y firmas»):
     - `OrderLine`: `{ lineNo; variantId; sku; units; priceCents; reservationId; status: LineStatus; rejectReason: OrderRejectReason | null }`. `advanceTo(status, reservationId?, rejectReason?)` solo avanza (D6 «Líneas»): `REQUESTED`, después `ACTIVE`, después `RELEASED`, `EXPIRED` o `REJECTED`; desde `REQUESTED` puede saltar a cualquiera; a `SOLD` se llega desde cualquiera (con el `reservationId` vendido); `SOLD` nunca retrocede. Devuelve `false` si no avanza. `restartWith(reservationId)` deja la línea `REQUESTED` con una reserva nueva; es la única excepción y solo la usa el intento nuevo.
