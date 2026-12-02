@@ -88,6 +88,7 @@ const CATALOG_TABLES = [
   'product_variants',
   'products',
   'categories',
+  'customers', // no referencia a ninguna tabla listada: sin nombrarla sobrevive al CASCADE
 ];
 
 // Vacía solo las tablas de catálogo e inventario (conserva usuarios y sesiones: iniciar sesión en

@@ -201,7 +201,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
   - Verifica: 1) `pnpm --dir services/api test:e2e test/inventory/reservation-migrations.e2e-spec.ts` (base levantada); 2) `pnpm --dir services/api test:e2e test/inventory/stock-migrations.e2e-spec.ts` (deshace por encima de esta migración; vuelve a correr MT «Existing data stays valid»); 3) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts`; 4) la suite completa `pnpm --dir services/api test:e2e`, para comprobar que `stock-migrations` pasa también después de las demás; 5) el cierre.
   - Depende de: ninguna.
 
-- [ ] 2.2 [infrastructure] Migración `1794900000002-CreateCustomers`.
+- [x] 2.2 [infrastructure] Migración `1794900000002-CreateCustomers`.
   - Archivos: crea `services/api/src/shared/infrastructure/database/migrations/1794900000002-CreateCustomers.ts` (`CreateCustomers1794900000002`) y `services/api/test/orders/order-migrations.e2e-spec.ts`. Modifica `services/api/test/support/http.ts` (arreglo `CATALOG_TABLES`, línea 59) y amplía `services/api/test/support/harness.e2e-spec.ts`.
   - Hace (D12 punto 2), con `import type` en la primera línea y arreglos `UP` y `DOWN`:
     - `customers`: `id uuid` (`PK_customers`); `phone character varying(16) NOT NULL` (`UQ_customers_phone`); `name character varying(80)` (nulo); `created_at` y `updated_at` (`timestamptz NOT NULL DEFAULT now()`).

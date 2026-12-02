@@ -37,6 +37,15 @@ describe('Registro de suscriptores tras vaciar la base', () => {
     expect(await registered('prueba.registro')).toBe(1);
   });
 
+  it('resetCatalog vacía customers', async () => {
+    app = await startApp();
+    const sql = 'INSERT INTO customers (id, phone) VALUES ($1, $2)';
+    await app.get(DataSource).query(sql, [randomUUID(), '59170000002']);
+    await resetCatalog(app);
+    const rows = await app.get(DataSource).query('SELECT count(*)::int AS n FROM customers');
+    expect(rows[0].n).toBe(0);
+  });
+
   it('useTestDatabase apaga el barrido y no espera', async () => {
     app = await startApp();
     expect(process.env.RESERVATION_SWEEPER).toBe('off');
