@@ -1226,7 +1226,7 @@ En este grupo, `controlador de pedidos` es `services/api/src/orders/infrastructu
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/carts-issue-api.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 13.1, 11.9, 1.2.
 
-- [ ] 13.3 [infrastructure] `POST /public/carts`: límite por IP.
+- [x] 13.3 [infrastructure] `POST /public/carts`: límite por IP.
   - Archivos: crea `services/api/test/orders/carts-limit-api.e2e-spec.ts`.
   - Hace (D9 «Límite por IP» e «IP de la clienta»): una app por configuración, con `startApp({ env: { CART_ISSUE_LIMIT: … } })`; la IP de la clienta se simula con `X-Forwarded-For` desde la misma máquina (supertest), que con `TRUST_PROXY` por defecto (`loopback`) es de confianza.
   - Pruebas: CC «Limit reached» (`CART_ISSUE_LIMIT: '2'`: la tercera emisión con `X-Forwarded-For: 203.0.113.7` recibe 429 y no crea carrito, y una con `203.0.113.8` emite); CC «Client IP behind the shop server» (`CART_ISSUE_LIMIT: '1'`: A, B y otra vez A dan 201, 201 y 429); CC «Login does not use the cart quota» (`CART_ISSUE_LIMIT: '2'`: 5 inicios de sesión fallidos desde la misma IP y después 2 carritos con 201); CC «Login limit unchanged» (`CART_ISSUE_LIMIT: '1'`: se agota la emisión, 6 inicios de sesión fallidos con el mismo correo y el sexto recibe 429, y un inicio correcto con otro correo entra).
