@@ -707,7 +707,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Verifica: 1) `pnpm --dir services/api test:e2e test/inventory/reservation-expiry.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 6.3, 0.3.
 
-- [ ] 6.6 [infrastructure] e2e: 100 reservas vencidas vuelven en un minuto.
+- [x] 6.6 [infrastructure] e2e: 100 reservas vencidas vuelven en un minuto.
   - Archivos: crea `services/api/test/inventory/many-overdue.e2e-spec.ts`.
   - Hace (D4 «Peor caso y pruebas de la puerta»): arranca con `startApp({ env: { STOCK_QUEUE_WORKER: 'on', RESERVATION_SWEEPER: 'on', RESERVATION_SWEEP_MS: '30000' } })`, con `beforeAll` de 60 000 ms; corre `resetCatalog(app)` antes de sembrar. No cambia el TTL: las reservas se siembran.
   - Pruebas: SR «Many overdue reservations return within a minute», con un plazo de 90 000 ms en el `it`:
