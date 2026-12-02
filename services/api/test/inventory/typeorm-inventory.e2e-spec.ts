@@ -217,13 +217,15 @@ function typesGuards(ctx: Ctx): void {
     it('el código y la clase no cambian y un tipo no se borra', async () => {
       await truncateAll(ctx.db());
 
-      const code = ctx.db().query("UPDATE movement_types SET code = 'OTRO' WHERE code = 'SALE'");
-      const kind = ctx.db().query("UPDATE movement_types SET kind = 'RECEIVE' WHERE code = 'SALE'");
-      const remove = ctx.db().query("DELETE FROM movement_types WHERE code = 'SALE'");
-
-      await expect(code).rejects.toThrow('no cambian');
-      await expect(kind).rejects.toThrow('no cambian');
-      await expect(remove).rejects.toThrow('se desactiva');
+      await expect(
+        ctx.db().query("UPDATE movement_types SET code = 'OTRO' WHERE code = 'SALE'")
+      ).rejects.toThrow('no cambian');
+      await expect(
+        ctx.db().query("UPDATE movement_types SET kind = 'RECEIVE' WHERE code = 'SALE'")
+      ).rejects.toThrow('no cambian');
+      await expect(
+        ctx.db().query("DELETE FROM movement_types WHERE code = 'SALE'")
+      ).rejects.toThrow('se desactiva');
     });
 
     it('un tipo de sistema no puede quedar inactivo', async () => {

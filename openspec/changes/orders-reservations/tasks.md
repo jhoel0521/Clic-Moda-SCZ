@@ -610,7 +610,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Verifica: 1) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: 5.13.
 
-- [ ] 5.15 [infrastructure] La prueba existente de tipos de movimiento no deja rechazos sin manejar.
+- [x] 5.15 [infrastructure] La prueba existente de tipos de movimiento no deja rechazos sin manejar.
   - Archivos: modifica `services/api/test/inventory/typeorm-inventory.e2e-spec.ts` (función `typesGuards`, caso «el código y la clase no cambian y un tipo no se borra»).
   - Hace: ese caso lanza tres consultas a la vez y espera sus rechazos de una en una, así que la segunda y la tercera pueden rechazar antes de tener quien las espere, y Vitest informa un error sin manejar aunque todas las pruebas pasen. Ocurría antes de este change, en unas 3 de cada 4 corridas, y puede hacer fallar `pnpm check:full`. Cada consulta se lanza y se espera en la misma sentencia, una detrás de otra: `await expect(ctx.db().query(…)).rejects.toThrow(…)`, con las mismas tres consultas y los mismos tres textos esperados (`'no cambian'`, `'no cambian'` y `'se desactiva'`). No cambia ninguna otra prueba.
   - Pruebas: el mismo caso, con las mismas tres afirmaciones.
