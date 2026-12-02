@@ -1,0 +1,151 @@
+import { randomUUID } from 'node:crypto';
+import { FakeClock } from '../../../shared/testing/fake-clock.js';
+import type { Order } from '../../domain/entities/order.entity.js';
+import {
+  OrderNotFoundError,
+  OrderTransitionConflictError,
+} from '../../domain/errors/order.errors.js';
+import type { OrderStatus } from '../../domain/value-objects/order-values.js';
+import { FakeOrderReservations } from '../../testing/fake-order-reservations.js';
+import { InMemoryOrdersRepository } from '../../testing/in-memory-orders.repository.js';
+import { InMemoryOrdersStore } from '../../testing/in-memory-orders-store.js';
+import {
+  BASE_TIME,
+  ORDER_ID,
+  orderIn,
+  resOf,
+  snap,
+  typesOf,
+  type LineSpec,
+  type OrderOptions,
+} from '../../testing/order-builders.js';
+import type { OrderSettings } from '../ports/order-settings.js';
+import { CancelOrderUseCase } from './cancel-order.use-case.js';
+import { GetOrderUseCase } from './get-order.use-case.js';
+
+const SETTINGS: OrderSettings = {
+  ...{ maxPairsPerCustomer: 2, settleWaitMs: 5000, settlePollMs: 100 },
+  ...{ reservingTimeoutSeconds: 120, cartMaxLines: 10, cartMaxUnits: 10, cartTtlSeconds: 86400 },
+};
+
+function setup() {
+  const store = new InMemoryOrdersStore();
+  const orders = new InMemoryOrdersRepository(store);
+  const clock = new FakeClock(BASE_TIME);
+  const reservations = new FakeOrderReservations(clock);
+  const cancel = new CancelOrderUseCase(orders, reservations, clock, SETTINGS);
+  const get = new GetOrderUseCase(orders, reservations);
+  return { store, orders, clock, reservations, cancel, get };
+}
+type World = ReturnType<typeof setup>;
+
+function seed(world: World, status: OrderStatus, lines: LineSpec[], options: OrderOptions = {}) {
+  const order = orderIn(status, lines, options);
+  world.store.orders.set(order.id, order);
+  return order;
+}
+
+const stored = async (world: World): Promise<Order> => (await world.orders.findById(ORDER_ID))!;
+const cancelIt = (world: World) => world.cancel.execute({ orderId: ORDER_ID });
+
+function cancelCases(): void {
+  it('OL «Cancel twice»: la segunda vez devuelve el pedido CANCELLED sin cambios', async () => {
+    const world = setup();
+    seed(world, 'RESERVED', ['ACTIVE']);
+    world.reservations.set(ORDER_ID, [snap(resOf(1), 1, 'ACTIVE')]);
+    const first = await cancelIt(world);
+    world.clock.advance(1000);
+    const second = await cancelIt(world);
+
+    expect(second).toEqual(first);
+    expect(second.status).toBe('CANCELLED');
+    expect(typesOf(world.store.published)).toEqual(['order.cancelled']);
+  });
+
+  it('OL «Cancel a paid order»: 409 y nada cambia', async () => {
+    const world = setup();
+    const before = seed(world, 'PAID', ['SOLD'], { paid: true });
+    world.reservations.set(ORDER_ID, [snap(resOf(1), 1, 'SOLD')]);
+    await expect(cancelIt(world)).rejects.toBeInstanceOf(OrderTransitionConflictError);
+
+    expect((await stored(world)).snapshot()).toEqual(before.snapshot());
+    expect(world.store.published).toEqual([]);
+  });
+}
+
+function reconcileFirstCases(): void {
+  it('OL «Cancel reconciles first»: pasa por EXPIRED con TTL y queda CANCELLED', async () => {
+    const world = setup();
+    seed(world, 'RESERVED', ['ACTIVE']);
+    world.reservations.set(ORDER_ID, [snap(resOf(1), 1, 'EXPIRED')]);
+    const result = await cancelIt(world);
+
+    expect(result).toMatchObject({ status: 'CANCELLED', expireReason: 'TTL' });
+    expect(typesOf(world.store.published)).toEqual(['order.expired', 'order.cancelled']);
+  });
+
+  it('OL «Cancel an order that reconciles to paid»: 409 y el pedido queda PAID', async () => {
+    const world = setup();
+    seed(world, 'CONFIRMING', ['ACTIVE'], { paid: true });
+    world.reservations.set(ORDER_ID, [snap(resOf(1), 1, 'SOLD')]);
+    await expect(cancelIt(world)).rejects.toBeInstanceOf(OrderTransitionConflictError);
+
+    expect((await stored(world)).status).toBe('PAID');
+    expect(typesOf(world.store.published)).toEqual(['order.paid']);
+  });
+}
+
+function readFailureCases(): void {
+  it('OL «Confirm and cancel when the reservation read fails» (cancelar): no cambia nada', async () => {
+    const world = setup();
+    seed(world, 'RESERVED', ['ACTIVE']);
+    world.reservations.failFor(ORDER_ID);
+    await expect(cancelIt(world)).rejects.toThrow(/falló/);
+
+    const after = await stored(world);
+    expect([after.status, after.paymentClaimedAt]).toEqual(['RESERVED', null]);
+    expect(world.store.published).toEqual([]);
+  });
+}
+
+function getCases(): void {
+  it('devuelve el pedido con el estado real de sus reservas', async () => {
+    const world = setup();
+    seed(world, 'RESERVED', ['ACTIVE']);
+    world.reservations.set(ORDER_ID, [snap(resOf(1), 1, 'ACTIVE')]);
+    const result = await world.get.execute({ orderId: ORDER_ID, onlyPaid: false });
+
+    expect(result).toMatchObject({ id: ORDER_ID, status: 'RESERVED' });
+    expect(result.lines[0]?.reservationStatus).toBe('ACTIVE');
+  });
+
+  it('OL «Dispatch reads an unpaid order»: con onlyPaid, un RESERVED da OrderNotFoundError', async () => {
+    const world = setup();
+    seed(world, 'RESERVED', ['ACTIVE']);
+    const queries = [ORDER_ID, randomUUID(), 'no-es-uuid'].map((orderId) => ({
+      orderId,
+      onlyPaid: orderId === ORDER_ID,
+    }));
+
+    for (const query of queries) {
+      await expect(world.get.execute(query)).rejects.toBeInstanceOf(OrderNotFoundError);
+    }
+  });
+}
+
+function paidCases(): void {
+  it('con onlyPaid, un pedido PAID se devuelve', async () => {
+    const world = setup();
+    seed(world, 'PAID', ['SOLD'], { paid: true });
+
+    expect((await world.get.execute({ orderId: ORDER_ID, onlyPaid: true })).status).toBe('PAID');
+  });
+}
+
+describe('CancelOrderUseCase y GetOrderUseCase', () => {
+  cancelCases();
+  reconcileFirstCases();
+  readFailureCases();
+  getCases();
+  paidCases();
+});

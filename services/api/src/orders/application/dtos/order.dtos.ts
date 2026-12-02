@@ -39,6 +39,17 @@ export interface ConfirmPaymentCommand {
   readonly maxWaitMs?: number;
 }
 
+// Comando de «Cancelar» (D6).
+export interface CancelOrderCommand {
+  readonly orderId: string;
+}
+
+// Consulta de un pedido. Con `onlyPaid` (Despacho), un pedido que no está PAID no existe (D11).
+export interface GetOrderQuery {
+  readonly orderId: string;
+  readonly onlyPaid: boolean;
+}
+
 // Una línea del resultado. `reservationStatus`, `expiresAt` y `frozenUntil` salen de la lectura de las
 // reservas del titular y son nulos si la reserva todavía no tiene fila.
 export interface OrderLineResult {
