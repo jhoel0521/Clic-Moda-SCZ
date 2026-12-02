@@ -15,9 +15,13 @@ interface CustomerRow {
 }
 
 // Una sola escritura: la unicidad del teléfono resuelve los registros simultáneos (D10).
+// `updated_at` solo cambia cuando se completa un nombre que faltaba.
 const REGISTER = `
   INSERT INTO customers (id, phone, name, created_at, updated_at) VALUES ($1, $2, $3, $4, $4)
-  ON CONFLICT (phone) DO UPDATE SET name = COALESCE(customers.name, EXCLUDED.name)
+  ON CONFLICT (phone) DO UPDATE SET
+    name = COALESCE(customers.name, EXCLUDED.name),
+    updated_at = CASE WHEN customers.name IS NULL AND EXCLUDED.name IS NOT NULL
+      THEN EXCLUDED.updated_at ELSE customers.updated_at END
   RETURNING id, phone, name, created_at, updated_at`;
 
 const FIND_BY_ID = `

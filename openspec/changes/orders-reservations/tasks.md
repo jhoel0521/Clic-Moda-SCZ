@@ -777,7 +777,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Verifica: 1) `pnpm --dir services/api test:e2e test/customers/typeorm-customers.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 7.2, 2.2.
 
-- [ ] 7.4 [infrastructure] Completar el nombre de una clienta actualiza `updated_at`.
+- [x] 7.4 [infrastructure] Completar el nombre de una clienta actualiza `updated_at`.
   - Archivos: modifica `services/api/src/customers/infrastructure/persistence/typeorm-customers.repository.ts` (la sentencia `REGISTER`), `services/api/src/customers/testing/in-memory-customers.repository.ts` y `services/api/src/customers/testing/customers-repository.contract.ts`.
   - Hace (D10): la sentencia de registro completa el nombre de una clienta que no lo tenía, pero deja `updated_at` como estaba. El `DO UPDATE` suma `updated_at = CASE WHEN customers.name IS NULL AND EXCLUDED.name IS NOT NULL THEN EXCLUDED.updated_at ELSE customers.updated_at END`. El fake hace lo mismo. Un registro repetido que no cambia nada deja `updated_at` igual.
   - Pruebas: casos nuevos del contrato de clientas, que corren en los dos lados: «completar el nombre actualiza updatedAt» (un registro sin nombre a una hora y otro con nombre una hora después: `updatedAt` es la segunda hora y `createdAt` sigue en la primera); «un registro repetido no cambia updatedAt» (con el nombre ya puesto, otro registro una hora después, con otro nombre y sin nombre: el nombre y `updatedAt` quedan igual).
