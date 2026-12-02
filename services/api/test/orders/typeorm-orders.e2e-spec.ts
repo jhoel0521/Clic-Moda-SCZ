@@ -12,6 +12,7 @@ import {
 import { cartsRepositoryContract } from '../../src/orders/testing/carts-repository.contract.js';
 import {
   ordersCreateContract,
+  ordersGuardContract,
   ordersModifyContract,
   type OrdersWorld,
 } from '../../src/orders/testing/orders-repository.contract.js';
@@ -50,9 +51,10 @@ async function ordersWorld(): Promise<OrdersWorld> {
   };
 }
 
-// Creación sin guardas: la búsqueda por clave y la repetición llegan con la tarea 11.4.
+// Creación completa y sus guardas, con los casos a la vez que prueban los candados de D8.
 function ordersCreate(): void {
-  ordersCreateContract('TypeORM + Postgres', ordersWorld, { replay: false });
+  ordersCreateContract('TypeORM + Postgres', ordersWorld);
+  ordersGuardContract('TypeORM + Postgres', ordersWorld);
 }
 
 // `modify` y las lecturas; incluye dos `modify` a la vez sobre la misma fila.

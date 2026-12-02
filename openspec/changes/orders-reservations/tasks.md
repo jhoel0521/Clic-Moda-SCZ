@@ -1080,7 +1080,7 @@ En este grupo, `módulo de pedidos` es `services/api/src/orders/orders.module.ts
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 11.2, 9.4.
 
-- [ ] 11.4 [infrastructure] `create` con candados, tope y consumo del código, y `findByIdempotencyKey`.
+- [x] 11.4 [infrastructure] `create` con candados, tope y consumo del código, y `findByIdempotencyKey`.
   - Archivos: modifica `services/api/src/orders/infrastructure/persistence/typeorm-orders.repository.ts` (`create` y `findByIdempotencyKey`) y amplía `services/api/test/orders/typeorm-orders.e2e-spec.ts`.
   - Hace (D8 «Orden de los pasos en `OrdersRepository.create`»), en la misma transacción y con una función privada por paso, de 25 líneas como máximo:
     1. `SELECT pg_advisory_xact_lock($1, hashtext($2))` con `NS_ORDER_IDEMPOTENCY` y la clave; busca la clave (`SELECT … FROM orders WHERE idempotency_key = $1`); misma huella devuelve `{ order, replayed: true }`, otra lanza `OrderIdempotencyConflictError`. Esa misma búsqueda, sin el candado, implementa en esta tarea `findByIdempotencyKey(key, requestHash)`: `null` sin fila, el pedido con sus líneas con la misma `request_hash` y `OrderIdempotencyConflictError` con otra; los casos de `keyCases` y `replayCases` la usan.

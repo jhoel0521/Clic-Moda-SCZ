@@ -1,9 +1,21 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
+import {
+  NS_ORDER_CUSTOMER,
+  NS_ORDER_IDEMPOTENCY,
+} from '../../../shared/infrastructure/database/advisory-locks.js';
 import { EventOutbox } from '../../../shared/infrastructure/events/event-outbox.js';
 import type { Order } from '../../domain/entities/order.entity.js';
-import { OrderNotFoundError } from '../../domain/errors/order.errors.js';
+import {
+  CartCodeConsumedError,
+  CartCodeExpiredError,
+  CartCodeNotFoundError,
+  OrderIdempotencyConflictError,
+  OrderNotFoundError,
+  PairLimitExceededError,
+} from '../../domain/errors/order.errors.js';
 import type { CreateGuard, OrdersRepository } from '../../domain/orders.repository.port.js';
+import type { CartCode } from '../../domain/value-objects/cart-code.vo.js';
 import {
   LINE_COLUMNS,
   ORDER_COLUMNS,
@@ -50,7 +62,19 @@ const FOR_RECONCILIATION = `
   SELECT id FROM orders WHERE status IN ('RESERVING','RESERVED','CONFIRMING')
     AND ($1::uuid IS NULL OR id > $1) ORDER BY id LIMIT $2`;
 
+// Pasos de `create` (D8). Los candados son de transacción: se sueltan al confirmar o deshacer.
+const LOCK = 'SELECT pg_advisory_xact_lock($1, hashtext($2))';
+const SELECT_BY_KEY = `SELECT ${ORDER_COLUMNS} FROM orders WHERE idempotency_key = $1`;
+const HELD_UNITS = `
+  SELECT COALESCE(SUM(l.units), 0)::int AS units FROM order_lines l JOIN orders o ON o.id = l.order_id
+  WHERE o.customer_id = $1 AND o.status IN ('RESERVING','RESERVED','CONFIRMING')`;
+const CONSUME_CODE = `
+  UPDATE carts SET consumed_at = $2, order_id = $3
+  WHERE code = $1 AND consumed_at IS NULL AND expires_at > $2`;
+const READ_CODE = 'SELECT consumed_at FROM carts WHERE code = $1';
+
 type Executor = DataSource | EntityManager;
+type Created = { order: Order; replayed: boolean };
 
 const isUuid = (id: string): boolean => UUID_FORMAT.test(id);
 
@@ -90,22 +114,25 @@ export class TypeOrmOrdersRepository implements OrdersRepository {
     private readonly outbox: EventOutbox
   ) {}
 
-  async create(
-    order: Order,
-    guard: CreateGuard,
-    _now: Date
-  ): Promise<{ order: Order; replayed: boolean }> {
-    if (guard.pairLimit !== null || guard.cartCode !== null) throw new Error('tarea 11.4');
-    await this.dataSource.transaction(async (manager) => {
+  // Todo en una transacción, en el orden de D8: la clave, el tope, el código y el guardado. El índice
+  // único de la clave es solo una red: si dispara, la transacción se deshace y el error sale tal cual.
+  async create(order: Order, guard: CreateGuard, now: Date): Promise<Created> {
+    return this.dataSource.transaction(async (manager): Promise<Created> => {
+      const { key, requestHash } = guard.idempotency;
+      await manager.query(LOCK, [NS_ORDER_IDEMPOTENCY, key]);
+      const known = await this.findByKey(manager, key, requestHash);
+      if (known) return { order: known, replayed: true };
+      if (guard.pairLimit !== null) await this.checkPairLimit(manager, order, guard.pairLimit);
+      if (guard.cartCode) await this.consumeCode(manager, guard.cartCode, order.id, now);
       await this.insertOrder(manager, order, guard);
       await this.insertLines(manager, order);
       await this.publishEvents(manager, order);
+      return { order, replayed: false };
     });
-    return { order, replayed: false };
   }
 
-  findByIdempotencyKey(_key: string, _requestHash: string): Promise<Order | null> {
-    throw new Error('no implementado');
+  findByIdempotencyKey(key: string, requestHash: string): Promise<Order | null> {
+    return this.findByKey(this.dataSource, key, requestHash);
   }
 
   // Bloquea la fila, aplica `fn`, guarda y publica en una transacción; si `fn` lanza, no queda nada.
@@ -142,6 +169,35 @@ export class TypeOrmOrdersRepository implements OrdersRepository {
     const params = [afterId, limit];
     const rows: { id: string }[] = await this.dataSource.query(FOR_RECONCILIATION, params);
     return rows.map((row) => row.id);
+  }
+
+  // Paso 1: sin fila, null; con la misma huella, el pedido; con otra, el conflicto.
+  private async findByKey(executor: Executor, key: string, hash: string): Promise<Order | null> {
+    const rows: OrderRow[] = await executor.query(SELECT_BY_KEY, [key]);
+    if (!rows.length) return null;
+    if (rows[0].request_hash !== hash) throw new OrderIdempotencyConflictError();
+    const lines: OrderLineRow[] = await executor.query(SELECT_LINES, [rows[0].id]);
+    return toOrder(rows[0], lines);
+  }
+
+  // Paso 2: con el candado de la clienta, sus pares en pedidos abiertos más los del pedido nuevo.
+  private async checkPairLimit(manager: EntityManager, order: Order, limit: number) {
+    await manager.query(LOCK, [NS_ORDER_CUSTOMER, order.customerId]);
+    const rows: { units: number }[] = await manager.query(HELD_UNITS, [order.customerId]);
+    const wanted = order.lines.reduce((total, line) => total + line.units, 0);
+    if (rows[0].units + wanted > limit) throw new PairLimitExceededError();
+  }
+
+  // Paso 3: consume el código solo si sigue vigente; si no, lee por qué y lanza su error.
+  private async consumeCode(manager: EntityManager, code: CartCode, orderId: string, now: Date) {
+    const params = [code.value, now, orderId];
+    // Con Postgres, `query` de un `UPDATE` devuelve `[filas, cantidad]`.
+    const [, count]: [unknown, number] = await manager.query(CONSUME_CODE, params);
+    if (count > 0) return;
+    const rows: { consumed_at: Date | null }[] = await manager.query(READ_CODE, [code.value]);
+    if (!rows.length) throw new CartCodeNotFoundError();
+    if (rows[0].consumed_at) throw new CartCodeConsumedError();
+    throw new CartCodeExpiredError();
   }
 
   // Inserta la fila del pedido y le asigna el número que dio la base.
