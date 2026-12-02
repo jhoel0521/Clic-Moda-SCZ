@@ -11,7 +11,14 @@ import type {
 import type { Ref } from '../value-objects/ref.vo.js';
 import type { ReservationSnapshot } from '../reservation-snapshot.js';
 import { OrderLine, type NewOrderLine } from './order-line.js';
-import { reconcileOrder, reconcileOrderWithoutRead } from './order-reconcile.js';
+import {
+  claim,
+  completeConfirmationChange,
+  confirmPaymentChange,
+  startAttemptChange,
+  type NewReservationIds,
+} from './order-confirm.js';
+import { reconcileOrder, reconcileOrderWithoutRead, type Change } from './order-reconcile.js';
 
 // Estado completo del pedido. Las funciones puras de las tareas de conciliación y de las acciones
 // reciben una copia y devuelven `{ props, events }`, así no tocan campos privados de `Order`.
@@ -56,6 +63,10 @@ export interface PlaceOrderInput {
 }
 
 export type EventFactory = (fields: OrderEventFields, at: Date) => OrderEvent;
+
+// Lo que decide «Confirmar pago»: terminar, conflicto, o congelar esas reservas (D6).
+export type ConfirmStep =
+  { kind: 'DONE' } | { kind: 'CONFLICT' } | { kind: 'FREEZE'; reservationIds: string[] };
 
 // Lo que devuelve `reconcile`: las filas leídas de una línea que el pedido no tiene.
 export interface ReconcileReport {
@@ -155,6 +166,61 @@ export class Order {
     this.touching(now, () => {
       const props = copyProps(this.props);
       this.apply(reconcileOrderWithoutRead(props, now, reservingTimeoutSeconds));
+    });
+  }
+
+  // Anota el pago si no estaba; nunca se borra.
+  claimPayment(by: string, now: Date): void {
+    this.change(now, (props) => {
+      const change: Change = { props, events: [] };
+      claim(change, by, now);
+      return { ...change, result: undefined };
+    });
+  }
+
+  // Paso 2 de «Confirmar pago». Quien llama concilia antes; no lanza (D6).
+  confirmPayment(
+    by: string,
+    snapshots: readonly ReservationSnapshot[],
+    now: Date,
+    newReservationIds: NewReservationIds
+  ): ConfirmStep {
+    const input = { by, snapshots, now, newReservationIds };
+    return this.change(now, (props) => confirmPaymentChange(props, input));
+  }
+
+  // Paso 4 de «Confirmar pago», con lo que devolvió el congelamiento.
+  completeConfirmation(
+    frozen: boolean,
+    frozenIds: readonly string[],
+    by: string,
+    snapshots: readonly ReservationSnapshot[],
+    now: Date,
+    newReservationIds: NewReservationIds
+  ): ConfirmStep {
+    const input = { by, snapshots, now, newReservationIds };
+    return this.change(now, (props) => completeConfirmationChange(props, frozen, frozenIds, input));
+  }
+
+  // Intento nuevo (pago tardío): `release` con las reservas de antes, ids nuevos y `order.placed`.
+  startAttempt(
+    snapshots: readonly ReservationSnapshot[],
+    now: Date,
+    newReservationIds: NewReservationIds
+  ): void {
+    this.change(now, (props) => {
+      const change: Change = { props, events: [] };
+      startAttemptChange(change, { snapshots, now, newReservationIds });
+      return { ...change, result: undefined };
+    });
+  }
+
+  // Corre una función pura sobre una copia del estado, dentro de `touching`.
+  private change<T>(now: Date, run: (props: OrderProps) => Change & { result: T }): T {
+    return this.touching(now, () => {
+      const { result, ...change } = run(copyProps(this.props));
+      this.apply(change);
+      return result;
     });
   }
 

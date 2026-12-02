@@ -866,7 +866,7 @@ En este grupo, las pruebas de conciliación usan una ayuda de prueba `orderIn(st
   - Verifica: 1) `pnpm --dir services/api test src/orders/domain/entities`; 2) el cierre.
   - Depende de: 8.7.
 
-- [ ] 8.9 [domain] «Confirmar pago» e intento nuevo.
+- [x] 8.9 [domain] «Confirmar pago» e intento nuevo.
   - Archivos: crea `services/api/src/orders/domain/entities/order-confirm.ts` y `services/api/src/orders/domain/entities/order-confirm.spec.ts`. Modifica `services/api/src/orders/domain/entities/order.entity.ts` (métodos y tipo `ConfirmStep`).
   - Hace (D6 «Métodos de `Order`», «Acciones de una persona», «Confirmar pago, paso a paso», «Caso abierto»); ningún método lanza: devuelven el resultado y el caso de uso lanza después de `modify`, para que se guarde lo conciliado. `newReservationIds: (lineNo: number) => string` da el id de la reserva nueva de cada línea; las pruebas pasan ids fijos:
     - `claimPayment(by, now)`: fija `paymentClaimedAt` y `paymentClaimedBy` si no estaban; nunca se borran.

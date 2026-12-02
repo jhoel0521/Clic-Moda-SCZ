@@ -1,0 +1,301 @@
+import {
+  at,
+  orderIn,
+  pulled,
+  snap,
+  typesOf,
+  BASE_TIME,
+  CUSTOMER_ID,
+  ORDER_ID,
+  PAYMENT_AT,
+  STAFF_ID,
+} from '../../testing/order-builders.js';
+import type { ReservationSnapshot } from '../reservation-snapshot.js';
+import { Order } from './order.entity.js';
+
+const BY = '44444444-4444-4444-8444-444444444444';
+const NOW = at(300);
+const TIMEOUT = 120;
+const newIds = (lineNo: number): string => `new-${lineNo}`;
+
+const reconcile = (order: Order, snapshots: ReservationSnapshot[], now = NOW) =>
+  order.reconcile(snapshots, now, now, TIMEOUT);
+
+const confirm = (order: Order, snapshots: ReservationSnapshot[] = [], now = NOW) =>
+  order.confirmPayment(BY, snapshots, now, newIds);
+
+const complete = (order: Order, frozen: boolean, ids: string[], now = NOW) =>
+  order.completeConfirmation(frozen, ids, BY, [], now, newIds);
+
+const ids = (event: Record<string, unknown>, key: 'lines' | 'release'): string[] =>
+  (event[key] as { reservationId: string }[]).map((ref) => ref.reservationId);
+
+function settledCases(): void {
+  it.each(['PAID', 'CONFIRMING'] as const)('en %s devuelve DONE sin anotar el pago', (status) => {
+    const order = orderIn(status, ['ACTIVE']);
+
+    expect(confirm(order)).toEqual({ kind: 'DONE' });
+    expect([order.paymentClaimedAt, order.status, pulled(order)]).toEqual([null, status, []]);
+  });
+}
+
+function closedCases(): void {
+  it.each(['CANCELLED', 'REJECTED'] as const)(
+    'OL «Confirm a closed order» (%s): CONFLICT con el pago anotado y PAYMENT_ON_CLOSED_ORDER',
+    (status) => {
+      const order = orderIn(status, ['RELEASED']);
+
+      expect(confirm(order)).toEqual({ kind: 'CONFLICT' });
+      expect([order.status, order.paymentClaimedBy, order.paymentClaimedAt]).toEqual([
+        status,
+        BY,
+        NOW,
+      ]);
+      expect(order.attentionReason).toBe('PAYMENT_ON_CLOSED_ORDER');
+      const events = pulled(order);
+      expect([typesOf(events), events[0].reason]).toEqual([
+        ['order.attention_required'],
+        'PAYMENT_ON_CLOSED_ORDER',
+      ]);
+    }
+  );
+}
+
+function reservingCases(): void {
+  it('OL «Confirm while still reserving»: anota el pago y al apartarse queda PAYMENT_TO_CONFIRM', () => {
+    const order = orderIn('RESERVING', ['REQUESTED']);
+
+    expect(confirm(order)).toEqual({ kind: 'DONE' });
+    expect([order.status, order.paymentClaimedBy]).toEqual(['RESERVING', BY]);
+    reconcile(order, [snap('res-1', 1, 'ACTIVE')], at(301));
+    expect([order.status, order.attentionReason]).toEqual(['RESERVED', 'PAYMENT_TO_CONFIRM']);
+  });
+}
+
+function reservedCases(): void {
+  it('OL «Reason cleared by a confirmation»: CONFIRMING sin motivo y con el primer pago', () => {
+    const options = { paid: true, attentionReason: 'PAYMENT_TO_CONFIRM' as const };
+    const order = orderIn('RESERVED', ['ACTIVE', 'SOLD'], options);
+
+    expect(confirm(order)).toEqual({ kind: 'FREEZE', reservationIds: ['res-1'] });
+    expect(complete(order, true, ['res-1'])).toEqual({ kind: 'DONE' });
+    expect([order.status, order.attentionReason, order.paymentClaimedAt]).toEqual([
+      'CONFIRMING',
+      null,
+      PAYMENT_AT,
+    ]);
+  });
+
+  it('OL «Other reservations after freezing» (dominio): DONE sin order.payment_confirmed', () => {
+    const order = orderIn('RESERVED', ['ACTIVE'], { paid: true });
+
+    expect(complete(order, true, ['res-other'])).toEqual({ kind: 'DONE' });
+    expect([order.status, pulled(order)]).toEqual(['RESERVED', []]);
+  });
+}
+
+function failedFreezeCases(): void {
+  it('congelamiento fallido con las mismas reservas: pago tardío', () => {
+    const order = orderIn('RESERVED', ['ACTIVE'], { paid: true });
+
+    expect(complete(order, false, ['res-1'])).toEqual({ kind: 'DONE' });
+    expect([order.status, order.attempt, order.lines[0].reservationId]).toEqual([
+      'RESERVING',
+      2,
+      'new-1',
+    ]);
+    expect(typesOf(pulled(order))).toEqual(['order.placed']);
+  });
+
+  it('congelamiento fallido con otras reservas vigentes: DONE sin cambiar', () => {
+    const order = orderIn('RESERVED', ['ACTIVE'], { paid: true });
+
+    expect(complete(order, false, ['res-other'])).toEqual({ kind: 'DONE' });
+    expect([order.status, order.attempt, pulled(order)]).toEqual(['RESERVED', 1, []]);
+  });
+
+  it('OL «Freezing fails because another confirmation finished» (dominio): sin intento nuevo', () => {
+    const order = orderIn('CONFIRMING', ['ACTIVE'], { paid: true });
+
+    expect(complete(order, false, ['res-1'])).toEqual({ kind: 'DONE' });
+    expect([order.status, order.attempt, pulled(order)]).toEqual(['CONFIRMING', 1, []]);
+  });
+}
+
+function expiredCases(): void {
+  it('OL «Reason cleared by a new attempt» (dominio): RESERVING sin motivos', () => {
+    const options = {
+      expireReason: 'SALE_NOT_APPLIED' as const,
+      attentionReason: 'SALE_NOT_APPLIED' as const,
+    };
+    const order = orderIn('EXPIRED', ['EXPIRED'], { paid: true, ...options });
+
+    expect(confirm(order, [snap('res-1', 1, 'EXPIRED')])).toEqual({ kind: 'DONE' });
+    expect([order.status, order.attentionReason, order.expireReason]).toEqual([
+      'RESERVING',
+      null,
+      null,
+    ]);
+    expect([order.attempt, order.statusSince]).toEqual([2, NOW]);
+  });
+}
+
+function releaseCases(): void {
+  it('OL «Release of a new attempt» (dominio): lines solo la línea 2 y release solo la ACTIVE anterior', () => {
+    const order = orderIn('EXPIRED', ['SOLD', 'EXPIRED'], { paid: true });
+    const read = [
+      snap('res-1', 1, 'SOLD'),
+      snap('res-2', 2, 'EXPIRED'),
+      snap('res-2a', 2, 'ACTIVE'),
+    ];
+    confirm(order, read);
+
+    const [placed] = pulled(order);
+    expect([placed.type, ids(placed, 'lines'), ids(placed, 'release')]).toEqual([
+      'order.placed',
+      ['new-2'],
+      ['res-2a'],
+    ]);
+  });
+}
+
+function startAttemptCases(): void {
+  it('startAttempt usa los ids que da newReservationIds', () => {
+    const order = orderIn('RESERVED', ['ACTIVE', 'ACTIVE'], { paid: true });
+    order.startAttempt([], NOW, (lineNo) => `fixed-${lineNo}`);
+
+    expect(order.lines.map((line) => [line.reservationId, line.status])).toEqual([
+      ['fixed-1', 'REQUESTED'],
+      ['fixed-2', 'REQUESTED'],
+    ]);
+    const [placed] = pulled(order);
+    expect([ids(placed, 'lines'), ids(placed, 'release')]).toEqual([
+      ['fixed-1', 'fixed-2'],
+      ['res-1', 'res-2'],
+    ]);
+  });
+}
+
+// Pedido de 2 líneas CONFIRMING cuya línea 1 se vendió y la venta de la línea 2 falló.
+function partiallySold(): Order {
+  const order = orderIn('CONFIRMING', ['ACTIVE', 'ACTIVE'], { paid: true });
+  reconcile(order, [snap('res-1', 1, 'SOLD'), snap('res-2', 2, 'FROZEN', { saleFailed: true })]);
+  return order;
+}
+
+function partialSaleCases(): void {
+  it('OL «Partial sale then late payment» (dominio): el intento nuevo solo aparta la línea 2', () => {
+    const order = partiallySold();
+    confirm(order, [snap('res-1', 1, 'SOLD'), snap('res-2', 2, 'RELEASED')], at(310));
+    const second = [
+      snap('res-1', 1, 'SOLD'),
+      snap('res-2', 2, 'RELEASED'),
+      snap('new-2', 2, 'ACTIVE'),
+    ];
+    reconcile(order, second, at(320));
+    expect([order.status, order.attentionReason]).toEqual(['RESERVED', 'PAYMENT_TO_CONFIRM']);
+
+    expect(confirm(order, second, at(330))).toEqual({ kind: 'FREEZE', reservationIds: ['new-2'] });
+    complete(order, true, ['new-2'], at(330));
+    reconcile(order, [snap('res-1', 1, 'SOLD'), snap('new-2', 2, 'SOLD')], at(340));
+
+    expect(order.status).toBe('PAID');
+    const events = pulled(order);
+    const placed = events.filter((event) => event.type === 'order.placed');
+    const confirmed = events.filter((event) => event.type === 'order.payment_confirmed');
+    expect([ids(placed[0], 'lines'), ids(confirmed[0], 'lines')]).toEqual([['new-2'], ['new-2']]);
+  });
+}
+
+// Un pedido de 2 líneas recién creado con `Order.place`.
+function placed(): Order {
+  const line = (lineNo: number) => ({
+    lineNo,
+    variantId: `variant-${lineNo}`,
+    sku: `SKU-${lineNo}`,
+    units: lineNo,
+    priceCents: 10000,
+    reservationId: `res-${lineNo}`,
+  });
+  const base = { id: ORDER_ID, customerId: CUSTOMER_ID, source: 'STAFF' as const, ref: null };
+  const context = { deliveryMode: 'PICKUP' as const, recipientName: null, cartCode: null };
+  return Order.place(
+    { ...base, ...context, createdBy: STAFF_ID, lines: [line(1), line(2)] },
+    BASE_TIME
+  );
+}
+
+function shapeCases(): void {
+  it('OL «Shape of order.placed and order.payment_confirmed» (dominio)', () => {
+    const order = placed();
+    reconcile(order, [snap('res-1', 1, 'ACTIVE'), snap('res-2', 2, 'ACTIVE')], at(1));
+    confirm(order, [], at(2));
+    complete(order, true, ['res-1', 'res-2'], at(2));
+    order.assignNumber(7);
+
+    const events = pulled(order);
+    const refs = [
+      { reservationId: 'res-1', lineNo: 1, variantId: 'variant-1', units: 1 },
+      { reservationId: 'res-2', lineNo: 2, variantId: 'variant-2', units: 2 },
+    ];
+    expect([events[0].lines, events[0].release]).toEqual([refs, []]);
+    const confirmed = events.find((event) => event.type === 'order.payment_confirmed');
+    expect([confirmed?.lines, confirmed?.confirmedBy]).toEqual([refs, BY]);
+  });
+}
+
+function statusSinceCases(): void {
+  it('OL «Each change sets statusSince»: cada cambio fija su hora', () => {
+    const order = orderIn('RESERVING', ['REQUESTED']);
+    reconcile(order, [snap('res-1', 1, 'ACTIVE')], at(1));
+    expect([order.status, order.statusSince]).toEqual(['RESERVED', at(1)]);
+
+    confirm(order, [snap('res-1', 1, 'ACTIVE')], at(300));
+    complete(order, true, ['res-1'], at(300));
+    expect([order.status, order.statusSince]).toEqual(['CONFIRMING', at(300)]);
+
+    reconcile(order, [snap('res-1', 1, 'SOLD')], at(302));
+    expect([order.status, order.statusSince]).toEqual(['PAID', at(302)]);
+  });
+}
+
+function updatedAtCases(): void {
+  it('los métodos de pago mueven updatedAt solo si cambian algo', () => {
+    const order = orderIn('RESERVING', ['REQUESTED']);
+    order.claimPayment(BY, at(10));
+    order.claimPayment(STAFF_ID, at(20));
+    expect([order.updatedAt, order.paymentClaimedAt, order.paymentClaimedBy]).toEqual([
+      at(10),
+      at(10),
+      BY,
+    ]);
+
+    const paid = orderIn('PAID', ['SOLD'], { paid: true });
+    confirm(paid, [], at(30));
+    expect(paid.updatedAt).toEqual(at(0));
+  });
+}
+
+describe('Order.confirmPayment: filas de «Confirmar pago»', () => {
+  settledCases();
+  closedCases();
+  reservingCases();
+  reservedCases();
+  expiredCases();
+  releaseCases();
+});
+
+describe('Order.completeConfirmation', () => {
+  failedFreezeCases();
+});
+
+describe('Order.startAttempt', () => {
+  startAttemptCases();
+  partialSaleCases();
+});
+
+describe('Order: forma de los eventos, statusSince y updatedAt', () => {
+  shapeCases();
+  statusSinceCases();
+  updatedAtCases();
+});
