@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 const port = z.coerce.number().int().min(1).max(65535);
 
-export const envSchema = z.object({
+const baseSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: port.default(10010),
   DB_HOST: z.string().min(1).default('localhost'),
@@ -30,6 +30,42 @@ export const envSchema = z.object({
   // Despachador de eventos: "off" lo apaga (los eventos quedan guardados y se entregan al encenderlo).
   EVENT_DISPATCHER: z.enum(['on', 'off']).default('on'),
   EVENT_DISPATCH_POLL_MS: z.coerce.number().int().min(20).max(10000).default(500),
+  // Segundos que una reserva vive sin confirmarse; debe ser mayor que ORDER_RESERVING_TIMEOUT_SECONDS.
+  RESERVATION_TTL_SECONDS: z.coerce.number().int().min(6).max(86400).default(1800),
+  // Segundos que se retiene una reserva mientras se confirma el pedido.
+  RESERVATION_CONFIRM_HOLD_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
+  // Barrido de reservas vencidas y conciliación de pedidos: "off" los apaga.
+  RESERVATION_SWEEPER: z.enum(['on', 'off']).default('on'),
+  // Espera en milisegundos entre barridos de reservas vencidas.
+  RESERVATION_SWEEP_MS: z.coerce.number().int().min(100).max(30000).default(15000),
+  // Pares máximos que una clienta puede tener apartados a la vez.
+  ORDER_MAX_PAIRS_PER_CUSTOMER: z.coerce.number().int().min(1).max(20).default(2),
+  // Milisegundos que crear y confirmar un pedido esperan al resultado antes de responder 202.
+  ORDER_SETTLE_WAIT_MS: z.coerce.number().int().min(0).max(15000).default(5000),
+  // Segundos que un pedido puede estar en RESERVING antes de vencer; menor que RESERVATION_TTL_SECONDS.
+  ORDER_RESERVING_TIMEOUT_SECONDS: z.coerce.number().int().min(5).max(3600).default(120),
+  // Líneas máximas por carrito.
+  CART_MAX_LINES: z.coerce.number().int().min(1).max(50).default(10),
+  // Unidades máximas por carrito.
+  CART_MAX_UNITS: z.coerce.number().int().min(1).max(50).default(10),
+  // Segundos de vida de un carrito.
+  CART_TTL_SECONDS: z.coerce.number().int().min(60).max(604800).default(86400),
+  // Códigos de carrito que una IP puede pedir en la ventana CART_ISSUE_WINDOW_SECONDS.
+  CART_ISSUE_LIMIT: z.coerce.number().int().min(1).max(1000).default(20),
+  // Ventana en segundos del límite de códigos de carrito.
+  CART_ISSUE_WINDOW_SECONDS: z.coerce.number().int().min(1).max(86400).default(600),
+  // Proxies de confianza para leer la IP de la clienta: saltos, true/false o lista de direcciones.
+  TRUST_PROXY: z.string().min(1).default('loopback'),
+});
+
+export const envSchema = baseSchema.superRefine((env, ctx) => {
+  if (env.ORDER_RESERVING_TIMEOUT_SECONDS >= env.RESERVATION_TTL_SECONDS) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['ORDER_RESERVING_TIMEOUT_SECONDS'],
+      message: 'ORDER_RESERVING_TIMEOUT_SECONDS debe ser menor que RESERVATION_TTL_SECONDS',
+    });
+  }
 });
 
 export type Env = z.infer<typeof envSchema>;

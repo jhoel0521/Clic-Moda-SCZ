@@ -22,6 +22,19 @@ const DEFAULTS = {
   STOCK_QUEUE_POLL_MS: 200,
   EVENT_DISPATCHER: 'on',
   EVENT_DISPATCH_POLL_MS: 500,
+  RESERVATION_TTL_SECONDS: 1800,
+  RESERVATION_CONFIRM_HOLD_SECONDS: 900,
+  RESERVATION_SWEEPER: 'on',
+  RESERVATION_SWEEP_MS: 15000,
+  ORDER_MAX_PAIRS_PER_CUSTOMER: 2,
+  ORDER_SETTLE_WAIT_MS: 5000,
+  ORDER_RESERVING_TIMEOUT_SECONDS: 120,
+  CART_MAX_LINES: 10,
+  CART_MAX_UNITS: 10,
+  CART_TTL_SECONDS: 86400,
+  CART_ISSUE_LIMIT: 20,
+  CART_ISSUE_WINDOW_SECONDS: 600,
+  TRUST_PROXY: 'loopback',
 };
 
 describe('envSchema: valores por defecto y obligatorios', () => {
@@ -62,5 +75,33 @@ describe('envSchema: autenticación', () => {
 
   it.each(['9', '21', 'abc'])('rechaza un AUTH_SCRYPT_LOG_N fuera de rango (%s)', (logN) => {
     expect(envSchema.safeParse({ ...base, AUTH_SCRYPT_LOG_N: logN }).success).toBe(false);
+  });
+});
+
+describe('envSchema: reservas y pedidos', () => {
+  const ok = (extra: Record<string, string>) => envSchema.safeParse({ ...base, ...extra }).success;
+
+  it.each([
+    ['30001', false],
+    ['99', false],
+    ['30000', true],
+    ['100', true],
+    ['150.5', false],
+  ])('RESERVATION_SWEEP_MS %s -> %s', (value, accepted) => {
+    expect(ok({ RESERVATION_SWEEP_MS: value })).toBe(accepted);
+  });
+
+  it.each([
+    ['0', true],
+    ['15001', false],
+  ])('ORDER_SETTLE_WAIT_MS %s -> %s', (value, accepted) => {
+    expect(ok({ ORDER_SETTLE_WAIT_MS: value })).toBe(accepted);
+  });
+
+  it.each([
+    ['1800', false],
+    ['1799', true],
+  ])('ORDER_RESERVING_TIMEOUT_SECONDS %s con el TTL por defecto -> %s', (value, accepted) => {
+    expect(ok({ ORDER_RESERVING_TIMEOUT_SECONDS: value })).toBe(accepted);
   });
 });

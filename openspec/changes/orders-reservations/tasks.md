@@ -96,7 +96,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
 
 ## 1. Configuración y piezas compartidas
 
-- [ ] 1.1 [shared] Variables nuevas del entorno.
+- [x] 1.1 [shared] Variables nuevas del entorno.
   - Archivos: modifica `services/api/src/shared/infrastructure/config/env.schema.ts` (objeto `envSchema`), `services/api/src/shared/infrastructure/config/env.schema.spec.ts` (constante `DEFAULTS` y casos nuevos) y `services/api/test/config.e2e-spec.ts` (lista `KEYS`, línea 11, y casos nuevos).
   - Hace: agrega las 13 variables de D12, cada una con un comentario de una línea (un valor fuera de rango, no entero o de otro tipo impide arrancar y el error nombra la variable). Además, un `.superRefine` del objeto exige `ORDER_RESERVING_TIMEOUT_SECONDS < RESERVATION_TTL_SECONDS`; si no, agrega un error cuyo mensaje nombra las dos variables (D12):
     - `RESERVATION_TTL_SECONDS: z.coerce.number().int().min(6).max(86400).default(1800)`.
