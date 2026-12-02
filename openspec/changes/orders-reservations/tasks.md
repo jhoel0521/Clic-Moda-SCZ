@@ -314,7 +314,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
   - Verifica: 1) `pnpm --dir services/api test src/inventory/domain/entities/reservation-command.entity.spec.ts src/inventory/domain/value-objects/expire-key.spec.ts`; 2) el cierre.
   - Depende de: 4.1.
 
-- [ ] 4.4 [domain] Eventos de reserva.
+- [x] 4.4 [domain] Eventos de reserva.
   - Archivos: crea `services/api/src/inventory/domain/events/reservation-events.ts` y `services/api/src/inventory/domain/events/reservation-events.spec.ts`.
   - Hace (D2 «Eventos de reserva»; Ubicación, `inventory` *domain*):
     - Constantes de tipo: `RESERVATION_ACTIVATED = 'reservation.activated'`, `RESERVATION_REJECTED = 'reservation.rejected'`, `RESERVATION_RELEASED = 'reservation.released'`, `RESERVATION_EXPIRED = 'reservation.expired'`, `RESERVATION_SOLD = 'reservation.sold'` y `RESERVATION_SALE_REJECTED = 'reservation.sale_rejected'`, con la unión `ReservationEventType`.
