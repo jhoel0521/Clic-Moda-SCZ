@@ -23,8 +23,12 @@ El sistema MUST garantizar siempre que las unidades físicas y las reservadas no
 - **WHEN** se pide retirar 5 unidades de una variante con 3 disponibles
 - **THEN** el sistema rechaza el movimiento, el stock queda igual y el motivo queda registrado
 
+#### Scenario: Count adjusted below the reserved units
+- **WHEN** Despacho ajusta a 1 unidad física una variante con 2 unidades reservadas
+- **THEN** el ajuste queda `REJECTED` con `BELOW_RESERVED` y el stock no cambia
+
 ### Requirement: Every stock change is a recorded movement
-Todo cambio de stock SHALL registrarse como un movimiento inmutable con tipo (ingreso, salida o ajuste), variante, cantidad, motivo obligatorio de 3 a 200 caracteres, operador y fecha y hora del servidor. El sistema MUST NOT permitir editar ni borrar movimientos. El stock actual MUST coincidir siempre con la suma de los movimientos aplicados.
+Todo cambio de las unidades físicas SHALL registrarse como un movimiento inmutable con tipo (ingreso, salida o ajuste), variante, cantidad, motivo obligatorio de 3 a 200 caracteres, operador y fecha y hora del servidor. El sistema MUST NOT permitir editar ni borrar movimientos. Las unidades físicas MUST coincidir siempre con la suma de los movimientos aplicados. Reservar, liberar y vencer una reserva cambian solo las unidades reservadas y no crean movimiento.
 
 #### Scenario: Receive merchandise
 - **WHEN** Despacho registra el ingreso de 12 unidades de una variante con motivo "Compra proveedor"
@@ -41,6 +45,10 @@ Todo cambio de stock SHALL registrarse como un movimiento inmutable con tipo (in
 #### Scenario: Ledger matches stock
 - **WHEN** se suman todos los movimientos aplicados de una variante
 - **THEN** el total es igual a sus unidades físicas
+
+#### Scenario: Reservation without a movement
+- **WHEN** se reserva y después se libera 1 par de una variante
+- **THEN** las unidades reservadas subieron y volvieron a bajar, y la variante no tiene ningún movimiento nuevo
 
 ### Requirement: Movement history can be consulted
 El sistema SHALL permitir a todo el personal consultar el historial de movimientos de una variante, del más reciente al más antiguo y paginado, y filtrar por tipo y rango de fechas.
@@ -61,11 +69,15 @@ El sistema SHALL listar las variantes activas cuyo disponible sea menor o igual 
 - **THEN** no aparece en el listado de stock bajo
 
 ### Requirement: Stock changes are restricted by role
-Gerente y Despacho SHALL poder registrar ingresos, salidas y ajustes y cambiar ubicación y umbral. Atención SHALL poder consultar stock, movimientos y stock bajo, pero MUST NOT modificar nada (403).
+Gerente y Despacho SHALL poder registrar ingresos, salidas y ajustes y cambiar ubicación y umbral. Atención SHALL poder consultar stock, movimientos y stock bajo, pero MUST NOT modificar nada por las rutas de inventario (403). La venta de un par reservado que resulta de confirmar el pago de un pedido SHALL descontar la existencia aunque la confirme Atención, y su movimiento MUST registrar como operador a quien confirmó el pago.
 
 #### Scenario: Attention tries to adjust
 - **WHEN** un usuario con rol Atención intenta ajustar el stock
 - **THEN** el sistema responde prohibido y no encola ni cambia nada
+
+#### Scenario: Attention confirms a payment
+- **WHEN** un usuario con rol Atención confirma el pago de un pedido `RESERVED` de 1 par y el pedido llega a `PAID`
+- **THEN** la existencia bajó en 1 con un movimiento `WITHDRAW` de tipo `SALE` cuyo operador es ese usuario
 
 ### Requirement: Sold-out variants are listed apart from low stock
 El sistema SHALL listar las variantes activas agotadas (disponible 0 o menos, incluidas las que aún no tienen fila de stock), distintas de «stock bajo», que además incluye las que están en el umbral de reposición. Cada producto del listado de productos SHALL informar cuántas de sus variantes activas están agotadas.
