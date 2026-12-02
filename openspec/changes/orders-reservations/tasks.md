@@ -296,7 +296,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
   - Verifica: 1) `pnpm --dir services/api test src/inventory/domain/entities/stock-reservation.entity.spec.ts`; 2) el cierre.
   - Depende de: 4.1.
 
-- [ ] 4.3 [domain] Entidad `ReservationCommand` y la clave de `EXPIRE`.
+- [x] 4.3 [domain] Entidad `ReservationCommand` y la clave de `EXPIRE`.
   - Archivos: crea `services/api/src/inventory/domain/entities/reservation-command.entity.ts`, `services/api/src/inventory/domain/entities/reservation-command.entity.spec.ts`, `services/api/src/inventory/domain/value-objects/expire-key.ts` y `services/api/src/inventory/domain/value-objects/expire-key.spec.ts`.
   - Hace (D2 «Columnas obligatorias compartidas», «Claves de idempotencia» y «Ubicación del código»):
     - `expire-key.ts`, el único lugar donde se arma y se lee la clave de `EXPIRE` (lo usan el barrido, el manejador de `EXPIRE` y `failed()`): `expireKey(reservationId: string, dueAt: Date, generation: number): string` da `EXPIRE:<reserva>:<dueAt.getTime()>`, más `:<generation>` si `generation > 0`; `parseExpireKey(key: string): { reservationId: string; dueAtMs: number; generation: number } | null` hace lo inverso (generación 0 sin sufijo) y da `null` si la clave no tiene esa forma.
