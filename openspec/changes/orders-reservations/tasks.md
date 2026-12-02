@@ -165,7 +165,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
   - Verifica: 1) `pnpm --dir services/api test src/shared/infrastructure/database/advisory-locks.spec.ts`; 2) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 3) el cierre.
   - Depende de: ninguna.
 
-- [ ] 1.5 [infrastructure] Fragmento SQL `PUBLISHED` exportado.
+- [x] 1.5 [infrastructure] Fragmento SQL `PUBLISHED` exportado.
   - Archivos: crea `services/api/src/catalog/infrastructure/persistence/published.sql.ts`. Modifica `services/api/src/catalog/infrastructure/persistence/sql-public-catalog.reader.ts`: borra la constante local de las líneas 14-17 e importa la nueva.
   - Hace: `export const PUBLISHED`, con el mismo texto y comentario que hoy (producto activo, categoría activa y al menos una variante activa; usa los alias `p` y `c`). La usará `SqlCatalogPricing` (tarea 11.5, D9).
   - Pruebas: sin prueba nueva. La e2e del catálogo público cubre las cuatro consultas que usan el fragmento.

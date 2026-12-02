@@ -10,11 +10,7 @@ import type {
   PublishedVariant,
 } from '../../domain/public-catalog.reader.port.js';
 import { Money } from '../../domain/value-objects/money.vo.js';
-
-// Publicado = producto activo, categoría activa y al menos una variante activa. Una sola definición para
-// todas las consultas públicas, así el listado, el detalle, los filtros y el sitemap nunca discrepan.
-const PUBLISHED = `p.active AND c.active
-  AND EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id AND v.active)`;
+import { PUBLISHED } from './published.sql.js';
 
 // Disponible de un producto: suma de (en mano - reservado) de sus variantes activas.
 const AVAILABLE = `COALESCE((SELECT SUM(s.on_hand - s.reserved) FROM product_variants v
