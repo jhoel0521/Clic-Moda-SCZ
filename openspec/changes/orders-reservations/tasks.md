@@ -886,7 +886,7 @@ En este grupo, las pruebas de conciliación usan una ayuda de prueba `orderIn(st
 
 ## 9. Puertos y fakes del pedido
 
-- [ ] 9.1 [testing] `InMemoryCartsRepository`, `CollidingCartsRepository` y el contrato de carritos.
+- [x] 9.1 [testing] `InMemoryCartsRepository`, `CollidingCartsRepository` y el contrato de carritos.
   - Archivos: crea `services/api/src/orders/testing/in-memory-orders-store.ts` (`InMemoryOrdersStore`, con `orders: Map<string, Order>`, `carts: Map<string, Cart>`, `published: OrderEvent[]` y el contador de números), `services/api/src/orders/testing/in-memory-carts.repository.ts`, `services/api/src/orders/testing/colliding-carts.repository.ts`, `services/api/src/orders/testing/carts-repository.contract.ts` (`cartsRepositoryContract`) y `services/api/src/orders/testing/in-memory-orders.spec.ts`.
   - Hace (D9 «Código» y «Purga»): `insert` da `false` si el código existe; `purgeExpired(now, limit)` borra hasta `limit` vencidos (`expires_at <= now`) y no consumidos y devuelve cuántos borró; `findByCode` no consume. `CollidingCartsRepository(inner, n)` envuelve al fake y devuelve `false` en los primeros `n` `insert`. El mundo del contrato es `{ carts: CartsRepository; consume(code, orderId, at): Promise<void> }`.
   - Pruebas: contra el fake: «emite y lee»; «un código repetido no se inserta»; «leer no consume»; parte de repositorio de CC «Purge on issue» (150 vencidos y uno consumido: 100, después 50, y el consumido sigue).
