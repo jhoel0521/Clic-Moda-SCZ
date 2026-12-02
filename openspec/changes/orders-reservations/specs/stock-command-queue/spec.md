@@ -97,22 +97,26 @@ La cola SHALL aceptar además los comandos `RESERVE`, `RELEASE`, `EXPIRE` y `SEL
 - **THEN** solo el `SELL` crea un movimiento en el historial de la variante
 
 ### Requirement: The queue status reports retained reservations
-El estado de la cola (`GET /inventory/queue`) SHALL incluir `overdueReservations`: las reservas `ACTIVE` o `FROZEN` vencidas hace 60 s o más y las `ACTIVE` o `FROZEN` cuyo `RELEASE` quedó `REJECTED` con `PROCESSING_FAILED`.
+El estado de la cola (`GET /inventory/queue`) SHALL incluir `overdueReservations`: las reservas `ACTIVE` o `FROZEN` vencidas hace 60 s o más y las `ACTIVE` o `FROZEN` cuyo `RELEASE` quedó `REJECTED` con `PROCESSING_FAILED`. Lo ve todo el personal que ya consulta el estado de la cola: Gerente, Despacho y Atención.
 
 #### Scenario: Overdue reservation in the status
-- **WHEN** una reserva `ACTIVE` lleva 60 s vencida sin procesar (con un reloj inyectado y el barrido apagado) y el personal consulta `GET /inventory/queue`
-- **THEN** la respuesta trae `overdueReservations` igual a 1
+- **WHEN** una reserva `ACTIVE` lleva 60 s vencida sin procesar (con un reloj inyectado y el barrido apagado) y Gerente, Despacho y Atención consultan `GET /inventory/queue`
+- **THEN** las tres respuestas traen `overdueReservations` igual a 1
 
 ### Requirement: Reservation commands are idempotent by reservation
-El sistema SHALL dar a cada comando de reserva una clave de idempotencia derivada de la reserva (y del vencimiento, en `EXPIRE`), de modo que pedir dos veces lo mismo no cree un segundo comando. Un vencimiento movido por el congelamiento al confirmar el pago MUST poder encolarse de nuevo.
+El sistema SHALL dar a cada comando de reserva una clave de idempotencia derivada de la reserva: `RESERVE:<reserva>`, `RELEASE:<reserva>`, `SELL:<reserva>` y `EXPIRE:<reserva>:<vencimiento en epoch ms>`, más `:<n>` desde la generación 1. Pedir dos veces lo mismo MUST NOT crear un segundo comando. Un vencimiento movido por el congelamiento MUST poder encolarse de nuevo, aunque el vencimiento original ya tuviera un `EXPIRE`.
 
 #### Scenario: Same reservation requested twice
 - **WHEN** se pide dos veces reservar la misma reserva
 - **THEN** existe un solo `RESERVE` y el par se aparta una sola vez
 
+#### Scenario: Key shapes
+- **WHEN** se encolan un `RESERVE`, un `RELEASE`, un `SELL` y las generaciones 0 y 1 de un `EXPIRE` de una reserva que vence en el epoch 1767225600000
+- **THEN** sus claves son `RESERVE:<id>`, `RELEASE:<id>`, `SELL:<id>`, `EXPIRE:<id>:1767225600000` y `EXPIRE:<id>:1767225600000:1`
+
 #### Scenario: Expiry after freezing
-- **WHEN** una reserva tenía un `EXPIRE` para su vencimiento original y luego se congela al confirmar el pago, y el barrido corre al terminar el congelamiento (con un reloj inyectado)
-- **THEN** existe un segundo `EXPIRE` para esa reserva, con una clave distinta de la del primero
+- **WHEN** con relojes inyectados, el barrido encola el `EXPIRE` del vencimiento original de una reserva `ACTIVE` justo al vencer, y antes de que la cola lo procese una confirmación de pago con una hora un segundo anterior la congela; después la cola procesa ese `EXPIRE` y, al terminar el congelamiento, corre el barrido
+- **THEN** el primer `EXPIRE` queda `REJECTED` con `NOT_DUE`, y existe un segundo `EXPIRE` para esa reserva, de generación 0 y con una clave distinta, que la deja `EXPIRED`
 
 ### Requirement: Reservation commands stay internal
 Los comandos de reserva MUST NOT poder crearse ni consultarse por las rutas de comandos de inventario: esas rutas solo aceptan y devuelven ingresos, salidas y ajustes. Una clave de idempotencia ya usada por un comando de reserva MUST responder conflicto.
