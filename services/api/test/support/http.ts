@@ -1,10 +1,12 @@
 import type { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '../../src/app.module.js';
 import { Role } from '../../src/identity/domain/value-objects/role.vo.js';
+import { envSchema } from '../../src/shared/infrastructure/config/env.schema.js';
 import { reseedMovementTypes } from './db.js';
 import { registerSubscribersAgain } from './events.js';
 import { resetDatabase, seedStaff, STAFF_PASSWORD } from './identity.js';
@@ -15,9 +17,26 @@ export interface StaffTokens {
   atencion: string;
 }
 
-export async function startApp(): Promise<INestApplication<App>> {
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+export interface StartAppOptions {
+  env?: Record<string, string>;
+  overrides?: { token: unknown; useValue: unknown }[];
+  beforeInit?: (app: INestApplication<App>) => void | Promise<void>;
+}
+
+// Compila e inicia la app sin pasar por main.ts. `env` reemplaza ConfigService con el entorno de la
+// prueba más esos valores; `overrides` sustituye proveedores; `beforeInit` corre antes de `app.init()`.
+export async function startApp(options: StartAppOptions = {}): Promise<INestApplication<App>> {
+  const builder = Test.createTestingModule({ imports: [AppModule] });
+  if (options.env) {
+    const config = new ConfigService(envSchema.parse({ ...process.env, ...options.env }));
+    builder.overrideProvider(ConfigService).useValue(config);
+  }
+  for (const { token, useValue } of options.overrides ?? []) {
+    builder.overrideProvider(token).useValue(useValue);
+  }
+  const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication<INestApplication<App>>();
+  await options.beforeInit?.(app);
   await app.init();
   return app;
 }

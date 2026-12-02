@@ -55,7 +55,7 @@ Las tareas van en el orden de su número. Toda tarea que corre una e2e o una mig
   - Verifica: 1) `pnpm --dir services/api test:e2e test/support/harness.e2e-spec.ts` (base levantada); 2) `pnpm --dir services/api test:e2e test/inventory/inventory-api.e2e-spec.ts` (sigue pasando); 3) el cierre.
   - Depende de: ninguna.
 
-- [ ] 0.2 [infrastructure] `startApp` con variables propias, sustituciones y un gancho antes de iniciar.
+- [x] 0.2 [infrastructure] `startApp` con variables propias, sustituciones y un gancho antes de iniciar.
   - Archivos: modifica `services/api/test/support/http.ts` (función `startApp`, líneas 17-22) y amplía `services/api/test/support/harness.e2e-spec.ts`.
   - Hace: nueva firma `startApp(options: { env?: Record<string, string>; overrides?: { token: unknown; useValue: unknown }[]; beforeInit?: (app: INestApplication<App>) => void | Promise<void> } = {}): Promise<INestApplication<App>>`; el tipo de retorno no cambia (design, Context «Soporte de pruebas»).
     - Con `env`, compila con `.overrideProvider(ConfigService).useValue(new ConfigService(envSchema.parse({ ...process.env, ...options.env })))`. `process.env` ya trae las variables `DB_*` de la base de pruebas (`services/api/test/support/setup-env.ts`), así que `env` solo cambia lo que nombra. `ConfigService.get` busca primero en su configuración interna, así que todo `useFactory` que inyecta `ConfigService` recibe esos valores: la base de datos, los trabajadores, `RESERVATION_SETTINGS`, `ORDER_SETTINGS` y el throttler. Un valor que `envSchema` rechaza hace fallar `startApp`.
