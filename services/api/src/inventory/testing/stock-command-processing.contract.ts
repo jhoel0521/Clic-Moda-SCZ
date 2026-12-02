@@ -351,6 +351,7 @@ interface ReserveOptions {
   reservationId?: ReservationId;
   units?: number;
   lineNo?: number;
+  holder?: string;
 }
 
 const reserveCommand = (variantId: VariantId, options: ReserveOptions = {}) =>
@@ -359,7 +360,7 @@ const reserveCommand = (variantId: VariantId, options: ReserveOptions = {}) =>
       ...{ reservationId: options.reservationId ?? ReservationId.generate(), variantId },
       ...{
         units: options.units ?? 1,
-        holderRef: HolderRef.of(HOLDER),
+        holderRef: HolderRef.of(options.holder ?? HOLDER),
         lineNo: options.lineNo ?? 1,
       },
     },
@@ -563,6 +564,97 @@ function reserveRejectedEventCases(make: ReservationFactory): void {
   });
 }
 
+// 50 RESERVE de 1 par, de 50 titulares distintos, procesados por 5 bucles a la vez.
+async function contend(world: ReservationProcessingWorld, variantId: VariantId) {
+  const commands = Array.from({ length: 50 }, (_, i) =>
+    reserveCommand(variantId, { holder: `pedido-${i + 1}` })
+  );
+  await world.reservationCommands.enqueueAll(commands);
+  await Promise.all(Array.from({ length: 5 }, () => drain(world)));
+  await drain(world);
+  return commands.map((command) => command.reservationId.value);
+}
+
+function laneContentionCases(make: ReservationFactory): void {
+  it('50 reservas del último par: 1 ACTIVE, 49 REJECTED y el disponible nunca negativo', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    await world.setLevel(variantId, 1, 0);
+    const ids = await contend(world, variantId);
+
+    const rows = await Promise.all(ids.map((id) => world.reservationOf(id)));
+    expect(rows.filter((row) => row?.status === 'ACTIVE')).toHaveLength(1);
+    const rejected = rows.filter((row) => row?.rejectReason === 'INSUFFICIENT_STOCK');
+    expect(rejected).toHaveLength(49);
+    const events = (await Promise.all(ids.map((id) => world.eventsOfAggregate(id)))).flat();
+    expect(events).toHaveLength(50);
+    expect(events.every((event) => Number(event.payload.availableAfter) >= 0)).toBe(true);
+    expect(await world.levelOf(variantId)).toEqual({ onHand: 1, reserved: 1 });
+  }, 30_000);
+}
+
+function laneOrderCases(make: ReservationFactory): void {
+  it('una reserva detrás de una salida pendiente: la salida primero y la reserva sin stock', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    await world.setLevel(variantId, 1, 0);
+    const withdraw = await enqueue(world, variantId, 'WITHDRAW', 1);
+    const reserve = reserveCommand(variantId);
+    await world.reservationCommands.enqueueAll([reserve]);
+
+    const results = await drain(world);
+    expect(
+      results.map((r) => [r.command.id.value, r.command.status, r.command.rejectReason])
+    ).toEqual([
+      [withdraw.id.value, 'APPLIED', null],
+      [reserve.id.value, 'REJECTED', 'INSUFFICIENT_STOCK'],
+    ]);
+  });
+}
+
+function laneMixedCases(make: ReservationFactory): void {
+  it('carril mezclado: ingreso, RESERVE y salida, uno a uno y en ese orden', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    const receive = await enqueue(world, variantId, 'RECEIVE', 5);
+    const reserve = reserveCommand(variantId);
+    await world.reservationCommands.enqueueAll([reserve]);
+    const withdraw = await enqueue(world, variantId, 'WITHDRAW', 1);
+
+    expect((await world.commands.queueStats()).pending).toBe(3);
+    const results = await drain(world);
+    expect(results.map((r) => r.command.id.value)).toEqual(
+      [receive, reserve, withdraw].map((command) => command.id.value)
+    );
+    expect(results.map((r) => r.command.status)).toEqual(['APPLIED', 'APPLIED', 'APPLIED']);
+  });
+}
+
+function laneAdjustCases(make: ReservationFactory): void {
+  it('un ajuste a 1 física con 2 reservadas queda REJECTED con BELOW_RESERVED', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    await enqueue(world, variantId, 'RECEIVE', 3);
+    await world.reservationCommands.enqueueAll([reserveCommand(variantId, { units: 2 })]);
+    await drain(world);
+    const adjust = await enqueue(world, variantId, 'ADJUST', 1);
+
+    const [result] = await drain(world);
+    expect([result?.command.id.value, result?.command.rejectReason]).toEqual([
+      adjust.id.value,
+      'BELOW_RESERVED',
+    ]);
+    expect(await world.levelOf(variantId)).toEqual({ onHand: 3, reserved: 2 });
+  });
+}
+
+function laneCases(make: ReservationFactory): void {
+  laneContentionCases(make);
+  laneOrderCases(make);
+  laneMixedCases(make);
+  laneAdjustCases(make);
+}
+
 function reserveCases(make: ReservationFactory): void {
   reserveStateCases(make);
   reserveExistingCases(make);
@@ -578,5 +670,6 @@ function reserveCases(make: ReservationFactory): void {
 export function reservationProcessingContract(label: string, make: ReservationFactory): void {
   describe(`StockCommandProcessingPort, comandos de reserva: ${label}`, () => {
     reserveCases(make);
+    laneCases(make);
   });
 }

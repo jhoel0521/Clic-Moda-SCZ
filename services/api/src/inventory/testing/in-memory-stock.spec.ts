@@ -17,7 +17,11 @@ import { InMemoryStockLevelsRepository } from './in-memory-stock-levels.reposito
 import { InMemoryStockStore } from './in-memory-stock-store.js';
 import { stockCommandsRepositoryContract } from './stock-commands-repository.contract.js';
 import { InMemoryStockProcessing } from './in-memory-stock-processing.js';
-import { stockCommandProcessingContract } from './stock-command-processing.contract.js';
+import {
+  type ProcessingWorld,
+  reservationProcessingContract,
+  stockCommandProcessingContract,
+} from './stock-command-processing.contract.js';
 import { stockLevelsRepositoryContract } from './stock-levels-repository.contract.js';
 import { InMemoryReservationCommands } from './in-memory-reservation-commands.repository.js';
 import { reservationCommandsRepositoryContract } from './reservation-commands-repository.contract.js';
@@ -102,19 +106,59 @@ stockReservationsRepositoryContract('fake en memoria', () => {
   };
 });
 
-stockCommandProcessingContract('fake en memoria', () => {
+// Los eventos guardados con ese id de agregado: la variante (stock) o la reserva.
+const publishedFor = (store: InMemoryStockStore, aggregateId: string) =>
+  store.published
+    .filter((event) => event.aggregateId === aggregateId)
+    .map((event) => ({ type: event.type, payload: { ...event.toPayload() } }));
+
+const processingWorld = (store: InMemoryStockStore): ProcessingWorld => ({
+  commands: new InMemoryStockCommandsRepository(store),
+  levels: new InMemoryStockLevelsRepository(store),
+  processing: new InMemoryStockProcessing(store),
+  newVariant,
+  movementsOf: async (variantId) =>
+    store.movements.filter((movement) => movement.variantId.equals(variantId)),
+  eventsOf: async (variantId) => publishedFor(store, variantId.value),
+});
+
+stockCommandProcessingContract('fake en memoria', () => processingWorld(new InMemoryStockStore()));
+
+const levelIn = (store: InMemoryStockStore, variantId: VariantId) => {
+  const level = store.levels.get(variantId.value);
+  return level ? { onHand: level.onHand, reserved: level.reserved } : null;
+};
+
+const setLevelIn = (
+  store: InMemoryStockStore,
+  variantId: VariantId,
+  [onHand, reserved]: number[]
+) => {
+  const level = StockLevel.restore({
+    ...{ variantId, onHand: onHand as number, reserved: reserved as number },
+    ...{ location: null, reorderLevel: ReorderLevel.of(0) },
+  });
+  store.levels.set(variantId.value, level);
+};
+
+const copyReservation = (reservation: StockReservation) =>
+  StockReservation.restore({ ...reservation.snapshot });
+
+reservationProcessingContract('fake en memoria', () => {
   const store = new InMemoryStockStore();
   return {
-    commands: new InMemoryStockCommandsRepository(store),
-    levels: new InMemoryStockLevelsRepository(store),
-    processing: new InMemoryStockProcessing(store),
-    newVariant,
-    movementsOf: async (variantId) =>
-      store.movements.filter((movement) => movement.variantId.equals(variantId)),
-    eventsOf: async (variantId) =>
-      store.published
-        .filter((event) => event.aggregateId === variantId.value)
-        .map((event) => ({ type: event.type, payload: { ...event.toPayload() } })),
+    ...processingWorld(store),
+    reservationCommands: new InMemoryReservationCommands(store),
+    seedReservation: async (reservation) =>
+      void store.reservations.set(reservation.id.value, copyReservation(reservation)),
+    reservationOf: async (id) => {
+      const found = store.reservations.get(id);
+      return found ? copyReservation(found) : null;
+    },
+    levelOf: async (variantId) => levelIn(store, variantId),
+    setLevel: async (variantId, onHand, reserved) =>
+      setLevelIn(store, variantId, [onHand, reserved]),
+    eventsOfAggregate: async (id) => publishedFor(store, id),
   };
 });
 

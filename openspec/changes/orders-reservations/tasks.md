@@ -525,7 +525,7 @@ En este grupo, `adaptador` es `services/api/src/inventory/infrastructure/persist
   - Verifica: 1) `pnpm --dir services/api test:e2e test/inventory/typeorm-inventory.e2e-spec.ts` (base levantada); 2) `pnpm --dir services/api test src/inventory/testing/in-memory-stock.spec.ts` (sigue pasando sin el contrato nuevo); 3) el cierre.
   - Depende de: 5.7, 5.3.
 
-- [ ] 5.9 [testing] `RESERVE` en el fake de procesamiento, y carril y concurrencia en los dos lados.
+- [x] 5.9 [testing] `RESERVE` en el fake de procesamiento, y carril y concurrencia en los dos lados.
   - Archivos: modifica `services/api/src/inventory/testing/in-memory-stock-processing.ts` (constructor y rama de reserva), `services/api/src/inventory/testing/in-memory-stock-store.ts` (`published` pasa a `(StockApplied | ReservationEvent)[]`), `services/api/src/inventory/testing/in-memory-stock.spec.ts` (registra `reservationProcessingContract` y ajusta `eventsOf`, línea 45, al nuevo tipo de `published`) y `services/api/src/inventory/testing/stock-command-processing.contract.ts`.
   - Hace: `InMemoryStockProcessing(store, settings: ReservationSettings = { ttlSeconds: 1800, confirmHoldSeconds: 900 })`, con el mismo estado que el manejador, leído del almacén, y la misma decisión de `ReservationPolicy`. El fake cambia `on_hand` y `reserved` armando un nivel nuevo con `StockLevel.restore({ variantId, onHand, reserved, location: level.location, reorderLevel: level.reorderLevel })` (hoy `StockLevel` no tiene una operación para `reserved`, y `applyDelta` lanza si `on_hand` queda por debajo de `reserved`). Una función por paso, de 25 líneas como máximo.
   - Pruebas: contra el fake y contra Postgres (casos nuevos en funciones `laneCases(make)`):
