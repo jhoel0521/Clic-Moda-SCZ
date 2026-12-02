@@ -718,6 +718,10 @@ Crear, confirmar el pago y cancelar un pedido SHALL estar permitidos a Atención
 - **WHEN** Atención consulta, confirma el pago y cancela un id de pedido que no existe
 - **THEN** las tres peticiones reciben 404 `ORDER_NOT_FOUND`
 
+#### Scenario: Order id that is not a uuid
+- **WHEN** Atención consulta, confirma el pago y cancela con un id que no tiene forma de uuid (por ejemplo, `abc`)
+- **THEN** las tres peticiones reciben 404 `ORDER_NOT_FOUND`, sin leer reservas ni cambiar nada
+
 ### Requirement: The link ref is kept on the order
 El pedido SHALL guardar el `ref` del enlace que trajo a la clienta: el del carrito si se crea con un código, o el recibido directamente si se crea sin carrito. Si llegan los dos, MUST mandar el del carrito. Un `ref` que no cumple `^[a-z0-9_-]{1,32}$` MUST rechazarse con 422 en el campo `ref`.
 

@@ -1044,6 +1044,13 @@ En este grupo, los casos de uso se prueban con los fakes de las tareas 9.x, `Fak
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/read-cart.use-case.spec.ts`; 2) el cierre.
   - Depende de: 10.12.
 
+- [ ] 10.14 [application] Un id que no es uuid da `OrderNotFoundError` en confirmar, cancelar y contacto.
+  - Archivos: modifica `services/api/src/orders/application/use-cases/confirm-payment.use-case.ts`, `services/api/src/orders/application/use-cases/cancel-order.use-case.ts` y `services/api/src/orders/application/use-cases/get-order-contact.use-case.ts`, y amplía `confirm-payment.use-case.spec.ts`, `cancel-get-order.use-case.spec.ts` y `get-order-contact.use-case.spec.ts` de la misma carpeta.
+  - Hace (D11): `GetOrderUseCase` ya responde `OrderNotFoundError` a un id que no es uuid, pero los otros tres casos de uso lo pasan a la lectura de reservas y al repositorio, y con Postgres eso da un error de tipo (22P02) y un 500. Los tres comprueban primero el id con `isOrderId` (de `reconcile-order.use-case.ts`) y lanzan `OrderNotFoundError` sin leer reservas ni llamar al repositorio.
+  - Pruebas: OL «Order id that is not a uuid» en la aplicación, un caso por caso de uso: con el id `'abc'` lanza `OrderNotFoundError`, `FakeOrderReservations` no registra ninguna lectura y no se publica nada.
+  - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases`; 2) el cierre.
+  - Depende de: 10.9.
+
 ## 11. Infraestructura del pedido
 
 En este grupo, `módulo de pedidos` es `services/api/src/orders/orders.module.ts` y `e2e de pedidos` es `services/api/test/orders/typeorm-orders.e2e-spec.ts`; cada contrato nuevo se registra en la e2e de pedidos en una función propia, de 25 líneas como máximo.
@@ -1256,7 +1263,7 @@ En este grupo, `controlador de pedidos` es `services/api/src/orders/infrastructu
 - [ ] 13.8 [infrastructure] `POST /orders/:id/confirm-payment` y `POST /orders/:id/cancel`.
   - Archivos: amplía `services/api/src/orders/infrastructure/http/orders.controller.ts` y crea `services/api/test/orders/orders-payment-api.e2e-spec.ts`.
   - Hace (D7 «HTTP»; D11): `ATENCION` y `GERENTE`; confirmar responde 200 con el pedido estable o 202 si sigue `RESERVING` o `CONFIRMING`; cancelar, 200; 404 y 409 según D11. Una lectura de reservas que falla sale como 500 sin cambiar nada (D6 «Acciones de una persona»).
-  - Pruebas: OL «Confirmation that runs out of wait»; OL «Confirm twice»; OL «Confirm a closed order»; OL «Confirming a reserving order answers 202»; OL «Confirm while still reserving»; OL «Cancel twice»; OL «Cancel a paid order»; OL «Cancel a confirming order»; OL «Cancel a rejected order»; OL «Unknown order id»; OL «Roles per route» (las cinco llamadas del escenario, sin sesión y con Despacho, y ninguna llamada rechazada cambia nada); OL «Error bodies» en la parte de cancelar un `PAID` (409 con `error` `ORDER_TRANSITION_CONFLICT`); OL «Confirm and cancel when the reservation read fails» por HTTP (`vi.spyOn(app.get(ListHolderReservationsUseCase), 'execute').mockRejectedValue(new Error('lectura'))`: confirmar y cancelar responden 500, el pedido sigue `RESERVED` sin pago y no se publica ningún evento); WS «Attention confirms a payment»; MT «Sale of a reserved pair with the type inactive».
+  - Pruebas: OL «Confirmation that runs out of wait»; OL «Confirm twice»; OL «Confirm a closed order»; OL «Confirming a reserving order answers 202»; OL «Confirm while still reserving»; OL «Cancel twice»; OL «Cancel a paid order»; OL «Cancel a confirming order»; OL «Cancel a rejected order»; OL «Unknown order id»; OL «Order id that is not a uuid» por HTTP (consultar, confirmar y cancelar con `abc` responden 404 `ORDER_NOT_FOUND`); OL «Roles per route» (las cinco llamadas del escenario, sin sesión y con Despacho, y ninguna llamada rechazada cambia nada); OL «Error bodies» en la parte de cancelar un `PAID` (409 con `error` `ORDER_TRANSITION_CONFLICT`); OL «Confirm and cancel when the reservation read fails» por HTTP (`vi.spyOn(app.get(ListHolderReservationsUseCase), 'execute').mockRejectedValue(new Error('lectura'))`: confirmar y cancelar responden 500, el pedido sigue `RESERVED` sin pago y no se publica ningún evento); WS «Attention confirms a payment»; MT «Sale of a reserved pair with the type inactive».
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-payment-api.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 13.7.
 
