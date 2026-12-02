@@ -1129,7 +1129,7 @@ En este grupo, `módulo de pedidos` es `services/api/src/orders/orders.module.ts
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-wiring.e2e-spec.ts` (base levantada); 2) el cierre.
   - Depende de: 11.5, 11.6, 11.7, 11.8, 10.7, 10.9, 10.10, 10.12.
 
-- [ ] 11.10 [infrastructure] `OrdersReconciler`.
+- [x] 11.10 [infrastructure] `OrdersReconciler`.
   - Archivos: crea `services/api/src/orders/infrastructure/queue/orders-reconciler.ts` y `services/api/src/orders/infrastructure/queue/orders-reconciler.spec.ts`. Modifica `services/api/src/orders/orders.module.ts` y amplía `services/api/test/orders/orders-wiring.e2e-spec.ts`.
   - Hace (D6 «Conciliación periódica»; D7 «La ayuda de espera `SLEEP`»), con el patrón de `ReservationSweeper` (tarea 6.3): mismo interruptor y periodo (`RESERVATION_SWEEPER`, `RESERVATION_SWEEP_MS`); `onApplicationBootstrap` síncrono con un `AbortController`, y `onApplicationShutdown` aborta y espera el bucle. `runPass()` llama a `ReconcileOpenOrdersUseCase.execute(cursor)` con el último id guardado en memoria; si la pasada trae 100, guarda `lastId` y no espera; si trae menos, vuelve el cursor a `null` y pide `sleep(RESERVATION_SWEEP_MS, signal)`. Registra con `this.logger.error` cada `failed` y cada `readErrors` (con el id del pedido) y con `this.logger.warn` cada `ignored`. Si la pasada entera lanza, registra y espera el periodo.
   - Pruebas:

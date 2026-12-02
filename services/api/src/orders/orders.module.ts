@@ -25,6 +25,7 @@ import { InventoryOrderReservationsAdapter } from './infrastructure/inventory/in
 import { SqlCatalogPricing } from './infrastructure/persistence/sql-catalog-pricing.js';
 import { TypeOrmCartsRepository } from './infrastructure/persistence/typeorm-carts.repository.js';
 import { TypeOrmOrdersRepository } from './infrastructure/persistence/typeorm-orders.repository.js';
+import { OrdersReconciler } from './infrastructure/queue/orders-reconciler.js';
 import { PollingSettleWaiter } from './infrastructure/settle/polling-settle-waiter.js';
 
 // Los valores de la aplicación de pedidos (D12). `settlePollMs` es fijo: no es variable de entorno.
@@ -63,6 +64,7 @@ const USE_CASES = [
     { provide: ORDER_SETTINGS, inject: [ConfigService], useFactory: orderSettings },
     { provide: SETTLE_WAITER, useClass: PollingSettleWaiter },
     ...USE_CASES,
+    OrdersReconciler,
   ],
   exports: [PlaceOrderUseCase, ConfirmPaymentUseCase, GetOrderUseCase, ReadCartUseCase],
 })

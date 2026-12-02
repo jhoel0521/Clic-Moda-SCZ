@@ -146,8 +146,86 @@ function confirmCases(): void {
   });
 }
 
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Una reserva ACTIVE de 1 par cuyo vencimiento ya pasó, de otro titular.
+async function seedOverdue(current: INestApplication<App>): Promise<string> {
+  const variantId = await stockedVariant(current, 5);
+  const input = {
+    ...{ id: ReservationId.generate(), holderRef: HolderRef.of('pedido-vencido') },
+    ...{ lineNo: 1, variantId: VariantId.of(variantId), units: 1 },
+  };
+  const row = StockReservation.activate(input, new Date(Date.now() - 60_000), 1);
+  await insertReservation(current.get(DataSource), row);
+  return row.id.value;
+}
+
+const statusOf = async (db: DataSource, table: string, id: string): Promise<string> =>
+  ((await db.query(`SELECT status FROM ${table} WHERE id = $1`, [id])) as { status: string }[])[0]
+    .status;
+
+const OFF_ENV = {
+  ...{ RESERVATION_SWEEPER: 'off', RESERVATION_SWEEP_MS: '100' },
+  ...{ ORDER_RESERVING_TIMEOUT_SECONDS: '5', STOCK_QUEUE_WORKER: 'on', EVENT_DISPATCHER: 'off' },
+};
+
+function sweepOffCases(): void {
+  it('SR «Sweep turned off»: ni vence la reserva ni concilia el pedido', async () => {
+    app = await startApp({ env: OFF_ENV });
+    const command = await placeCommand(app);
+    const reservationId = await seedOverdue(app);
+    const { order } = await app.get(PlaceOrderUseCase).execute(command);
+    await pause(7000);
+
+    const db = app.get(DataSource);
+    const expires: unknown[] = await db.query("SELECT 1 FROM stock_commands WHERE type = 'EXPIRE'");
+    expect(expires).toEqual([]);
+    expect(await statusOf(db, 'stock_reservations', reservationId)).toBe('ACTIVE');
+    expect(await statusOf(db, 'orders', order.id)).toBe('RESERVING');
+  }, 15_000);
+}
+
+// Sondea cada 100 ms, hasta `ms`, el estado y el motivo de vencimiento del pedido.
+async function waitExpired(db: DataSource, orderId: string, ms: number) {
+  const deadline = Date.now() + ms;
+  let row: { status: string; expire_reason: string | null } | undefined;
+  while (row?.status !== 'EXPIRED' && Date.now() < deadline) {
+    await pause(100);
+    [row] = await db.query('SELECT status, expire_reason FROM orders WHERE id = $1', [orderId]);
+  }
+  return row;
+}
+
+function reconcilerCases(): void {
+  it('con la conciliación encendida, un RESERVING pasado el plazo queda EXPIRED en menos de 3 s', async () => {
+    const env = { RESERVATION_SWEEPER: 'on', RESERVATION_SWEEP_MS: '100' };
+    app = await startApp({ env: { ...env, ORDER_RESERVING_TIMEOUT_SECONDS: '5' } });
+    const { order } = await app.get(PlaceOrderUseCase).execute(await placeCommand(app));
+    const db = app.get(DataSource);
+    await db.query("UPDATE orders SET status_since = now() - interval '10 seconds' WHERE id = $1", [
+      order.id,
+    ]);
+
+    const row = await waitExpired(db, order.id, 3000);
+    expect(row).toEqual({ status: 'EXPIRED', expire_reason: 'RESERVING_TIMEOUT' });
+  }, 10_000);
+
+  it('cerrar la app no espera la pausa', async () => {
+    app = await startApp({ env: { RESERVATION_SWEEPER: 'on', RESERVATION_SWEEP_MS: '30000' } });
+    await resetCatalog(app);
+    await pause(300);
+    const started = Date.now();
+    await app.close();
+    app = undefined;
+
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+}
+
 describe('Cableado de pedidos', () => {
   describe('proveedores y exportaciones', providersCases);
   describe('espera al crear', placeCases);
   describe('espera al confirmar', confirmCases);
+  describe('conciliación apagada', sweepOffCases);
+  describe('conciliación periódica', reconcilerCases);
 });
