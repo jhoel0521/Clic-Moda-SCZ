@@ -12,6 +12,7 @@ import {
 import { cartsRepositoryContract } from '../../src/orders/testing/carts-repository.contract.js';
 import {
   ordersCreateContract,
+  ordersModifyContract,
   type OrdersWorld,
 } from '../../src/orders/testing/orders-repository.contract.js';
 import { truncateAll } from '../support/db.js';
@@ -54,6 +55,11 @@ function ordersCreate(): void {
   ordersCreateContract('TypeORM + Postgres', ordersWorld, { replay: false });
 }
 
+// `modify` y las lecturas; incluye dos `modify` a la vez sobre la misma fila.
+function ordersModify(): void {
+  ordersModifyContract('TypeORM + Postgres', ordersWorld);
+}
+
 describe('Infraestructura de pedidos (e2e)', () => {
   beforeAll(async () => {
     moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -65,4 +71,5 @@ describe('Infraestructura de pedidos (e2e)', () => {
 
   cartsContract();
   ordersCreate();
+  ordersModify();
 });

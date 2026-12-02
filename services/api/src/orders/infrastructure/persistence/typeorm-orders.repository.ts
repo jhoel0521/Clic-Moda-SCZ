@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
 import { EventOutbox } from '../../../shared/infrastructure/events/event-outbox.js';
 import type { Order } from '../../domain/entities/order.entity.js';
+import { OrderNotFoundError } from '../../domain/errors/order.errors.js';
 import type { CreateGuard, OrdersRepository } from '../../domain/orders.repository.port.js';
 import {
   LINE_COLUMNS,
@@ -29,8 +30,38 @@ const INSERT_LINE = `
 
 const SELECT_ORDER = `SELECT ${ORDER_COLUMNS} FROM orders WHERE id = $1`;
 const SELECT_LINES = `SELECT ${LINE_COLUMNS} FROM order_lines WHERE order_id = $1 ORDER BY line_no`;
+const LOCK_ORDER = `${SELECT_ORDER} FOR UPDATE`;
+
+// `updated_at` sale del pedido: el repositorio no pone la hora por su cuenta (D6).
+const UPDATE_ORDER = `
+  UPDATE orders SET status = $2, status_since = $3, attempt = $4, payment_claimed_at = $5,
+    payment_claimed_by = $6, paid_at = $7, reject_reason = $8, expire_reason = $9,
+    attention_reason = $10, updated_at = $11
+  WHERE id = $1`;
+
+const UPDATE_LINE = `
+  UPDATE order_lines SET reservation_id = $3, reservation_status = $4, reject_reason = $5
+  WHERE order_id = $1 AND line_no = $2`;
+
+const FIND_BY_RESERVATION = 'SELECT order_id FROM order_lines WHERE reservation_id = $1';
+
+// Por la clave primaria, sin índice propio (D12).
+const FOR_RECONCILIATION = `
+  SELECT id FROM orders WHERE status IN ('RESERVING','RESERVED','CONFIRMING')
+    AND ($1::uuid IS NULL OR id > $1) ORDER BY id LIMIT $2`;
 
 type Executor = DataSource | EntityManager;
+
+const isUuid = (id: string): boolean => UUID_FORMAT.test(id);
+
+// Los valores de `UPDATE_ORDER`, en su orden.
+function updateParams(order: Order): unknown[] {
+  const p = order.snapshot();
+  return [
+    ...[p.id, p.status, p.statusSince, p.attempt, p.paymentClaimedAt, p.paymentClaimedBy],
+    ...[p.paidAt, p.rejectReason, p.expireReason, p.attentionReason, p.updatedAt],
+  ];
+}
 
 // Los valores de `INSERT_ORDER`, en su orden.
 function orderParams(order: Order, guard: CreateGuard): unknown[] {
@@ -77,26 +108,40 @@ export class TypeOrmOrdersRepository implements OrdersRepository {
     throw new Error('no implementado');
   }
 
-  modify<T>(
-    _id: string,
-    _fn: (order: Order) => T,
+  // Bloquea la fila, aplica `fn`, guarda y publica en una transacción; si `fn` lanza, no queda nada.
+  async modify<T>(
+    id: string,
+    fn: (order: Order) => T,
     _now: Date
   ): Promise<{ order: Order; result: T }> {
-    throw new Error('no implementado');
+    if (!isUuid(id)) throw new OrderNotFoundError();
+    return this.dataSource.transaction(async (manager) => {
+      const order = await this.loadOrder(manager, id, LOCK_ORDER);
+      if (!order) throw new OrderNotFoundError();
+      const result = fn(order);
+      await this.updateOrder(manager, order);
+      await this.publishEvents(manager, order);
+      return { order, result };
+    });
   }
 
   // Un id que no es uuid no se consulta.
   async findById(id: string): Promise<Order | null> {
-    if (!UUID_FORMAT.test(id)) return null;
-    return this.loadOrder(this.dataSource, id);
+    if (!isUuid(id)) return null;
+    return this.loadOrder(this.dataSource, id, SELECT_ORDER);
   }
 
-  findIdByReservationId(_reservationId: string): Promise<string | null> {
-    throw new Error('no implementado');
+  async findIdByReservationId(reservationId: string): Promise<string | null> {
+    if (!isUuid(reservationId)) return null;
+    const params = [reservationId];
+    const rows: { order_id: string }[] = await this.dataSource.query(FIND_BY_RESERVATION, params);
+    return rows[0]?.order_id ?? null;
   }
 
-  findForReconciliation(_afterId: string | null, _limit: number): Promise<string[]> {
-    throw new Error('no implementado');
+  async findForReconciliation(afterId: string | null, limit: number): Promise<string[]> {
+    const params = [afterId, limit];
+    const rows: { id: string }[] = await this.dataSource.query(FOR_RECONCILIATION, params);
+    return rows.map((row) => row.id);
   }
 
   // Inserta la fila del pedido y le asigna el número que dio la base.
@@ -115,6 +160,15 @@ export class TypeOrmOrdersRepository implements OrdersRepository {
     }
   }
 
+  // La fila del pedido y, una por una, las de sus líneas.
+  private async updateOrder(manager: EntityManager, order: Order): Promise<void> {
+    await manager.query(UPDATE_ORDER, updateParams(order));
+    for (const line of order.lines) {
+      const { lineNo, reservationId, status, rejectReason } = line;
+      await manager.query(UPDATE_LINE, [order.id, lineNo, reservationId, status, rejectReason]);
+    }
+  }
+
   // Los eventos acumulados, en la misma transacción que el cambio.
   private async publishEvents(manager: EntityManager, order: Order): Promise<void> {
     for (const event of order.pullEvents()) {
@@ -125,8 +179,8 @@ export class TypeOrmOrdersRepository implements OrdersRepository {
   }
 
   // El pedido con sus líneas por `line_no`; null si no existe.
-  private async loadOrder(executor: Executor, id: string): Promise<Order | null> {
-    const rows: OrderRow[] = await executor.query(SELECT_ORDER, [id]);
+  private async loadOrder(executor: Executor, id: string, select: string): Promise<Order | null> {
+    const rows: OrderRow[] = await executor.query(select, [id]);
     if (!rows.length) return null;
     const lines: OrderLineRow[] = await executor.query(SELECT_LINES, [id]);
     return toOrder(rows[0], lines);

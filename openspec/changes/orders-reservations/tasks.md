@@ -1069,7 +1069,7 @@ En este grupo, `módulo de pedidos` es `services/api/src/orders/orders.module.ts
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts` (base levantada); 2) `pnpm --dir services/api test src/orders/testing/in-memory-orders.spec.ts` (el fake sigue corriendo todos los casos); 3) el cierre.
   - Depende de: 11.1, 9.2.
 
-- [ ] 11.3 [infrastructure] `modify<T>` y las demás lecturas de pedidos.
+- [x] 11.3 [infrastructure] `modify<T>` y las demás lecturas de pedidos.
   - Archivos: modifica `services/api/src/orders/infrastructure/persistence/typeorm-orders.repository.ts` y amplía `services/api/test/orders/typeorm-orders.e2e-spec.ts`.
   - Hace («Puertos nuevos y firmas»; D6 «Acciones directas» y «Conciliación periódica»):
     - `modify<T>` en una transacción, partido en funciones de 25 líneas como máximo: `SELECT … FOR UPDATE` (sin fila, `OrderNotFoundError`), `fn`, `UPDATE orders` (con `status_since`, y con `updated_at` tomado de `order.updatedAt`, sin poner la hora por su cuenta), `UPDATE order_lines` por línea (`reservation_id`, `reservation_status`, `reject_reason`), publica `pullEvents()` y devuelve `{ order, result }`. Si `fn` lanza, la transacción se deshace y no se guarda ni se publica nada.
