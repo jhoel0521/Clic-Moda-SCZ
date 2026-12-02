@@ -1,6 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { InMemoryCartsRepository } from './in-memory-carts.repository.js';
+import { InMemoryOrdersRepository } from './in-memory-orders.repository.js';
 import { InMemoryOrdersStore } from './in-memory-orders-store.js';
 import { cartsRepositoryContract, type CartsWorld } from './carts-repository.contract.js';
+import { ordersCreateContract, type OrdersWorld } from './orders-repository.contract.js';
 
 function cartsWorld(): CartsWorld {
   const store = new InMemoryOrdersStore();
@@ -10,4 +13,19 @@ function cartsWorld(): CartsWorld {
   };
 }
 
+function ordersWorld(): OrdersWorld {
+  const store = new InMemoryOrdersStore();
+  return {
+    orders: new InMemoryOrdersRepository(store),
+    carts: new InMemoryCartsRepository(store),
+    newCustomer: async () => randomUUID(),
+    newVariant: async () => randomUUID(),
+    eventsOf: async (orderId) =>
+      store.published
+        .filter((event) => event.aggregateId === orderId)
+        .map((event) => ({ type: event.type, payload: { ...event.toPayload() } })),
+  };
+}
+
 cartsRepositoryContract('fake en memoria', cartsWorld);
+ordersCreateContract('fake en memoria', ordersWorld);
