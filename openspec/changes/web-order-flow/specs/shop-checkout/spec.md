@@ -66,7 +66,7 @@ Si la API rechaza el pedido, `/carrito` SHALL volver a pintarse con lo escrito y
 
 #### Scenario: Pair cap reached
 - **WHEN** la clienta ya tiene 2 pares apartados con su número y confirma otro
-- **THEN** `/carrito` dice «Ya tienes 2 pares apartados con este número. Paga o espera a que venzan para pedir más» y conserva nombre, número y carrito
+- **THEN** `/carrito` dice «Con este número puedes tener hasta 2 pares apartados a la vez. Paga o espera a que venzan los que ya tienes para pedir más» y conserva nombre, número y carrito
 
 #### Scenario: Too many orders from the same place
 - **WHEN** la API responde 429

@@ -119,14 +119,14 @@ La respuesta pública de un pedido SHALL llevar solo `id`, `code`, `status`, `de
 - **THEN** las reglas traen `maxPairs` 3 y `holdSeconds` 900
 
 ### Requirement: Web orders have their own limit per IP
-`POST /public/orders` SHALL admitir por IP de la clienta como máximo `WEB_ORDER_LIMIT` peticiones (6 por defecto) en `WEB_ORDER_WINDOW_SECONDS` (600 por defecto); las que pasan el límite MUST responder 429 sin crear nada. La IP SHALL salir de `X-Forwarded-For` solo si llega de un origen de confianza (`TRUST_PROXY`). Este cupo MUST NOT compartirse con el de inicio de sesión ni con el de carritos.
+`POST /public/orders` SHALL admitir por IP de la clienta como máximo `WEB_ORDER_LIMIT` peticiones (20 por defecto) en `WEB_ORDER_WINDOW_SECONDS` (600 por defecto); las que pasan el límite MUST responder 429 sin crear nada. La IP SHALL salir de `X-Forwarded-For` solo si llega de un origen de confianza (`TRUST_PROXY`). Este cupo MUST NOT compartirse con el de inicio de sesión ni con el de carritos.
 
 #### Scenario: Seventh order in the window
-- **WHEN** una misma IP manda 7 pedidos válidos dentro de la ventana
+- **WHEN** con `WEB_ORDER_LIMIT` en 6, una misma IP manda 7 pedidos válidos dentro de la ventana
 - **THEN** los 6 primeros se procesan y el séptimo recibe 429 sin crear pedido
 
 #### Scenario: Different IPs
-- **WHEN** la tienda, de confianza, reenvía 6 pedidos con `X-Forwarded-For` de una clienta y 1 con la IP de otra
+- **WHEN** con `WEB_ORDER_LIMIT` en 6, la tienda, de confianza, reenvía 6 pedidos con `X-Forwarded-For` de una clienta y 1 con la IP de otra
 - **THEN** el pedido de la segunda clienta no recibe 429
 
 #### Scenario: Separate quotas

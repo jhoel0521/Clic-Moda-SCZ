@@ -3,11 +3,11 @@
 ## Cómo se ejecutan estas tareas
 
 - **Dónde.** Las rutas se escriben completas desde la raíz del repositorio. Las decisiones citadas (D1 a D12, «Ubicación de cada pieza», «Pruebas de contrato por puerto») son secciones de `design.md`. Los escenarios se citan con el prefijo de su spec: OC (`order-codes`), WC (`web-checkout`), OD (`order-desk`), OL (`order-lifecycle`), SC (`shop-cart`), SK (`shop-checkout`), SCP (`shop-catalog-pages`), SPI (`shop-product-inquiry`), AO (`admin-orders`) y WA (`warehouse-admin`).
-- **Capas.** Cada tarea de `services/api` lleva su capa: `[domain]`, `[application]`, `[infrastructure]` o `[shared]`; las que solo tocan `src/orders/testing/` llevan `[testing]` y las de documentación `[documentación]`. Las de la tienda llevan `[shop]` y las del panel `[admin]`. `domain` no importa frameworks y `application` solo `@nestjs/common` (lo revisa el lint). `orders` no importa código de `catalog`, `media` ni `inventory` fuera de un adaptador de infraestructura (D7).
+- **Capas.** Cada tarea de `services/api` lleva su capa: `[domain]`, `[application]`, `[infrastructure]` o `[shared]`; las que solo tocan `src/orders/testing/` llevan `[testing]` y las de documentación `[documentación]`. Una tarea lleva dos capas cuando un puerto y su implementación tienen que entrar en el mismo commit para que compile (3.1). Las de la tienda llevan `[shop]` y las del panel `[admin]`. `domain` no importa frameworks y `application` solo `@nestjs/common` (lo revisa el lint). `orders` no importa código de `catalog`, `media` ni `inventory` fuera de un adaptador de infraestructura (D7).
 - **Qué corre el hook.** `.husky/pre-commit` corre `pnpm verify:projects`, el escaneo de secretos, `pnpm lint:all`, `pnpm test:all` (solo pruebas unitarias) y `pnpm build:all`. No corre las e2e de la API ni Playwright: la tarea que las nombra en «Verifica» las corre a mano, con la base levantada (`pnpm docker:up`).
 - **El cierre de cada tarea**, en este orden, desde la raíz: 1) `pnpm --dir <proyecto> format`; 2) en `services/api`, `pnpm --dir services/api exec tsc --noEmit -p tsconfig.json` sin errores (compila también las pruebas); 3) un commit en español con el formato del repo (`feat(orders): …`, `test(orders): …`, `feat(shop): …`, `feat(admin): …`, `docs: …`) que incluye la casilla marcada `[x]`, sin `Co-Authored-By`, sin enlaces de sesión y nunca con `--no-verify`. En «Verifica», «el cierre» nombra estos pasos.
 - **Comandos.** Corren en `sh` (Git Bash en Windows), desde la raíz. Una e2e de la API: `pnpm --dir services/api test:e2e <archivo>`, sin `--`. Una prueba unitaria: `pnpm --dir <proyecto> test <archivo>`. Las e2e de la API van en serie, nunca dos a la vez (una sola base `clic_moda_test`).
-- **Pedidos en las e2e.** `useTestDatabase` deja `ORDER_SETTLE_WAIT_MS=0`: crear responde 202 y la prueba avanza con `drainAll` (`services/api/test/support/work.ts`). Todas las peticiones de supertest salen de la misma IP: toda e2e que crea más de 6 pedidos web arranca con `startApp({ env: { WEB_ORDER_LIMIT: '1000' } })`, salvo la del límite (5.6).
+- **Pedidos en las e2e.** `useTestDatabase` deja `ORDER_SETTLE_WAIT_MS=0`: crear responde 202 y la prueba avanza con `drainAll` (`services/api/test/support/work.ts`). Todas las peticiones de supertest salen de la misma IP: toda e2e que crea más de 20 pedidos web (el límite por defecto) arranca con `startApp({ env: { WEB_ORDER_LIMIT: '1000' } })`, salvo la del límite (5.6).
 - **Funciones de 25 líneas.** El lint impone 25 líneas por función, sin líneas en blanco ni comentarios, también en pruebas. Un `describe` largo se parte en funciones `xxxCases(make)` como en `services/api/src/inventory/testing/stock-command-processing.contract.ts`.
 - **UI.** Antes de escribir HTML, CSS o JavaScript de cliente, la tarea usa la skill `modern-web-guidance`; sigue `.ux/config.yaml` y `.ux/standard/` y usa solo los tokens de `.ux/standard/tokens.json`. Las tareas que cierran una pantalla corren `ux-check`.
 - **Si el texto de una tarea choca con el código o con `design.md`**, se para con el árbol limpio y se informa; no se decide por cuenta propia.
@@ -21,7 +21,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 - [ ] 1.1 [domain] Objeto de valor `OrderCode`.
   - Archivos: crea `services/api/src/orders/domain/value-objects/order-code.vo.ts` y `services/api/src/orders/domain/value-objects/order-code.vo.spec.ts`.
   - Hace (D1): `OrderCode.fromNumber(n)`, `OrderCode.parse(texto): OrderCode | null`, `toString()`, `position` y `toNumber()`. Alfabeto `ABCDEFGHJKLMNPQRSTUVWXYZ`; numeración biyectiva de base 24 para la serie; `n < 1` o no entero lanza un `ValidationError` nuevo `InvalidOrderNumberError` (en `services/api/src/orders/domain/errors/order.errors.ts`). `parse` acepta solo `^([A-HJ-NP-Z]{1,2})(\d{1,4})$` tras recortar, pasar a mayúsculas y quitar espacios y guiones, con posición de 1 a 9999.
-  - Pruebas: todos los escenarios de OC «Every order has a readable code from its number» salvo «A gap in the numbers» (que va en 1.5) y de OC «A code is read leniently», con sus valores exactos; además `fromNumber(5999400)` es `ZZ-9999`, `fromNumber(5999401)` tiene tres letras, y `parse(c.toString()).toNumber()` devuelve el número para 1, 9999, 10000, 239977 y 5999400.
+  - Pruebas: todos los escenarios de OC «Every order has a readable code from its number» salvo «A gap in the numbers», que necesita la base y se prueba con el resultado del pedido y de OC «A code is read leniently», con sus valores exactos; además `fromNumber(5999400)` es `ZZ-9999`, `fromNumber(5999401)` tiene tres letras, y `parse(c.toString()).toNumber()` devuelve el número para 1, 9999, 10000, 239977 y 5999400.
   - Verifica: 1) `pnpm --dir services/api test src/orders/domain/value-objects/order-code.vo.spec.ts`; 2) el cierre.
   - Depende de: ninguna.
 
@@ -34,7 +34,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 - [ ] 1.3 [shared] Migración del `CHECK` del origen.
   - Archivos: crea `services/api/src/shared/infrastructure/database/migrations/1795000000001-AddWebOrderSource.ts` (primera línea `import type { MigrationInterface, QueryRunner } from 'typeorm'`) y `services/api/test/orders/web-source-migration.e2e-spec.ts`.
-  - Hace (D2): `up` hace `ALTER TABLE "orders" DROP CONSTRAINT "CK_orders_source"` y la vuelve a crear con `('AGENT','STAFF','WEB')`. `down` cuenta `SELECT count(*) FROM orders WHERE source = 'WEB'`; si es mayor que 0 lanza `Error('Hay <n> pedidos WEB: no se puede volver atrás')`; si no, vuelve a `('AGENT','STAFF')`. Si las migraciones se registran en una lista, la agrega.
+  - Hace (D2): `up` hace `ALTER TABLE "orders" DROP CONSTRAINT "CK_orders_source"` y la vuelve a crear con `('AGENT','STAFF','WEB')`. `down` cuenta `SELECT count(*) FROM orders WHERE source = 'WEB'`; si es mayor que 0 lanza `Error('Hay <n> pedidos WEB: no se puede volver atrás')`; si no, vuelve a `('AGENT','STAFF')`. Las migraciones se cargan solas por el patrón de `services/api/src/shared/infrastructure/database/database.config.ts`; no hay lista que tocar.
   - Pruebas (OL «The database accepts the web origin»): tras migrar, un `INSERT` de pedido con `source = 'WEB'` (con `insertCustomer` de `services/api/test/orders/orders-sql.ts` y las columnas obligatorias) funciona y uno con `'SHOP'` falla con `CK_orders_source`; `down` con ese pedido `WEB` lanza el error; borrado el pedido, `down` y `up` corren (usa `undoLastMigration` como `services/api/test/orders/order-migrations.e2e-spec.ts`).
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/web-source-migration.e2e-spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/order-migrations.e2e-spec.ts` sigue pasando; 3) el cierre.
   - Depende de: 1.2.
@@ -57,7 +57,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 - [ ] 2.1 [shared] Variables `WEB_ORDER_LIMIT` y `WEB_ORDER_WINDOW_SECONDS`.
   - Archivos: modifica `services/api/src/shared/infrastructure/config/env.schema.ts`, `services/api/src/shared/infrastructure/config/env.schema.spec.ts` (constante `DEFAULTS`) y `services/api/test/config.e2e-spec.ts` (lista `KEYS`).
-  - Hace (D6): `WEB_ORDER_LIMIT: z.coerce.number().int().min(1).max(1000).default(6)` y `WEB_ORDER_WINDOW_SECONDS: z.coerce.number().int().min(1).max(86400).default(600)`, cada una con un comentario de una línea.
+  - Hace (D6): `WEB_ORDER_LIMIT: z.coerce.number().int().min(1).max(1000).default(20)` y `WEB_ORDER_WINDOW_SECONDS: z.coerce.number().int().min(1).max(86400).default(600)`, cada una con un comentario de una línea.
   - Pruebas: `DEFAULTS` suma las dos; WC «Out-of-range web order settings stop the start» con cada valor del escenario (`compileConfig()` rechaza y el texto nombra la variable).
   - Verifica: 1) `pnpm --dir services/api test src/shared/infrastructure/config/env.schema.spec.ts`; 2) `pnpm --dir services/api test:e2e test/config.e2e-spec.ts`; 3) el cierre.
   - Depende de: ninguna.
@@ -78,65 +78,59 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 ## 3. Puertos de lectura
 
-- [ ] 3.1 [application] `CatalogPricingPort.variantIdsBySku`, su fake y su contrato.
-  - Archivos: modifica `services/api/src/orders/application/ports/catalog-pricing.port.ts`, `services/api/src/orders/testing/fake-catalog-pricing.ts`, `services/api/src/orders/testing/catalog-pricing.contract.ts` y el `*.spec.ts` que corre ese contrato contra el fake.
-  - Hace (D3): la firma del design. El fake guarda las variantes sembradas (activas o no) y responde por SKU en minúsculas. Casos nuevos del contrato, en su propia función `skuCases(make)`: resuelve SKU con cualquier mayúscula; resuelve una variante inactiva y una de producto inactivo; un SKU desconocido no está en el mapa; lista vacía da mapa vacío. Los SKU sembrados son textos válidos para `citext` y los ids, uuid.
-  - Verifica: 1) `pnpm --dir services/api test src/orders/testing/`; 2) el cierre.
+- [ ] 3.1 [application] [infrastructure] `CatalogPricingPort.variantIdsBySku`: puerto, fake, contrato y `SqlCatalogPricing`.
+  - Archivos: modifica `services/api/src/orders/application/ports/catalog-pricing.port.ts`, `services/api/src/orders/testing/fake-catalog-pricing.ts`, `services/api/src/orders/testing/catalog-pricing.contract.ts`, el `*.spec.ts` que corre ese contrato contra el fake, `services/api/src/orders/infrastructure/persistence/sql-catalog-pricing.ts` y la e2e que corre `catalogPricingContract` contra Postgres (búscala con `grep -rln "catalogPricingContract" services/api/test`).
+  - Hace (D3): la firma del design. El fake guarda las variantes sembradas (activas o no) y responde por SKU en minúsculas. `SqlCatalogPricing` hace `SELECT lower(v.sku) AS sku, v.id FROM product_variants v WHERE lower(v.sku) = ANY($1::text[])` con los SKU recortados y en minúsculas; una sola consulta. El puerto y su implementación entran juntos porque `SqlCatalogPricing implements CatalogPricingPort` no compila sin el método nuevo. Casos nuevos del contrato, en su propia función `skuCases(make)`: resuelve SKU con cualquier mayúscula; resuelve una variante inactiva y una de producto inactivo; un SKU desconocido no está en el mapa; lista vacía da mapa vacío. Los SKU sembrados son textos válidos para `citext` y los ids, uuid.
+  - Verifica: 1) `pnpm --dir services/api test src/orders/testing/` (contrato contra el fake); 2) la e2e del contrato contra Postgres pasa con `skuCases`; 3) el cierre.
   - Depende de: ninguna.
 
-- [ ] 3.2 [infrastructure] `SqlCatalogPricing.variantIdsBySku`.
-  - Archivos: modifica `services/api/src/orders/infrastructure/persistence/sql-catalog-pricing.ts` y la e2e que corre `catalogPricingContract` contra Postgres (búscala con `grep -rln "catalogPricingContract" services/api/test`).
-  - Hace (D3): `SELECT lower(v.sku) AS sku, v.id FROM product_variants v WHERE lower(v.sku) = ANY($1::text[])` con los SKU recortados y en minúsculas; una sola consulta.
-  - Verifica: 1) esa e2e pasa con `skuCases`; 2) el cierre.
-  - Depende de: 3.1.
-
-- [ ] 3.3 [application] `LineDescriptionsPort`, `FakeLineDescriptions` y su contrato.
+- [ ] 3.2 [application] `LineDescriptionsPort`, `FakeLineDescriptions` y su contrato.
   - Archivos: crea `services/api/src/orders/application/ports/line-descriptions.port.ts`, `services/api/src/orders/testing/fake-line-descriptions.ts` y `services/api/src/orders/testing/line-descriptions.contract.ts`; modifica `services/api/src/orders/testing/fakes.spec.ts`.
   - Hace (D7): la interfaz y el token del design. `make()` del contrato devuelve `{ port, seed(input) }`, donde `input` es `{ productName, slug, size, color, productActive?, variantActive?, photos?: { position, alt, revision, published, deleted? }[] }` y `seed` devuelve el id de la variante (uuid). En el fake, `seed` calcula la foto principal con la misma regla que el SQL.
   - Pruebas (contrato contra el fake): primero «siembra y describe una variante» (nombre, `slug`, talla, color); después OD «First photo was deleted» (una foto `deleted` y otra `published` en la posición 1), una foto no publicada en la posición 0 también cede, OD «Product without photos», OD «Inactive product», un id desconocido y uno que no es uuid no están, y un lote de 3 variantes de 2 productos.
   - Verifica: 1) `pnpm --dir services/api test src/orders/testing/fakes.spec.ts`; 2) el cierre.
   - Depende de: ninguna.
 
-- [ ] 3.4 [infrastructure] `SqlLineDescriptions`.
+- [ ] 3.3 [infrastructure] `SqlLineDescriptions`.
   - Archivos: crea `services/api/src/orders/infrastructure/persistence/sql-line-descriptions.ts` y `services/api/test/orders/sql-line-descriptions.e2e-spec.ts`; amplía `services/api/test/orders/orders-sql.ts` con `insertDescribedVariant(db, input)`, que inserta categoría, producto (con `slug`), variante, filas de `media_assets` (las columnas obligatorias de `docs/database.dbml`) y de `product_photos`; una foto `deleted` deja la fila de `product_photos` sin su `media_assets`.
   - Hace (D7): una consulta con `LEFT JOIN LATERAL` sobre `product_photos` y `media_assets` (`published = true`), ordenada por `position`, `LIMIT 1`; descarta ids que no son uuid.
-  - Pruebas: el contrato de 3.3 contra Postgres, con `make` que limpia las tablas del catálogo y de imágenes.
+  - Pruebas: el contrato de 3.2 contra Postgres, con `make` que limpia las tablas del catálogo y de imágenes.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/sql-line-descriptions.e2e-spec.ts`; 2) el cierre.
-  - Depende de: 3.3.
+  - Depende de: 3.2.
 
-- [ ] 3.5 [domain] Clasificar la búsqueda del personal.
+- [ ] 3.4 [domain] Clasificar la búsqueda del personal.
   - Archivos: crea `services/api/src/orders/domain/desk-query.ts` y `services/api/src/orders/domain/desk-query.spec.ts`; modifica `services/api/src/orders/domain/errors/order.errors.ts` (`InvalidDeskQueryError`, `ValidationError` con el mensaje «La búsqueda debe tener de 1 a 60 caracteres»).
   - Hace (D8): `classifyDeskQuery(raw: string): DeskSearch` y el tipo `DeskSearch`.
   - Pruebas: `a12` y `A-0012` dan `code` 12; `ab-7` da `code` con el número de `AB-0007`; `12` da `position` 12; `0000` da `position` 0; `34567` y `+591 7123 4567` dan `phone` `34567` y `59171234567`; `SANDALIA` da `text`; `BOT-38` da `text` `BOT-38`; `50%` da `text`; `   ` y 61 caracteres lanzan `InvalidDeskQueryError`.
   - Verifica: 1) `pnpm --dir services/api test src/orders/domain/desk-query.spec.ts`; 2) el cierre.
   - Depende de: 1.1.
 
-- [ ] 3.6 [domain] Puerto `OrderDeskReader`, fake y contrato de grupos y páginas.
+- [ ] 3.5 [domain] Puerto `OrderDeskReader`, fake y contrato de grupos y páginas.
   - Archivos: crea `services/api/src/orders/domain/order-desk.reader.port.ts`, `services/api/src/orders/testing/in-memory-order-desk.reader.ts`, `services/api/src/orders/testing/order-desk.reader.contract.ts` y `services/api/src/orders/testing/order-desk.reader.spec.ts`.
   - Hace (D8): la interfaz y el token del design. `make()` devuelve `{ reader, seed(input) }` con `input = { number?, status, source, createdAt, customer: { phone, name }, recipientName, attentionReason?, paymentClaimedAt?, lines: { sku, productName, units, priceCents, status, reservation?: { status, expiresAt } }[] }`; `seed` devuelve `{ id, number }`. El fake asigna `number` creciente desde 1 si no llega y aplica grupos, `onlyPaid`, orden y páginas.
   - Pruebas, en `seedCases`, `groupCases` y `pageCases`: primero «siembra y lee un pedido» con todos los campos de `DeskRow`, incluido `expiresAt` (el menor de sus reservas `ACTIVE`, null si no tiene); después OD «Default group» (con grupo `awaiting`), OD «Attention group», OD «Second page» (25 `PAID`, página 2, 5 filas, `total` 25), `onlyPaid` con `awaiting` (OD «Dispatch asks for awaiting orders») y el orden del más nuevo al más viejo.
   - Verifica: 1) `pnpm --dir services/api test src/orders/testing/order-desk.reader.spec.ts`; 2) el cierre.
+  - Depende de: 3.4.
+
+- [ ] 3.6 [testing] Contrato de búsqueda de `OrderDeskReader` en el fake.
+  - Archivos: amplía `services/api/src/orders/testing/order-desk.reader.contract.ts` (función `searchCases`) y `services/api/src/orders/testing/in-memory-order-desk.reader.ts`.
+  - Pruebas (con `DeskSearch` ya clasificado): OD «Code written loosely», OD «Position in any series» (siembra con números que caen en las posiciones 12 de las series A y B: el fake permite fijar `number`; en Postgres, `seedDeskOrder` lo fija con `OVERRIDING SYSTEM VALUE`), OD «Position zero», OD «Last digits of the phone», OD «Phone with country code and spaces», OD «The customer only remembers the product», OD «By name» (clienta y quien recibe), OD «A SKU is not a code», OD «Wildcards are literal» (un pedido con «50% off» en el nombre del producto y otro con «500» no aparece), OD «Paid order found from the default screen» (grupo `all`), OD «Search inside a group» y OD «Dispatch searches» (`onlyPaid`).
+  - Verifica: 1) `pnpm --dir services/api test src/orders/testing/order-desk.reader.spec.ts`; 2) el cierre.
   - Depende de: 3.5.
 
-- [ ] 3.7 [testing] Contrato de búsqueda de `OrderDeskReader` en el fake.
-  - Archivos: amplía `services/api/src/orders/testing/order-desk.reader.contract.ts` (función `searchCases`) y `services/api/src/orders/testing/in-memory-order-desk.reader.ts`.
-  - Pruebas (con `DeskSearch` ya clasificado): OD «Code written loosely», OD «Position in any series» (siembra con números que caen en las posiciones 12 de las series A y B: el fake permite fijar `number`; en Postgres se fija con `setval`), OD «Position zero», OD «Last digits of the phone», OD «Phone with country code and spaces», OD «The customer only remembers the product», OD «By name» (clienta y quien recibe), OD «A SKU is not a code», OD «Wildcards are literal» (un pedido con «50% off» en el nombre del producto y otro con «500» no aparece), OD «Paid order found from the default screen» (grupo `all`), OD «Search inside a group» y OD «Dispatch searches» (`onlyPaid`).
-  - Verifica: 1) `pnpm --dir services/api test src/orders/testing/order-desk.reader.spec.ts`; 2) el cierre.
-  - Depende de: 3.6.
-
-- [ ] 3.8 [infrastructure] `SqlOrderDeskReader`: grupos, páginas y filas.
-  - Archivos: crea `services/api/src/orders/infrastructure/persistence/sql-order-desk.reader.ts` y `services/api/test/orders/sql-order-desk.reader.e2e-spec.ts`; amplía `services/api/test/orders/orders-sql.ts` con `seedDeskOrder(db, input)`, que inserta clienta (o la reutiliza por teléfono), producto, variante, pedido (con `number` fijo si se pide, usando `OVERRIDING SYSTEM VALUE`), líneas y reservas con `holder_ref` igual al id del pedido.
+- [ ] 3.7 [infrastructure] `SqlOrderDeskReader`: grupos, páginas y filas.
+  - Archivos: crea `services/api/src/orders/infrastructure/persistence/sql-order-desk.reader.ts` y `services/api/test/orders/sql-order-desk.reader.e2e-spec.ts`; amplía `services/api/test/orders/orders-sql.ts` con `seedDeskOrder(db, input)`, que inserta clienta (o la reutiliza por teléfono), producto, variante, pedido (con `number` fijo si se pide: `seedDeskOrder` lo fija con `OVERRIDING SYSTEM VALUE`), líneas y reservas con `holder_ref` igual al id del pedido.
   - Hace (D8): las dos consultas del design, con los filtros de grupo y `onlyPaid`, sin búsqueda todavía (lanza `Error('búsqueda pendiente')` si `search` no es nulo).
   - Pruebas: `seedCases`, `groupCases` y `pageCases` contra Postgres.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/sql-order-desk.reader.e2e-spec.ts`; 2) el cierre.
-  - Depende de: 3.6.
+  - Depende de: 3.5.
 
-- [ ] 3.9 [infrastructure] `SqlOrderDeskReader`: búsqueda.
+- [ ] 3.8 [infrastructure] `SqlOrderDeskReader`: búsqueda.
   - Archivos: modifica `services/api/src/orders/infrastructure/persistence/sql-order-desk.reader.ts` y `services/api/test/orders/sql-order-desk.reader.e2e-spec.ts`.
   - Hace (D8): las cuatro formas de búsqueda; el texto escapa `\`, `%` y `_` y usa `ESCAPE '\'`.
   - Pruebas: `searchCases` contra Postgres.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/sql-order-desk.reader.e2e-spec.ts`; 2) el cierre.
-  - Depende de: 3.7 y 3.8.
+  - Depende de: 3.6 y 3.7.
 
 ## 4. Casos de uso
 
@@ -145,7 +139,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Hace (D7, D9): recibe una lista de `{ variantId, sku }` de uno o varios pedidos, llama una sola vez a `LineDescriptionsPort.describe` con los ids sin repetir y devuelve un `Map` por variante; la que falta sale con `productName` igual al SKU y el resto nulo.
   - Pruebas: con `FakeLineDescriptions`, una sola llamada al puerto para dos pedidos con una variante repetida; variante ausente con el SKU como nombre; el resultado no tiene claves `name` ni `phone`.
   - Verifica: 1) la `.spec.ts`; 2) el cierre.
-  - Depende de: 3.3.
+  - Depende de: 3.2.
 
 - [ ] 4.2 [application] Vista pública por lista blanca.
   - Archivos: crea `services/api/src/orders/application/dtos/public-order.dtos.ts`, `services/api/src/orders/application/support/public-order.ts`, `services/api/src/orders/application/support/public-photo.ts` y `services/api/src/orders/application/support/public-order.spec.ts`.
@@ -189,7 +183,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Hace (D8): valida `group` (`awaiting`, `attention`, `paid`, `all`; nulo es `awaiting`, o `all` con `q`) y `page` con `FieldValidationError` en su campo; traduce `InvalidDeskQueryError` a `FieldValidationError` en `q`; llama al lector con `pageSize` 20; describe todas las líneas de la página con una sola llamada a `DescribeOrderLinesUseCase`; cada ítem lleva `code`, el contacto y las líneas descritas.
   - Pruebas, con `InMemoryOrderDeskReader` y `FakeLineDescriptions`: OD «Unknown group» (422 en `group`); `page` `0` y `dos` dan 422 en `page`; OD «Query too long» (422 en `q`); sin grupo y con `q` se pide `all`; OD «Row of a reserved web order»; una página de 3 pedidos llama una sola vez al puerto de descripciones.
   - Verifica: 1) la `.spec.ts`; 2) el cierre.
-  - Depende de: 3.7 y 4.1.
+  - Depende de: 3.6 y 4.1.
 
 ## 5. Rutas y cableado
 
@@ -198,14 +192,14 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Hace (D9): cada ruta llama a `DescribeOrderLinesUseCase` con las líneas del resultado y responde las líneas con `productName`, `slug`, `size`, `color` y `photo` (`{ id, revision } | null`).
   - Pruebas: OL «Read a described order» (sembrando la variante con `insertDescribedVariant` y una foto) y OL «Confirming returns the described order» (con `drainAll`); las e2e existentes de pedidos siguen pasando.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-read-api.e2e-spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/orders-payment-api.e2e-spec.ts` y `test/orders/orders-create-api.e2e-spec.ts`; 3) el cierre.
-  - Depende de: 3.4 y 4.1.
+  - Depende de: 3.3 y 4.1.
 
 - [ ] 5.2 [infrastructure] `GET /orders`.
   - Archivos: modifica `services/api/src/orders/infrastructure/http/orders.controller.ts`, `services/api/src/orders/infrastructure/http/orders.dto.ts` (`listOrdersQuerySchema`, solo textos opcionales) y `services/api/src/orders/orders.module.ts` (`ORDER_DESK_READER` → `SqlOrderDeskReader`, `ListOrdersUseCase`); crea `services/api/test/orders/orders-list-api.e2e-spec.ts`.
   - Hace (D8): `@Roles('ATENCION', 'GERENTE', 'DESPACHO')`, `onlyPaid: !seesAllOrders(user)`; responde `{ items, total, page, pageSize }`.
   - Pruebas: OL «Roles per route» (fila de `GET /orders`); OD «Without session»; OD «Default group», «Unknown group», «Dispatch asks for awaiting orders», «Dispatch searches», «Code written loosely» y «The customer only remembers the product» por HTTP, con pedidos creados por `POST /orders` y `drainAll`; cada ítem trae `code`, `contact` y líneas descritas.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-list-api.e2e-spec.ts`; 2) el cierre.
-  - Depende de: 3.9, 4.6 y 5.1.
+  - Depende de: 3.8, 4.6 y 5.1.
 
 - [ ] 5.3 [infrastructure] La lista hace consultas fijas.
   - Archivos: crea `services/api/test/orders/orders-list-queries.e2e-spec.ts`.
@@ -268,8 +262,8 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 - [ ] 7.3 [shop] Clientes de la API: reglas y pedidos.
   - Archivos: crea `apps/shop/src/lib/checkout-rules.ts`, `apps/shop/src/lib/orders.ts` y sus `.test.ts`; amplía `apps/shop/src/test/api-stub.ts` (`ApiWorld.rules`, `ApiWorld.orders` y `ApiWorld.placeOrder`, y la lista de peticiones recibidas con método, cabeceras y cuerpo).
-  - Hace (D10): `checkoutRules()` con caché de 15 s y `null` si nunca se pudo leer; `placeWebOrder(body, key, clientIp)` y `getPublicOrder(id)`.
-  - Pruebas: las reglas se cachean 15 s; `placeWebOrder` manda `Idempotency-Key` y `X-Forwarded-For` y devuelve `{ ok: false, status: 409, body }` ante un 409; una API caída lanza `OrdersUnavailableError`; `getPublicOrder` con 404 devuelve `null`.
+  - Hace (D10): `checkoutRules()` con caché de 15 s y `null` si nunca se pudo leer; `placeWebOrder(body, key, clientIp: string | null)`, que manda `X-Forwarded-For` solo si la IP no es nula, y `getPublicOrder(id)`.
+  - Pruebas: las reglas se cachean 15 s; `placeWebOrder` manda `Idempotency-Key` y `X-Forwarded-For` y devuelve `{ ok: false, status: 409, body }` ante un 409; sin IP (`clientIp` nulo), `placeWebOrder` no manda `X-Forwarded-For`; una API caída lanza `OrdersUnavailableError`; `getPublicOrder` con 404 devuelve `null`.
   - Verifica: 1) `pnpm --dir apps/shop test src/lib/checkout-rules.test.ts src/lib/orders.test.ts`; 2) el cierre.
   - Depende de: ninguna.
 
@@ -282,24 +276,24 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir apps/shop test src/lib/allowed-domains.test.ts`; 2) `SITE_URL=https://tienda.example.bo pnpm --dir apps/shop build` termina sin errores; 3) el cierre.
   - Depende de: ninguna.
 
-- [ ] 8.2 [shop] Carrito en la navegación.
-  - Archivos: modifica `apps/shop/src/middleware.ts`, `apps/shop/src/env.d.ts` (`locals.cartCount`), `apps/shop/src/lib/nav.ts`, `apps/shop/src/lib/nav.test.ts`, `apps/shop/src/components/icons.ts` (icono `bag`), `apps/shop/src/components/StoreHeader.astro` y `apps/shop/src/components/MobileBottomNav.astro`; crea `apps/shop/src/components/CartNavLink.astro`.
-  - Hace (D10): el middleware lee la cookie con `readCart` y deja la cantidad de pares; «Carrito» entre Catálogo y Contacto con su insignia y el nombre accesible «Carrito, N pares»; `isActive` marca `/carrito` y `/pedido/…` como Carrito.
-  - Pruebas: SC «Count in the navigation» (en `apps/shop/src/pages/discovery.test.ts` o una prueba de páginas nueva, con la cookie en la petición); la barra inferior tiene 5 enlaces (SCP «Primary actions within reach»).
+- [ ] 8.2 [shop] Carrito en la navegación, IP de la clienta y `locals` de prueba.
+  - Archivos: modifica `apps/shop/src/middleware.ts`, `apps/shop/src/env.d.ts` (`cartCount: number` y `clientIp: string | null`, obligatorios), `apps/shop/src/lib/nav.ts`, `apps/shop/src/lib/nav.test.ts`, `apps/shop/src/components/icons.ts` (icono `bag`), `apps/shop/src/components/StoreHeader.astro` y `apps/shop/src/components/MobileBottomNav.astro`, y las cuatro pruebas que hoy pasan `locals: { ref }`: `apps/shop/src/pages/catalog-page.test.ts`, `apps/shop/src/pages/footer.test.ts`, `apps/shop/src/pages/product-page.test.ts` y `apps/shop/src/pages/product-seo.test.ts`; crea `apps/shop/src/components/CartNavLink.astro`, `apps/shop/src/lib/client-ip.ts`, `apps/shop/src/lib/client-ip.test.ts` y `apps/shop/src/test/locals.ts`.
+  - Hace (D10): `clientIp(read: () => string): string | null` devuelve `null` si `read` lanza o da `''`. El middleware deja `locals.cartCount` (`cartPairs(readCart(<cookie>))`) y `locals.clientIp` (`clientIp(() => context.clientAddress)`). `testLocals(over)` devuelve `{ ref: null, cartCount: 0, clientIp: null, ...over }` y las cuatro pruebas existentes la usan en lugar de `{ ref }`. «Carrito» entre Catálogo y Contacto con su insignia y el nombre accesible «Carrito, N pares»; `isActive` marca `/carrito` y `/pedido/…` como Carrito. El cableado del middleware se comprueba contra el servidor construido con `check:proxy`, porque el contenedor de pruebas no corre el middleware (D10, «Pruebas de páginas»).
+  - Pruebas: `clientIp` devuelve la dirección, y `null` si la función lanza o da `''`; SC «Count in the navigation» en una prueba de páginas (por ejemplo `apps/shop/src/pages/discovery.test.ts`) con `locals: testLocals({ cartCount: 2 })`; la barra inferior tiene 5 enlaces (SCP «Primary actions within reach»).
   - Verifica: 1) `pnpm --dir apps/shop test`; 2) el cierre.
   - Depende de: 7.1.
 
 - [ ] 8.3 [shop] `/carrito`: agregar, cambiar, quitar y la lista.
-  - Archivos: crea `apps/shop/src/pages/carrito.astro`, `apps/shop/src/components/CartLine.astro` y `apps/shop/src/pages/cart-page.test.ts`.
+  - Archivos: crea `apps/shop/src/pages/carrito.astro`, `apps/shop/src/components/CartLine.astro`, `apps/shop/src/test/cookies.ts` y `apps/shop/src/pages/cart-page.test.ts`.
   - Hace (D10): `POST` con `accion` `agregar`, `cambiar` y `quitar`, aviso de un solo uso y 303; `GET` pinta las líneas con `catalog.product(slug)`, quita con aviso las que ya no existen, marca «Agotada», muestra el total, el estado vacío con «Ver tu pedido» si existe `ultimo_pedido`, `noindex` y `Cache-Control: no-store`. Usa `modern-web-guidance` para los formularios.
-  - Pruebas (con `stubApi`): SC «Add without JavaScript», SC «Sold-out variant posted by hand», SC «Third pair», SC «Rules unavailable», SC «Remove a line», SC «Back button after a change» (la respuesta del `POST` es 303), SC «Price changed since adding», SC «Product unpublished», SC «Line sold out», SC «Empty after ordering» y SC «Not indexed».
-  - Verifica: 1) `pnpm --dir apps/shop test src/pages/cart-page.test.ts`; 2) con `SITE_URL=https://tienda.example.bo pnpm --dir apps/shop build` y `node apps/shop/dist/server/entry.mjs` corriendo: `curl -i -X POST localhost:10012/carrito -H 'Host: tienda.example.bo' -H 'X-Forwarded-Proto: https' -H 'Origin: https://tienda.example.bo' -H 'Content-Type: application/x-www-form-urlencoded' -d 'accion=quitar&sku=X'` responde 303 (SK «Behind the proxy») y el mismo con `-H 'Sec-Fetch-Site: cross-site'` responde 403 (SK «Cross-site submission»); anota las dos salidas en el commit; 3) el cierre.
+  - Pruebas (con `stubApi`, `locals: testLocals(…)`, la cookie del carrito en la cabecera `cookie` de la petición y las cookies de la respuesta leídas con `setCookies(response)` de `apps/shop/src/test/cookies.ts`, que envuelve `App.getSetCookieFromResponse` de `astro/app`): SC «Add without JavaScript», SC «Sold-out variant posted by hand», SC «Third pair», SC «Rules unavailable», SC «Remove a line», SC «Back button after a change» (la respuesta del `POST` es 303), SC «Price changed since adding», SC «Product unpublished», SC «Line sold out», SC «Empty after ordering» y SC «Not indexed».
+  - Verifica: 1) `pnpm --dir apps/shop test src/pages/cart-page.test.ts`; 2) el cierre.
   - Depende de: 7.1, 7.3, 8.1 y 8.2.
 
 - [ ] 8.4 [shop] Confirmar el pedido.
   - Archivos: modifica `apps/shop/src/pages/carrito.astro`; crea `apps/shop/src/components/CheckoutForm.astro`, `apps/shop/src/scripts/submit-once.ts` (con JavaScript, desactiva el botón `[data-submit-once]` al enviar y anuncia «Confirmando…») y `apps/shop/src/pages/checkout.test.ts`.
-  - Hace (D10): el formulario (nombre, WhatsApp con `type="tel"` y `autocomplete="tel"`, modalidad como dos opciones de radio, el texto del apartado con `holdSeconds`, campo oculto `clave`), `accion=confirmar`, la normalización, la llamada con `Astro.clientAddress`, las cookies, la redirección y los errores del spec.
-  - Pruebas (con `stubApi`): SK «Confirm a cart» (cuerpo, `Idempotency-Key`, `X-Forwarded-For` y `ref` de la visita), SK «What she reads before confirming», SK «Not a Bolivian mobile number» (sin llamada a la API), SK «Reserved order» (303, `ultimo_pedido` y carrito vacío), SK «Order without stock» (carrito conservado), SK «Retry after the API did not answer» (misma clave), SK «Double tap» (dos `POST` con la misma `clave` llegan a la API con la misma `Idempotency-Key` y los dos redirigen al mismo `/pedido/<id>`; el botón lleva `data-submit-once`), SK «Pair cap reached», SK «Too many orders from the same place», un 422 en `lines[0].sku` aparece en esa línea, un 409 `ORDER_IDEMPOTENCY_CONFLICT` da una clave nueva, y SK «Two customers behind the store server» (cada `clientAddress` llega en `X-Forwarded-For`).
+  - Hace (D10): el formulario (nombre, WhatsApp con `type="tel"` y `autocomplete="tel"`, modalidad como dos opciones de radio, el texto del apartado con `holdSeconds`, campo oculto `clave`), `accion=confirmar`, la normalización, la llamada `placeWebOrder(body, key, Astro.locals.clientIp)`, las cookies, la redirección y los errores del spec.
+  - Pruebas (con `stubApi`): SK «Confirm a cart» (con `locals: testLocals({ ref: 'live-nov', clientIp: '203.0.113.7' })`: cuerpo, `Idempotency-Key`, `X-Forwarded-For: 203.0.113.7` y `ref` de la visita), SK «What she reads before confirming», SK «Not a Bolivian mobile number» (sin llamada a la API), SK «Reserved order» (303 y, con `setCookies`, `ultimo_pedido` y carrito vacío), SK «Order without stock» (carrito conservado), SK «Retry after the API did not answer» (misma clave), SK «Double tap» (dos `POST` con la misma `clave` llegan a la API con la misma `Idempotency-Key` y los dos redirigen al mismo `/pedido/<id>`; el botón lleva `data-submit-once`), SK «Pair cap reached», SK «Too many orders from the same place», un 422 en `lines[0].sku` aparece en esa línea, un 409 `ORDER_IDEMPOTENCY_CONFLICT` da una clave nueva, y SK «Two customers behind the store server» (dos confirmaciones con `clientIp` distintos en `locals` llegan cada una con su `X-Forwarded-For`; de punta a punta lo comprueba `check:proxy`).
   - Verifica: 1) `pnpm --dir apps/shop test src/pages/checkout.test.ts`; 2) el cierre.
   - Depende de: 7.2 y 8.3.
 
@@ -330,18 +324,28 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir apps/shop test src/pages/footer.test.ts src/lib/sitemap.test.ts`; 2) el cierre.
   - Depende de: ninguna.
 
-- [ ] 8.9 [shop] Revisión de UX de la tienda.
-  - Hace: corre `ux-check` sobre los archivos de la tienda cambiados en este grupo y en 8.2; corrige lo que marque como bloqueante (Fitts y Hick) en esta tarea; mide a 360 y 390 px en el navegador del desarrollo `/carrito` con dos líneas, `/pedido/<id>` y el detalle (SC «Phone width», SCP «Every control is large enough»).
+- [ ] 8.9 [shop] Comprobación detrás del proxy.
+  - Archivos: crea `apps/shop/scripts/check-proxy.mjs`; modifica `apps/shop/package.json` (script `"check:proxy": "node scripts/check-proxy.mjs"`).
+  - Hace (D10, «Pruebas de páginas»): el script levanta una API de mentira con `node:http` en un puerto libre (responde `/store-settings`, `/public/checkout-rules`, `/public/catalog/products/<slug>` y `POST /public/orders`, y guarda las cabeceras que recibe), arranca `node dist/server/entry.mjs` con `API_URL` hacia ella y otro puerto libre, y comprueba, saliendo con código distinto de 0 y un mensaje si algo falla:
+    1. `GET /contacto` con la cookie del carrito de 1 par pinta «Carrito, 1 par» (el middleware está cableado).
+    2. `POST /carrito` con `accion=confirmar`, `Host: tienda.example.bo`, `X-Forwarded-Proto: https`, `Origin: https://tienda.example.bo`, `X-Forwarded-For: 203.0.113.7` y sin `Sec-Fetch-Site` responde 303 (SK «Behind the proxy») y la API de mentira recibió `X-Forwarded-For: 203.0.113.7` (SK «Two customers behind the store server», de punta a punta).
+    3. El mismo envío con `Sec-Fetch-Site: cross-site` responde 403 y no llega a la API (SK «Cross-site submission»).
+    Cierra los dos procesos al terminar. Funciones de 25 líneas como máximo.
+  - Verifica: 1) `SITE_URL=https://tienda.example.bo pnpm --dir apps/shop build` y `pnpm --dir apps/shop check:proxy` terminan sin errores; 2) el cierre.
+  - Depende de: 8.1 y 8.4.
+
+- [ ] 8.10 [shop] Revisión de UX de la tienda.
+  - Hace: corre `ux-check` sobre los archivos de la tienda cambiados en este grupo; corrige lo que marque como bloqueante (Fitts y Hick) en esta tarea; mide a 360 y 390 px en el navegador del desarrollo `/carrito` con dos líneas, `/pedido/<id>` y el detalle (SC «Phone width», SCP «Every control is large enough»).
   - Verifica: 1) el informe de `ux-check` en `.ux/reports/` sin bloqueantes; 2) `pnpm --dir apps/shop lint` y `pnpm --dir apps/shop test`; 3) el cierre.
-  - Depende de: 8.3 a 8.8.
+  - Depende de: 8.3 a 8.9.
 
 ## 9. Panel
 
 - [ ] 9.1 [admin] Permisos, menú y proxy.
-  - Archivos: modifica `apps/admin/src/lib/session.ts`, `apps/admin/src/lib/session.test.ts`, `apps/admin/src/layouts/AdminLayout.astro`, `apps/admin/src/lib/icons.ts` (icono `receipt`) y `apps/admin/src/pages/api/[...path].ts`.
+  - Archivos: modifica `apps/admin/src/lib/session.ts`, `apps/admin/src/lib/session.test.ts`, `apps/admin/src/layouts/AdminLayout.astro`, `apps/admin/src/lib/icons.ts` (icono `receipt`) y `apps/admin/src/pages/api/[...path].ts` (importa `isMedia` y `allowed`); crea `apps/admin/src/lib/proxy-paths.ts` (`isMedia` y `allowed`, movidos desde el proxy) y `apps/admin/src/lib/proxy-paths.test.ts`.
   - Hace (D11): permisos `orders:write` y `orders:read`; enlace «Pedidos» para los tres roles; `readOnly` nuevo; el proxy acepta `orders` y `orders/…`.
-  - Pruebas: `can` para cada rol y permiso; el proxy rechaza `orders-x` con 404 y reenvía `orders?group=paid` (prueba unitaria de `allowed`, exportándola si hace falta).
-  - Verifica: 1) `pnpm --dir apps/admin test src/lib/session.test.ts`; 2) el cierre.
+  - Pruebas: `can` para cada rol y permiso; `allowed` acepta `orders`, `orders/abc/confirm-payment`, `catalog/products`, `media` y `store-settings`, y rechaza `orders-x` y `pedidos`.
+  - Verifica: 1) `pnpm --dir apps/admin test src/lib/session.test.ts src/lib/proxy-paths.test.ts`; 2) el cierre.
   - Depende de: ninguna.
 
 - [ ] 9.2 [admin] Funciones de pedidos.
@@ -360,13 +364,13 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 - [ ] 9.4 [admin] Detalle, confirmar pago, cancelar y abrir chat.
   - Archivos: crea `apps/admin/src/components/OrderDetail.tsx`, `apps/admin/src/components/ConfirmDialog.tsx` y `apps/admin/src/components/OrderDetail.test.tsx`; modifica `apps/admin/src/components/OrdersBoard.tsx` (abre el detalle con `?pedido=`).
-  - Hace (D11): el detalle del spec; diálogo con `<dialog>`; una sola petición por acción con `Idempotency-Key` donde la API la use; 202 con sondeo cada 2 s hasta 30 s; 409 en palabras; «Cancelar pedido» solo en `RESERVING`, `RESERVED` y `EXPIRED`; sin `orders:write`, sin acciones.
-  - Pruebas (con `fakeApi`): AO «Confirm a reserved order» (202 y luego `PAID`), AO «Double click», AO «Order no longer payable», AO «Cancel a reserved order», AO «Paid order cannot be cancelled», AO «Open the chat» (el enlace) y AO «Dispatch opens Orders» (sin acciones).
+  - Hace (D11): el detalle del spec; diálogo con `<dialog>`; una sola petición por acción, asegurada desactivando el botón mientras se envía (las rutas de confirmar y cancelar no leen `Idempotency-Key`); 202 con sondeo cada 2 s hasta 30 s; 409 en palabras; «Confirmar pago» y «Cancelar pedido» solo en `RESERVING`, `RESERVED` y `EXPIRED`; sin `orders:write`, sin acciones.
+  - Pruebas (con `fakeApi`): AO «Confirm a reserved order» (202 y luego `PAID`), AO «Double click», AO «Order no longer payable», AO «Late payment with the pair free» (la API responde el pedido `RESERVED` con `PAYMENT_TO_CONFIRM` y, al confirmar otra vez, `PAID`), AO «Late payment without stock» (la API responde `EXPIRED` con `LATE_PAYMENT_NO_STOCK`), AO «Cancel a reserved order», AO «Paid order cannot be cancelled», AO «Open the chat» (el enlace) y AO «Dispatch opens Orders» (sin acciones).
   - Verifica: 1) `pnpm --dir apps/admin test src/components/OrderDetail.test.tsx`; 2) el cierre.
   - Depende de: 9.3.
 
 - [ ] 9.5 [admin] Flujo de Playwright de pedidos.
-  - Archivos: crea `apps/admin/e2e/pedidos.spec.ts`; modifica `apps/admin/playwright.config.ts` (agrega `pedidos\.spec\.ts` a `testMatch` de `escritorio`, `iphone` y `movil-360`) y, si hace falta, `apps/admin/e2e/support/session.ts` (ayuda `createWebOrder(api, sku)` que llama a `POST /public/orders` de la API de flujos).
+  - Archivos: crea `apps/admin/e2e/pedidos.spec.ts`; modifica `apps/admin/playwright.config.ts` (agrega `pedidos\.spec\.ts` a `testMatch` de `escritorio`, `iphone` y `movil-360`), `apps/admin/e2e/support/start-api.mjs` (agrega `WEB_ORDER_LIMIT: '1000'` a su `env`, porque todos los proyectos corren contra una sola API y todas las peticiones salen de `127.0.0.1`) y `apps/admin/e2e/support/session.ts` (la ayuda que crea el producto devuelve también el SKU de la variante, y `createWebOrder(api, sku, phone)` llama a `POST /public/orders` de la API de flujos). Cada pedido web del flujo usa un teléfono distinto (por el tope de 2 pares por teléfono) y un producto con stock ingresado como lo hace `apps/admin/e2e/flujos.spec.ts`.
   - Pruebas: un pedido web creado por la API aparece en «Esperando pago»; Atención lo busca por «sandalia», lo abre, confirma el pago y ve «Pagado»; Despacho ve solo «Pagados» y sin acciones (WA «Dispatch only reads paid orders», AO «Dispatch opens Orders»); Atención ve «Confirmar pago» y «Cancelar pedido» (WA «Attention operates orders»); WA «Orders proxy without session» (`/api/orders` sin sesión da 401); a 360 px no hay desplazamiento horizontal (AO «Phone width»); los permisos existentes de catálogo e inventario de `permisos.spec.ts` siguen pasando (WA «Role limits»).
   - Verifica: 1) `pnpm test:flows` (API y base de flujos levantadas); 2) el cierre.
   - Depende de: 6.2 y 9.4.
@@ -392,7 +396,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 - [ ] 10.3 [documentación] `.env.example` de la API.
   - Archivos: modifica `services/api/.env.example`.
-  - Hace (D12): `WEB_ORDER_LIMIT=6` y `WEB_ORDER_WINDOW_SECONDS=600` con su comentario, y un comentario en `TRUST_PROXY` que pide incluir la red interna de la tienda en producción.
+  - Hace (D12): `WEB_ORDER_LIMIT=20` y `WEB_ORDER_WINDOW_SECONDS=600` con su comentario, y un comentario en `TRUST_PROXY` que pide incluir la red interna de la tienda en producción.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/config.e2e-spec.ts` (arranca con esos valores); 2) el cierre.
   - Depende de: 2.1.
 
@@ -403,8 +407,8 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Depende de: 9.6.
 
 - [ ] 10.5 Verificación completa.
-  - Hace: corre `pnpm check:full` desde la raíz con la base levantada.
-  - Verifica: 1) `pnpm check:full` termina sin errores; 2) `git status` limpio.
+  - Hace: corre `pnpm check:full` desde la raíz con la base levantada, y después `SITE_URL=https://tienda.example.bo pnpm --dir apps/shop build` y `pnpm --dir apps/shop check:proxy`.
+  - Verifica: 1) `pnpm check:full` termina sin errores; 2) `pnpm --dir apps/shop check:proxy` termina sin errores; 3) `git status` limpio.
   - Depende de: 10.1 a 10.4.
 
 ## Workflow follow-up

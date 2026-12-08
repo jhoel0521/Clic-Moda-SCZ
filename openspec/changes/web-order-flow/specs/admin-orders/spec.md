@@ -47,7 +47,7 @@ El detalle SHALL mostrar el código, el estado en palabras, cada línea con foto
 - **THEN** el detalle dice «Pago anotado: falta confirmarlo» en lugar del código del motivo
 
 ### Requirement: The payment is confirmed from the detail
-En un pedido que lo admite, «Confirmar pago» SHALL pedir confirmación mostrando el código y el total, enviar una sola petición y mostrar el resultado: con 200, el pedido actualizado; con 202, «Confirmando…» y una consulta cada 2 s hasta que el pedido deje `RESERVING` y `CONFIRMING`; con 409, el motivo en palabras.
+En un pedido `RESERVING`, `RESERVED` o `EXPIRED`, «Confirmar pago» SHALL pedir confirmación mostrando el código y el total, enviar una sola petición y mostrar el resultado: con 200, el pedido actualizado; con 202, «Confirmando…» y una consulta cada 2 s hasta que el pedido deje `RESERVING` y `CONFIRMING`; con 409, el motivo en palabras.
 
 #### Scenario: Confirm a reserved order
 - **WHEN** Atención toca «Confirmar pago» en `A-0012` y acepta el diálogo que muestra «A-0012» y «Bs 280,00»
@@ -60,6 +60,14 @@ En un pedido que lo admite, «Confirmar pago» SHALL pedir confirmación mostran
 #### Scenario: Order no longer payable
 - **WHEN** la API responde 409 `ORDER_TRANSITION_CONFLICT`
 - **THEN** el panel explica que el pedido ya no admite esa acción y muestra su estado actual
+
+#### Scenario: Late payment with the pair free
+- **WHEN** Atención confirma el pago de un pedido `EXPIRED` cuyo par sigue libre
+- **THEN** el detalle muestra «Apartado» con «Pago anotado: falta confirmarlo» y ofrece otra vez «Confirmar pago»; al confirmar de nuevo muestra «Pagado»
+
+#### Scenario: Late payment without stock
+- **WHEN** Atención confirma el pago de un pedido `EXPIRED` cuyo par ya se vendió
+- **THEN** el detalle sigue en «Venció el apartado» y dice en palabras que el pago quedó anotado y que ya no hay stock de ese par
 
 ### Requirement: An order is cancelled from the detail
 «Cancelar pedido» SHALL pedir confirmación, enviar una sola petición y mostrar el pedido cancelado, o el motivo en palabras si la API responde 409. El botón MUST aparecer solo en los estados que la API deja cancelar.
