@@ -27,7 +27,7 @@
   - Las de la tienda llevan `[shop]` y las del panel `[admin]`.
   - `domain` no importa frameworks y `application` solo `@nestjs/common` (lo revisa el lint).
   - `accounts` no importa nada interno de `identity` (salvo `@Roles`), de `customers` ni de `orders`, con una excepción: `services/api/src/accounts/infrastructure/orders/orders-phone-links.adapter.ts` importa `LinkWebOrdersByPhoneUseCase`, que exporta `OrdersModule` (D5). `orders` no importa nada de `accounts`. Los dos usan `services/api/src/shared/infrastructure/auth/customer-session.ts`.
-- **Qué corre el hook.** `.husky/pre-commit` corre `pnpm verify:projects`, `pnpm secrets:scan`, `pnpm lint:all`, `pnpm test:all` (solo pruebas unitarias) y `pnpm build:all`. No corre las e2e de la API ni Playwright: la tarea que las nombra en «Verifica» las corre a mano, con la base levantada (`pnpm docker:up`).
+- **Qué corre el hook.** `.husky/pre-commit` corre `pnpm verify:projects`, `pnpm exec lint-staged` (secretlint sobre los archivos en staging), `pnpm lint:all`, `pnpm test:all` (solo pruebas unitarias) y `pnpm build:all`. No corre las e2e de la API ni Playwright: la tarea que las nombra en «Verifica» las corre a mano, con la base levantada (`pnpm docker:up`).
 - **El cierre de cada tarea**, en este orden, desde la raíz:
   1. `pnpm --dir <proyecto> format`.
   2. En `services/api`, `pnpm --dir services/api exec tsc --noEmit -p tsconfig.json` sin errores (compila también las pruebas).
@@ -614,8 +614,8 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Depende de: 12.1.
 
 - [ ] 12.3 [admin] Flujo de Playwright de «Cuentas».
-  - Archivos: crea `apps/admin/e2e/cuentas.spec.ts`; modifica `apps/admin/playwright.config.ts` (agrega `cuentas\.spec\.ts` a `testMatch` de `escritorio`, `iphone` y `movil-360`), `apps/admin/e2e/support/start-api.mjs` (agrega `CUSTOMER_AUTH_LIMIT: '1000'` y `CUSTOMER_LOGIN_LIMIT: '1000'` a su `env`) y `apps/admin/e2e/support/session.ts` (ayuda `createCustomerAccount(api, { email, phone })` con `POST /customer/auth/signup` y `PATCH /customer/me`).
-  - Pruebas, cada una con un correo y un teléfono distintos: ACA «Link for a customer» (sesión de Atención), ACA «Validate from the chat», ACA «Manager deletes» (sesión del Gerente), ACA «Dispatch does not see Accounts» (sesión de Despacho; abrir `/cuentas` lleva al inicio) y ACA «Accounts at 360 px».
+  - Archivos: crea `apps/admin/e2e/cuentas.spec.ts`; modifica `apps/admin/playwright.config.ts` (agrega `cuentas\.spec\.ts` a `testMatch` de `escritorio`, `iphone` y `movil-360`), `apps/admin/e2e/support/start-api.mjs` (agrega `CUSTOMER_AUTH_LIMIT: '1000'` y `CUSTOMER_LOGIN_LIMIT: '1000'` a su `env`) y `apps/admin/e2e/support/session.ts` (ayudas `uniqueCustomer()`, que devuelve `{ email, phone }` nuevos en cada llamada (`cuenta-<Date.now() en base 36>-<4 dígitos al azar>@flows.local` y `uniquePhone()` de `web-order-flow` 10.5), y `createCustomerAccount({ email, phone, name })`, que llama directo a la API de flujos, `http://localhost:10018`, porque el proxy del panel no reenvía `customer/*`: `POST /customer/auth/signup`, guarda la cookie `clic_customer_sid` de la respuesta y la manda en `PATCH /customer/me`).
+  - Pruebas, cada una con `uniqueCustomer()`, porque los tres proyectos corren el mismo archivo contra la misma base y el correo y el número validado son únicos: ACA «Link for a customer» (sesión de Atención), ACA «Validate from the chat», ACA «Manager deletes» (sesión del Gerente), ACA «Dispatch does not see Accounts» (sesión de Despacho; abrir `/cuentas` lleva al inicio) y ACA «Accounts at 360 px».
   - Verifica: 1) `pnpm test:flows` con la base levantada; 2) el cierre.
   - Depende de: 9.1 y 12.2.
 

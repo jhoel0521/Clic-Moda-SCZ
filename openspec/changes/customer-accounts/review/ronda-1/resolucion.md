@@ -2,20 +2,22 @@
 
 El dueño cambió el modelo el 2026-12-08: el correo identifica la cuenta, se entra con correo y contraseña o con Google, y el WhatsApp va en el perfil y lo valida a mano el equipo. Con eso respondió la sección 5 («Para el dueño») del informe consolidado. Se reescribieron `proposal.md`, `design.md`, `tasks.md` y los doce specs.
 
-Resumen: 88 aplicados, 0 sin objeto, 1 descartado (C7).
+Resumen: 87 aplicados, 1 aplicado en parte (C8), 0 sin objeto, 1 descartado (C7).
 
 D = `design.md`, T = `tasks.md`, P = `proposal.md`, S = `specs/<capacidad>/spec.md`.
+
+Del dueño son el modelo (el correo identifica la cuenta, se entra con correo y contraseña o con Google, el WhatsApp va en el perfil y el equipo lo valida a mano), la política de privacidad y que el límite por IP vale solo sin cuenta. Lo demás que esta tabla resuelve son decisiones del diseño.
 
 | Ítem | Severidad | Resultado | Dónde | Qué cambió |
 |---|---|---|---|---|
 | C1 | Blocker | aplicado | D1; T 1.2, 8.5 | Una sola migración agrega `orders.account_id`; 8.5 cambia `order.rows.ts` y el repositorio SQL, sin entidad ORM. |
 | C2 | Blocker | aplicado | Anexo C; T 6.1 | Tarea nueva que crea el fake y el contrato de `PublicCatalogReader` contra el fake y Postgres. |
 | C3 | Blocker | aplicado | T 10.2 | Tarea nueva que amplía `stubApi` con las rutas de cuenta, respuestas forzadas y registro de peticiones. |
-| C4 | Major | aplicado | D4 (alternativa descartada); P «Out of scope» | Se quitaron conectar Google y crear contraseña desde la tienda (decisión 7 del dueño); Google llega a la misma cuenta por el correo. |
-| C5 | Major | aplicado | S shop-checkout; D19 | Se quitó el `PATCH` del WhatsApp después del pedido (decisión 7). |
+| C4 | Major | aplicado | D4 (alternativa descartada); P «Out of scope» | Se quitaron conectar Google y crear contraseña desde la tienda: con el correo como identificador (modelo del dueño, 2026-12-08), Google llega a la misma cuenta por el correo. |
+| C5 | Major | aplicado | S shop-checkout; D19 | Se quitó el `PATCH` del WhatsApp después del pedido: el WhatsApp se pide en «Completa tu perfil» (modelo del dueño, 2026-12-08). |
 | C6 | Major | aplicado | D13; T 6.2 | `PublishedProduct` suma `id`, el lector suma `listByIds` y D13 dice por qué `FindPublishedProductIdUseCase` se queda. |
-| C7 | Major | descartado | D10 (alternativa descartada) | Se mantiene la tabla de enlaces: un solo uso exige estado y guarda quién lo creó (decisión 9 del dueño). |
-| C8 | Major | aplicado | D12 y D15 | Las variables se quedan (decisión 12) con la razón escrita; se juntan en una ventana y el cupo por cuenta usa las de pedidos: tres variables de límites en vez de nueve. |
+| C7 | Major | descartado | D10 (alternativa descartada) | Se mantiene la tabla de enlaces: un solo uso exige guardar estado y la tabla deja quién lo creó. Decisión del diseño; no se le preguntó al dueño. |
+| C8 | Major | aplicado en parte | D12 y D15 | Tres variables de límites en vez de nueve: una sola ventana para los dos cupos de cuentas, y el cupo por cuenta usa las variables de pedidos que ya existen. Quedan dos throttlers de autenticación y no uno, porque entrar se limita por correo y por IP (C12) y son dos cuentas distintas. Las variables se quedan, con la razón en D12. |
 | C9 | Major | aplicado | D11; T 8.5, 8.6 | El pedido nace con su cuenta dentro de `OrdersRepository.create`; no hay paso posterior que pueda fallar. |
 | C10 | Major | aplicado | D1, D9, D10, D19 | El SQL, las cabeceras y los textos bajaron a las tareas; D quedó en decisiones y tablas. |
 | C11 | Major | aplicado | D11, D12, Risks; S web-checkout | Tope de pares por cuenta igual al del teléfono, dentro del tope global; D12 hace la cuenta del techo real. |
@@ -26,7 +28,7 @@ D = `design.md`, T = `tasks.md`, P = `proposal.md`, S = `specs/<capacidad>/spec.
 | C16 | Major | aplicado | D18; S shop-account-pages «The client IP reaches the account API» | Se cita la regla de `web-order-flow` y se exige en el spec, con escenarios. |
 | C17 | Major | aplicado | D17; S shop-account-pages «Signing in returns to where she was» | `safeReturn` rechaza `\` y caracteres de control en cualquier posición. |
 | C18 | Major | aplicado | D18; S shop-account-pages «Account forms reject other sites»; T 11.11 | Requisito y prueba para todos los `POST` de cuenta y el de la lista. |
-| C19 | Major | aplicado | D2, Risks | El 422 «Ese correo ya tiene cuenta…» se acepta (decisión 4) y está en Riesgos. |
+| C19 | Major | aplicado | D2, Risks | El 422 «Ese correo ya tiene cuenta…» se acepta y está en Riesgos con su razón y su freno. Decisión del diseño, para que el dueño la confirme. |
 | C20 | Major | aplicado | D19 (tabla de fallas); S shop-account-pages «Account pages tell what failed»; S shop-cart | Qué hace la tienda con la API caída, un 401 y dos teléfonos. |
 | C21 | Major | aplicado | D «Resumen» y «Context» | El design empieza por un resumen para el dueño y el problema. |
 | C22 | Major | aplicado | D1 a D20 | Cada decisión tiene su alternativa descartada donde había una. |
@@ -42,7 +44,7 @@ D = `design.md`, T = `tasks.md`, P = `proposal.md`, S = `specs/<capacidad>/spec.
 | C32 | Major | aplicado | D19; S shop-cart «Signing in merges the carts» | Regla de juntar con números y escenarios. |
 | C33 | Major | aplicado | P «Fase del roadmap»; T 13.2 | El plan es el tercero de la Etapa 1; la tarea solo marca el avance. |
 | C34 | Major | aplicado | S shop-account-pages «My data edits…» y «The shop forwards the session…» | Tras cambiar la contraseña la tienda reemplaza su cookie; copia toda cookie de sesión que recibe. |
-| C35 | Major | aplicado | S shop-checkout «The shop invites to create an account…» | El texto es «Crea tu cuenta y guarda tus pedidos» (decisión 13); escenario del pedido más viejo. |
+| C35 | Major | aplicado | S shop-checkout «The shop invites to create an account…» | El texto es «Crea tu cuenta y guarda tus pedidos»; escenario del pedido más viejo. |
 | C36 | Major | aplicado | D13; S customer-wishlist | El tope cuenta solo publicados; quitar un despublicado no cambia nada; escenarios. |
 | C37 | Major | aplicado | S customer-saved-cart «Empty the cart»; S shop-cart «Confirming empties both carts» | Vacío vale y se vacía al confirmar. |
 | C38 | Major | aplicado | D8; S staff-auth | Ruta del personal y de clienta definidas en el requisito. |
@@ -72,7 +74,7 @@ D = `design.md`, T = `tasks.md`, P = `proposal.md`, S = `specs/<capacidad>/spec.
 | C62 | Nit | aplicado | D9 | La cuenta usa `hasGoogle`. |
 | C63 | Nit | aplicado | D10; S customer-password-recovery; S admin-customer-accounts | `Cache-Control: no-store` en `reset-links` y hora en `America/La_Paz`. |
 | C64 | Nit | aplicado | Risks; S shop-account-pages «The account home…» | Riesgos del reclamo por id y del teléfono compartido; salir borra `ultimo_pedido`. |
-| C65 | Nit | aplicado | T 2.3 | La unicidad que queda (número validado) se traduce en `validatePhone`; la del número con contraseña desapareció (decisión 7). |
+| C65 | Nit | aplicado | T 2.3 | La unicidad que queda (número validado) se traduce en `validatePhone`; la del número con contraseña desapareció (modelo del dueño, 2026-12-08). |
 | C66 | Nit | aplicado | D15; S customer-accounts «Production settings are pinned» | `SHOP_PUBLIC_URL` obligatoria y emisor fijo en producción; el cupo por cuenta usa `WEB_ORDER_LIMIT`; las credenciales no tienen valor por defecto. |
 | C67 | Nit | aplicado | D10, Risks | Procedimiento del equipo, números reciclados y acceso de Atención en Riesgos; el enlace ya no quita Google. |
 | C68 | Nit | aplicado | D7, D9, D18, D19, Risks; T 8.4 | Registro a medias, copiar toda cookie, `page` validada, clave repetida, sin límite en rutas pequeñas, `idleTtl` explicado, cookies de Google borradas en errores; el teléfono guardado sin aviso desapareció. |

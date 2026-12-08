@@ -39,7 +39,7 @@ El dueño quiere vender ya con la línea de venta que conoce su equipo: la clien
 - **Tienda (`apps/shop`):** carrito, `/carrito`, `/pedido/<id>`, navegación, detalle del producto, pie, `robots.txt`, `astro.config.mjs` (`security`) y su `Dockerfile` (dominio del sitio al construir), la IP de la clienta en el middleware, el icono `bag` y la comprobación `check:proxy` con su bloque en `eslint.config.mjs`.
 - **Panel (`apps/admin`):** pantalla `/pedidos`, permiso `orders:write`, menú, icono `receipt`, reglas del proxy movidas a `apps/admin/src/lib/proxy-paths.ts` con `orders`, diálogo de confirmación nuevo y flujo de Playwright nuevo.
 - **Datos:** `docs/database.dbml` (origen `WEB`, notas del código y de `products.slug`); sin tablas nuevas.
-- **Fase del roadmap:** bloques 3 («Carrito y Pedir por WhatsApp», del change `shop-storefront-v2`) y 4 («Pedidos en el panel», del change `admin-orders-crm`) de `openspec/ROADMAP.md`, adelantados al lugar del bloque 2 por decisión del dueño del 2026-12-02. Cambia la línea de venta que describe el roadmap: el pedido nace en la tienda cuando la clienta lo confirma, no cuando el agente lee un código de carrito. La hoja de ruta se reescribe en esta ronda en otro encargo; una tarea del cierre de este plan solo marca su avance en ella al terminar de aplicarse. La tienda no se abre al público hasta que se aplique `paid-order-hold`, el plan que sigue a este.
+- **Fase del roadmap:** Etapa 1 («La línea de venta con personas») de `openspec/ROADMAP.md`, versión del 2026-12-08; es su primer change y cubre los pasos 1 a 6. Reúne lo que la versión del 2026-12-01 repartía entre `shop-storefront-v2` (carrito) y `admin-orders-crm` (lista de pedidos), y cambia una cosa de fondo: el pedido nace en la tienda cuando la clienta lo confirma, no cuando el agente lee un código de carrito. La tienda no se abre al público hasta que se aplique `paid-order-hold`, el plan que sigue a este. Una tarea del cierre marca el avance de este plan en la hoja de ruta.
 
 ## Supuestos
 
@@ -54,7 +54,7 @@ El dueño quiere vender ya con la línea de venta que conoce su equipo: la clien
 
 ## Out of scope
 
-- Paso 7 de la línea: estados de despacho y entrega, dirección y pantalla de Despacho, en un change posterior.
+- Paso 7 de la línea: estados de despacho y entrega, dirección y pantalla de Despacho, en el change `order-delivery`.
 - Reportes y resúmenes de ventas; costo y margen.
 - Alargar la espera cuando una persona toma el pedido («en cobro»), que sigue en `admin-orders-crm`.
 - Que un pedido con el pago anotado retenga su par y no venza: es una excepción temporal a la regla del dueño, escrita en los Risks del design, y la cierra `paid-order-hold`, el plan que sigue a este.

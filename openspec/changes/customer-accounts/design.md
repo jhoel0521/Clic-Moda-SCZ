@@ -256,7 +256,7 @@ Todo vive en `orders`, que lee la cuenta del `CustomerPrincipal` de `shared` y n
 - Techo real con cuentas gratis: una IP crea hasta 30 cuentas cada 10 minutos, y cada una aparta como máximo 2 pares (D11), así que 60 pares; el tope global de la web (200) limita a todas juntas. El panel ya muestra los pares apartados sin pago y suma el volumen de cuentas nuevas (D20).
 - Las entradas con Google pendientes se guardan hasta 500; cada una cuenta en `customer-auth` de su IP, y el almacén borra las vencidas al guardar.
 
-Por qué variables y no constantes: las e2e necesitan subirlas y es el patrón del repositorio (decisión del dueño, 2026-12-08). Se juntan donde se puede: una ventana para los dos cupos de cuentas, y el cupo por cuenta usa los valores de pedidos que ya existen.
+Por qué variables y no constantes: las e2e necesitan subirlas y es el patrón del repositorio. Se juntan donde se puede: una ventana para los dos cupos de cuentas, y el cupo por cuenta usa los valores de pedidos que ya existen.
 
 **Alternativa descartada:** contar los pedidos con cuenta por IP, con un techo más alto; la regla del dueño es que el límite por IP vale solo sin cuenta. **Alternativa descartada:** exigir antigüedad a una cuenta nueva; frena a la clienta que se registra para comprar en un Live. **Alternativa descartada:** un campo para suspender cuentas; el Gerente puede borrarla y el tope de pares ya limita el daño.
 
@@ -381,7 +381,7 @@ Todos los formularios `POST` de `/cuenta/*` y el de la lista en el detalle pasan
 
 ## Risks / Trade-offs
 
-- **[Los correos con cuenta se pueden averiguar]** El 422 del registro dice que el correo ya tiene cuenta. Se acepta (decisión del dueño): ayuda a la clienta que olvidó que la tenía. Lo frena el cupo por IP (D12). El error de entrar no lo dice.
+- **[Los correos con cuenta se pueden averiguar]** El 422 del registro dice que el correo ya tiene cuenta. Se acepta: ayuda a la clienta que olvidó que la tenía. Lo frena el cupo por IP (D12). El error de entrar no lo dice.
 - **[Correo ocupado por otra persona]** Alguien registra el correo de otra con contraseña. Si la dueña usa Google, Google gana (D4). Si no usa Google, su única salida es escribir a la tienda: el Gerente borra la cuenta ocupada y ella la crea de nuevo.
 - **[Correo sin verificar]** Una cuenta con contraseña nunca prueba que el correo es suyo. No se usa el correo para nada más que entrar, y Google gana sobre ella.
 - **[Validar el número equivocado]** La validación depende de que la persona del equipo mire de qué número le escriben. Lo recuerda la pantalla. Un número validado por error trae pedidos ajenos (vista pública, sin datos personales) hasta que la cuenta cambie el número o el Gerente la borre.

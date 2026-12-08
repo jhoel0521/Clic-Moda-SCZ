@@ -66,9 +66,9 @@ Comprobado el 2026-12-08. Las rutas van desde la raíz del repositorio.
 - Cambiar `cart-codes` o el flujo del agente.
 - Retener los pares de un pedido con el pago anotado (`paid-order-hold`).
 
-**Diferencias con la hoja de ruta anterior.** La hoja de ruta se reescribe en esta misma ronda, en otro encargo. Respecto de la versión anterior:
+**Diferencias con la hoja de ruta anterior.** La hoja de ruta del 2026-12-08 ya describe este recorrido: este plan es el primero de su Etapa 1. Respecto de la versión del 2026-12-01:
 - el pedido nace en la tienda cuando la clienta confirma, no cuando el agente lee un código de carrito; el chat sirve para pagar y `cart-codes` queda para el agente;
-- el carrito y el botón eran de `shop-storefront-v2` (bloque 3) y la lista de pedidos de `admin-orders-crm` (bloque 4); este plan los adelanta y el resto de esos planes sigue con su dueño;
+- el carrito y el botón eran de `shop-storefront-v2` (bloque 3 de esa versión) y la lista de pedidos de `admin-orders-crm` (bloque 4 de esa versión); este plan los adelanta y el resto de esos planes sigue con su dueño;
 - `GET /public/checkout-rules` lleva también `maxLines` (D6).
 
 ## Arquitectura propuesta
@@ -124,11 +124,11 @@ Por qué se resuelve la existencia y no la publicación: `PlaceOrderUseCase` rep
 
 Por qué ampliar `CatalogPricingPort`: la lectura es de las mismas tablas y con el mismo adaptador (`SqlCatalogPricing`); un puerto aparte duplicaría fake, contrato y cableado.
 
-Alternativa descartada: que `PlaceOrderCommand` acepte SKU; mezcla dos formas de nombrar la variante en el comando común y cambia la huella de los pedidos existentes. Alternativa descartada: distinguir «repetido» de «no disponible» por el texto del mensaje del delegado; se rompe si alguien cambia ese texto. Alternativa descartada: que el catálogo público exponga el id de cada variante para no resolver por SKU; el catálogo público no expone ids internos y cambiarlo abre sus specs (decisión del dueño, 2026-12-08).
+Alternativa descartada: que `PlaceOrderCommand` acepte SKU; mezcla dos formas de nombrar la variante en el comando común y cambia la huella de los pedidos existentes. Alternativa descartada: distinguir «repetido» de «no disponible» por el texto del mensaje del delegado; se rompe si alguien cambia ese texto. Alternativa descartada: que el catálogo público exponga el id de cada variante para no resolver por SKU; el catálogo público no expone ids internos y cambiarlo abre sus specs.
 
 ### D4. Tope global de pares apartados desde la web
 
-Regla nueva del dueño (2026-12-08). Como máximo `WEB_HOLD_PAIRS_LIMIT` pares (200 por defecto, entero de 1 a 10000) apartados sin pago por pedidos web a la vez. Cuentan los pares de los pedidos `WEB` en `RESERVING` y `RESERVED`.
+Regla nueva, propuesta tras la revisión y aceptada por el dueño el 2026-12-08. El valor de 200 es inicial: se ajusta con el volumen que muestre el panel. Como máximo `WEB_HOLD_PAIRS_LIMIT` pares (200 por defecto, entero de 1 a 10000) apartados sin pago por pedidos web a la vez. Cuentan los pares de los pedidos `WEB` en `RESERVING` y `RESERVED`.
 
 - `CreateGuard` suma `webHoldLimit: number | null`. `PlaceOrderUseCase` lo llena solo para el origen `WEB`.
 - `OrdersRepository.create` lo revisa dentro de su transacción, **después** de buscar la clave y antes de insertar: si los pares contados más los del pedido nuevo superan el tope, lanza `WebHoldLimitReachedError` (409 `WEB_HOLD_LIMIT_REACHED`) y no crea nada. Así un reintento con la misma clave devuelve su pedido aunque el tope esté lleno.
@@ -199,7 +199,7 @@ Tres throttlers nuevos en `throttling.module.ts`. La fábrica de la lista se ext
 - **Todo envío cuenta,** también los que terminan en 422 o 409: frena a quien prueba SKU o teléfonos.
 - **El límite por IP es solo para quien compra sin cuenta.** Es decisión del dueño (2026-12-08, `review/ronda-1/contexto_revisores.md`, «Reglas del dueño»). Hoy no hay cuentas de clienta, así que todo pedido web cuenta. `customer-accounts` le dará a la clienta con sesión un cupo por cuenta. Esta regla se escribe solo aquí; el resto del plan remite a D7.
 
-Por qué sin IP no se rechaza: un proxy mal configurado no puede frenar todas las ventas, y el tope global (D4) ya protege el stock (decisión del dueño, 2026-12-08).
+Por qué sin IP no se rechaza: un proxy mal configurado no puede frenar todas las ventas, y el tope global (D4) ya protege el stock.
 
 Alternativa descartada: rechazar el pedido sin IP con un mensaje; un error de configuración pararía la tienda. Alternativa descartada: contar los pedidos sin IP en el cupo de la IP de la tienda; 20 pedidos en 10 minutos frenarían toda la tienda. Alternativa descartada: frenar solo con el tope por teléfono, que no frena a quien inventa teléfonos. Alternativa descartada: hacer configurables los valores de `web-order-no-ip` y `web-order-read`; son redes de seguridad y no hace falta tocarlas.
 
@@ -311,7 +311,7 @@ Las pruebas de páginas usan el contenedor de pruebas de Astro, que no corre el 
 
 Que el contenedor no corre el middleware ni pone `Set-Cookie` es un supuesto que no está comprobado en el repositorio. Lo confirma la tarea que crea `testLocals` y `setCookies`; si no se cumple, esa tarea se detiene.
 
-Por qué se mantiene: es la única prueba automática de la IP, del origen y de las cookies detrás del proxy, y `customer-accounts` le suma comprobaciones (decisión del dueño, 2026-12-08). Alternativa descartada: comprobarlo a mano al desplegar (paso 5 del Migration Plan); un error del cableado aparecería recién en producción.
+Por qué se mantiene: es la única prueba automática de la IP, del origen y de las cookies detrás del proxy, y `customer-accounts` le suma comprobaciones. Alternativa descartada: comprobarlo a mano al desplegar (paso 5 del Migration Plan); un error del cableado aparecería recién en producción.
 
 #### UX
 
@@ -376,14 +376,14 @@ Vuelta atrás: el panel y la tienda vuelven a su versión anterior sin efecto en
 
 ## Open Questions
 
-Ninguna. Las preguntas de la revisión de la ronda 1 las respondió el dueño el 2026-12-08.
+Ninguna. Las preguntas de la ronda 1 que eran del dueño las respondió él el 2026-12-08 (pedido pagado, abuso del stock, privacidad, Despacho y búsqueda por posición). Las técnicas (cookie `ultimo_pedido`, `check:proxy`, SKU y pedido sin IP) se resolvieron en la corrección y cada una tiene su razón en su decisión.
 
 ## Para los changes siguientes
 
 - **`paid-order-hold`** (justo después de este plan): un pedido con el pago anotado retiene su par y no vence; si la venta no llega a aplicarse, avisa a una persona. Cierra la excepción de Risks.
-- **`customer-accounts`:** las cuentas de clienta. La cuenta no se enlaza a la clienta por su teléfono, porque el número no está verificado. Guarda los pedidos hechos con la sesión abierta y reclama el de `ultimo_pedido`. El pedido con sesión no cuenta para el límite por IP (D7). Trae la página de privacidad. Hereda abiertos estos riesgos: el teléfono ajeno, la IP que depende de un solo proxy y los datos personales sin plazo de borrado.
+- **`customer-accounts`:** las cuentas de clienta. El correo es el identificador de la cuenta; se entra con correo y contraseña o con Google. El WhatsApp es un dato del perfil que el equipo valida a mano; al validarlo, la cuenta recibe los pedidos web hechos con ese número. Guarda además los pedidos hechos con la sesión abierta y reclama el de `ultimo_pedido`. El pedido con sesión no cuenta para el límite por IP (D7). Trae la página de privacidad. Hereda abiertos estos riesgos: el teléfono ajeno, la IP que depende de un solo proxy y los datos personales sin plazo de borrado.
 - **`privacy-retention`:** el plazo y el borrado del nombre y el teléfono de quien nunca pagó.
-- **Despacho y entrega (paso 7):** estados de despacho y entrega sobre los pedidos `PAID`, dirección de entrega y pantalla de Despacho. La pestaña «Pagados» es su entrada.
+- **`order-delivery`** (paso 7): estados de despacho y entrega sobre los pedidos `PAID`, dirección de entrega y pantalla de Despacho. La pestaña «Pagados» es su entrada.
 - **`admin-orders-crm`:** «en cobro» (alargar la reserva al tomar el pedido), tablero de casos y pantalla de clientas; reutiliza `OrderDeskReader`.
 - **`sales-agent`:** las herramientas del bot llaman a los mismos casos de uso: `ListOrdersUseCase` para buscar, `ConfirmPaymentUseCase` y `CancelOrderUseCase`. El origen `AGENT` ya tiene el tope por teléfono.
 

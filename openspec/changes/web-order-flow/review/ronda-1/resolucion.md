@@ -2,7 +2,7 @@
 
 Cada ítem de `consolidated_review_report.md` quedó aplicado o descartado, con la razón escrita en el plan. Siglas de «Dónde»: P (`proposal.md`), D (`design.md`), T (`tasks.md`) y el nombre de cada spec.
 
-Resumen: 3 Blocker, 42 Major y 28 Nit. Aplicados 66 enteros; aplicados en parte 3 (C26, C48, C58); descartados 4 (C25, C47, C50, C55). Las tareas pasaron de 54 a 63.
+Resumen: 3 Blocker, 42 Major y 28 Nit. Aplicados 65 enteros; aplicados en parte 3 (C26, C48, C58); descartados 5 (C25, C47, C50, C51, C55). Las tareas pasaron de 54 a 63.
 
 | Ítem | Severidad | Resultado | Dónde | Qué cambió |
 |---|---|---|---|---|
@@ -31,7 +31,7 @@ Resumen: 3 Blocker, 42 Major y 28 Nit. Aplicados 66 enteros; aplicados en parte 
 | C23 | Major | aplicado | Resumen, Non-Goals, Risks, Migration Plan, D13; P; `admin-orders`; T 10.2 a 10.4 | Excepción temporal escrita, cerrada por `paid-order-hold`; la tienda no se abre al público antes; aviso y procedimiento para el pedido `EXPIRED` con el pago anotado. |
 | C24 | Major | aplicado | D10; P; `order-desk`; T 4.4, 4.6 | Se quita la búsqueda por posición; de 1 a 4 dígitos es texto. |
 | C25 | Major | descartado | D9 | Se mantienen dos puertos: uno describe líneas para cualquier respuesta y el otro filtra y pagina; juntarlos obligaría a la vista pública a cargar la lista. |
-| C26 | Major | aplicado en parte | D12 | `check:proxy` se mantiene (decisión del dueño); la revisión manual queda como alternativa descartada; no se recortó nada porque cada comprobación cubre algo que el contenedor no corre. |
+| C26 | Major | aplicado en parte | D12 | `check:proxy` se mantiene (decisión técnica de la corrección); la revisión manual queda como alternativa descartada; no se recortó nada porque cada comprobación cubre algo que el contenedor no corre. |
 | C27 | Major | aplicado | D12 | `ultimo_pedido` se queda y se justifica: `/carrito` vacío ofrece «Ver tu pedido» y `customer-accounts` la usa. |
 | C28 | Major | aplicado | D3 | Se mantiene el SKU como nombre de la variante y se justifica; exponer `variantId` queda como alternativa descartada. |
 | C29 | Major | aplicado | P; T 11.4 | `ROADMAP.md` no se toca en esta ronda; la tarea 11.4 solo marca el avance de este plan al terminar de aplicarse. |
@@ -56,7 +56,7 @@ Resumen: 3 Blocker, 42 Major y 28 Nit. Aplicados 66 enteros; aplicados en parte 
 | C48 | Nit | aplicado en parte | D13; T 10.1 | Se quitó `orders:read`; se mantiene mover las reglas del proxy a `proxy-paths.ts`, porque `[...path].ts` es una ruta y no se puede probar sola. |
 | C49 | Nit | aplicado | D2; T 1.4 | Basta `command.source === 'STAFF' ? null : …`; la constante queda descartada. |
 | C50 | Nit | descartado | D5 | Se aceptan dos formas de foto: la pública da URL listas de la tienda y la del panel da `{ id, revision }` para `variantUrl`. |
-| C51 | Nit | aplicado | D12; `shop-checkout`; T 9.8 | Se mantiene el refresco con su razón (el 202 deja a la clienta sin botón de pago) y una regla de parada clara. |
+| C51 | Nit | descartado | D12; `shop-checkout`; T 9.8 | Se mantiene el refresco con su razón (el 202 deja a la clienta sin botón de pago) y una regla de parada clara. |
 | C52 | Nit | aplicado | D10, D13; P; `admin-orders`, `warehouse-admin`; T 10.4, 10.5 | Despacho ve los pagados con nombre, teléfono y «Abrir chat», sin confirmar ni cancelar; se corrige «sin acciones». |
 | C53 | Nit | aplicado | Migration Plan; T 11.3 | La API no tiene dominio público, `TRUST_PROXY` lleva solo la tienda y el paso 5 es criterio de aceptación. |
 | C54 | Nit | aplicado | D12; T 8.1, 9.4 | Cookies `carrito`, `carrito_aviso` y `ultimo_pedido` con `httpOnly`, `sameSite` y `secure` en `https`. |
