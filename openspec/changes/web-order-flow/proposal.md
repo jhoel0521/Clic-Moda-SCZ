@@ -56,7 +56,7 @@ El dueño quiere vender ya con la línea que conoce su equipo: la clienta arma e
 - Reportes y resúmenes de ventas; costo y margen.
 - Alargar la espera cuando una persona toma el pedido («en cobro»), que sigue en `admin-orders-crm`, y el hueco conocido del pedido con el pago anotado que puede vencer antes de confirmarse (Risks del design archivado de `orders-reservations`), que se corrige en un change posterior.
 - Canal de WhatsApp, bot y agente (`whatsapp-channel`, `sales-agent`); reputación por teléfono.
-- Cuentas de clienta. En este change toda compra es sin cuenta. Queda decidido por el dueño (2026-12-08) para el change que las traiga: el límite por IP vale solo para quien compra sin cuenta, y la tienda invita a crearla.
+- Cuentas de clienta. En este change toda compra es sin cuenta. Queda decidido por el dueño (2026-12-08) para `customer-accounts`, el change que las trae: el límite por IP vale solo para quien compra sin cuenta, y la tienda invita a crearla.
 - Crear un pedido desde el panel: la API ya lo permite y queda como rescate, sin pantalla.
 - Carga masiva de inventario; descuentos o precio manual; búsqueda sin acentos.
 - El código de carrito (`cart-codes`) no cambia y esta línea no lo usa.

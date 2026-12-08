@@ -315,7 +315,7 @@ Vuelta atrás: el panel y la tienda vuelven a su versión anterior sin efecto en
 - Despacho y entrega (paso 7): estados de despacho y entrega sobre los pedidos `PAID`, dirección y pantalla de Despacho, en un change posterior. La pestaña «Pagados» es su entrada.
 - `admin-orders-crm`: «en cobro» (alargar la reserva al tomar el pedido), tablero de casos y pantalla de clientas; reutiliza `OrderDeskReader`.
 - `sales-agent`: las herramientas del bot llaman a los mismos casos de uso: `ListOrdersUseCase` para buscar, `ConfirmPaymentUseCase` y `CancelOrderUseCase`. El origen `AGENT` ya tiene el tope.
-- Cuentas de clienta: la cuenta se enlaza a la clienta que ya existe por su teléfono y conserva sus pedidos; el pedido con sesión no cuenta para el límite por IP; `/carrito` y `/pedido/<id>` invitan a crearla sin exigirla, en un change posterior.
+- Cuentas de clienta: llegan en `customer-accounts`, que se aplica después de este change. La cuenta no se enlaza a la clienta por su teléfono, porque el número no está verificado; guarda los pedidos hechos con la sesión abierta y el último pedido de ese navegador. El pedido con sesión no cuenta para el límite por IP, y `/carrito` y `/pedido/<id>` invitan a crearla sin exigirla.
 - Pedido pagado que retiene su par: si la venta no llega a aplicarse, el pedido conserva sus pares y avisa a una persona, en un change posterior.
 
 ## Diferencias con el roadmap
