@@ -1,0 +1,137 @@
+# Spec Delta
+
+## Purpose
+
+Dar al personal una lista de pedidos por grupos y una búsqueda que encuentra un pedido por su código, por el teléfono, por el nombre o por lo que se pidió, para atender a la clienta aunque no recuerde su código.
+
+## ADDED Requirements
+
+### Requirement: Staff list orders by group
+`GET /orders` SHALL listar pedidos por `group`: `awaiting` (`RESERVING`, `RESERVED` y `CONFIRMING`; es el grupo si no llega ninguno), `attention` (con motivo de atención), `paid` y `all`. MUST ordenar del más nuevo al más viejo, dar 20 por `page` (desde 1) y el `total` del filtro. Un `group` desconocido o una `page` que no es un entero de 1 o más MUST responder 422 en ese campo.
+
+#### Scenario: Default group
+- **WHEN** Atención pide `GET /orders` sin parámetros y existen pedidos `RESERVED`, `CONFIRMING`, `PAID` y `EXPIRED`
+- **THEN** recibe solo los `RESERVED` y `CONFIRMING`, el más nuevo primero, con `page` 1, `pageSize` 20 y su `total`
+
+#### Scenario: Attention group
+- **WHEN** Atención pide `group=attention`
+- **THEN** recibe solo los pedidos con motivo de atención, en cualquier estado
+
+#### Scenario: Second page
+- **WHEN** existen 25 pedidos `PAID` y Gerente pide `group=paid&page=2`
+- **THEN** recibe los 5 más viejos y `total` 25
+
+#### Scenario: Unknown group
+- **WHEN** Atención pide `group=todos`
+- **THEN** recibe 422 en `group`
+
+### Requirement: Dispatch only lists paid orders
+Atención y Gerente SHALL ver todos los grupos. Despacho MUST recibir solo pedidos `PAID`, pida el grupo que pida y también al buscar. Sin sesión la lista MUST responder 401.
+
+#### Scenario: Dispatch asks for awaiting orders
+- **WHEN** Despacho pide `group=awaiting` y existen pedidos `RESERVED` y `PAID`
+- **THEN** recibe solo los `PAID`
+
+#### Scenario: Dispatch searches
+- **WHEN** Despacho busca el código de un pedido `RESERVED`
+- **THEN** recibe una lista vacía con `total` 0
+
+#### Scenario: Without session
+- **WHEN** alguien pide `GET /orders` sin sesión
+- **THEN** recibe 401
+
+### Requirement: Search by code or by position
+Con `q` de 1 a 60 caracteres tras recortar, la lista SHALL buscar. Si `q` es un código, MUST traer ese pedido. Si, sin espacios, guiones ni `+`, son solo dígitos y son de 1 a 4, MUST traer los pedidos cuya posición en su serie es ese número, en cualquier serie. Un `q` vacío tras recortar o de más de 60 caracteres MUST responder 422 en `q`.
+
+#### Scenario: Code written loosely
+- **WHEN** Atención busca `a12`
+- **THEN** recibe el pedido `A-0012` y ningún otro
+
+#### Scenario: Position in any series
+- **WHEN** existen `A-0012` y `B-0012` y Atención busca `12`
+- **THEN** recibe los dos, el más nuevo primero
+
+#### Scenario: Position zero
+- **WHEN** Atención busca `0000`
+- **THEN** recibe una lista vacía
+
+#### Scenario: Query too long
+- **WHEN** Atención busca un texto de 61 caracteres
+- **THEN** recibe 422 en `q`
+
+### Requirement: Search by phone digits
+Si `q`, sin espacios, guiones ni `+`, son solo dígitos y son 5 o más, la búsqueda SHALL traer los pedidos cuyo teléfono de la clienta contiene esos dígitos.
+
+#### Scenario: Last digits of the phone
+- **WHEN** la clienta tiene el teléfono `+59171234567` y Atención busca `34567`
+- **THEN** recibe los pedidos de esa clienta
+
+#### Scenario: Phone with country code and spaces
+- **WHEN** Atención busca `+591 7123 4567`
+- **THEN** recibe los pedidos de esa clienta
+
+### Requirement: Search by names, product or SKU
+Si `q` no es un código ni solo dígitos, la búsqueda SHALL traer los pedidos en los que el texto aparece, sin distinguir mayúsculas, en el nombre de la clienta, el nombre de quien recibe, el nombre del producto de alguna línea o su SKU. `%` y `_` MUST buscarse como texto, no como comodines.
+
+#### Scenario: The customer only remembers the product
+- **WHEN** una clienta dice «hice un pedido de una sandalia» y Atención busca `SANDALIA`
+- **THEN** recibe los pedidos con alguna línea de un producto cuyo nombre contiene «sandalia»
+
+#### Scenario: By name
+- **WHEN** Atención busca `anita`
+- **THEN** recibe los pedidos cuya clienta o quien recibe se llama «Anita»
+
+#### Scenario: A SKU is not a code
+- **WHEN** Atención busca `BOT-38`
+- **THEN** recibe los pedidos con una línea de SKU que contiene `BOT-38`
+
+#### Scenario: Wildcards are literal
+- **WHEN** Atención busca `50%`
+- **THEN** solo recibe pedidos en los que aparece el texto `50%`
+
+### Requirement: A search spans every group unless one is given
+Con `q` y sin `group`, la búsqueda SHALL recorrer todos los pedidos que el rol puede ver. Con `q` y `group`, MUST buscar solo dentro de ese grupo.
+
+#### Scenario: Paid order found from the default screen
+- **WHEN** Atención busca el código de un pedido `PAID` sin mandar `group`
+- **THEN** recibe ese pedido
+
+#### Scenario: Search inside a group
+- **WHEN** Atención busca ese mismo código con `group=awaiting`
+- **THEN** recibe una lista vacía
+
+### Requirement: Each listed order shows what a person needs
+Cada pedido de la lista SHALL llevar `id`, `code`, `status`, `source`, `totalCents`, `deliveryMode`, `createdAt`, `expiresAt` (el menor vencimiento de sus reservas `ACTIVE`, o null), `attentionReason`, `paymentClaimedAt`, el contacto (teléfono y nombre de la clienta y nombre de quien recibe) y sus líneas descritas con unidades y precio.
+
+#### Scenario: Row of a reserved web order
+- **WHEN** Atención lista un pedido `WEB` `RESERVED` de 1 par de «Sandalia Mia», talla 37, beige, de 280 Bs, de la clienta «Ana»
+- **THEN** la fila trae su `code`, `RESERVED`, `WEB`, `totalCents` 28000, el teléfono, «Ana», el vencimiento de su reserva y una línea con «Sandalia Mia», 37, beige, 1 unidad y su foto
+
+### Requirement: Order lines are described
+La descripción de una línea SHALL traer, por su variante, el nombre del producto, su `slug`, la talla, el color y la foto principal: la de menor posición cuya imagen existe y está publicada, con su id y su revisión, o null. MUST describir también variantes y productos inactivos, porque un pedido viejo sigue mostrándose.
+
+#### Scenario: First photo was deleted
+- **WHEN** el producto tiene fotos en las posiciones 0 y 1 y la imagen de la posición 0 se borró
+- **THEN** la foto de la línea es la de la posición 1
+
+#### Scenario: Product without photos
+- **WHEN** el producto no tiene fotos publicadas
+- **THEN** la foto de la línea es null y el resto de la descripción está completa
+
+#### Scenario: Inactive product
+- **WHEN** el pedido es de un producto que el Gerente desactivó después
+- **THEN** la línea sigue descrita con su nombre, talla y color
+
+### Requirement: Listing does not grow its queries with the page
+La lista y la descripción de sus líneas MUST leerse con una cantidad fija de consultas por petición, sin importar cuántos pedidos o líneas tenga la página.
+
+#### Scenario: Twenty orders cost the same as two
+- **WHEN** se cuentan las consultas a la base de una lista de 2 pedidos y de una de 20 pedidos de 2 líneas
+- **THEN** las dos hacen la misma cantidad de consultas
+
+### Requirement: Every new or extended port has a contract test
+Cada puerto nuevo o ampliado por este change SHALL tener una prueba de contrato que MUST correr contra su fake y contra su implementación sobre Postgres: la lectura de la lista y la búsqueda, la descripción de las líneas y la lectura de precios del catálogo ampliada con la resolución de SKU.
+
+#### Scenario: Contract suites run on both sides
+- **WHEN** se corren las pruebas unitarias y las e2e de la API
+- **THEN** cada una de esas tres suites pasa contra el fake y contra Postgres

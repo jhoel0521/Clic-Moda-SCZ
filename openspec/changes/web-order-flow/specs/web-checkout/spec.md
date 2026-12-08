@@ -1,0 +1,141 @@
+# Spec Delta
+
+## Purpose
+
+Dejar que la tienda cree el pedido de la clienta sin sesión, con sus pares apartados al instante, y que la clienta siga su pedido por un enlace secreto sin que se muestren sus datos personales.
+
+## ADDED Requirements
+
+### Requirement: The shop places an order without a session
+El sistema SHALL aceptar sin sesión `POST /public/orders` con la cabecera `Idempotency-Key` y el cuerpo `customer { phone, name }`, `lines [{ sku, units }]`, `deliveryMode` y `ref` opcional. MUST crear un pedido de origen `WEB`, sin creador, con las mismas reglas que un pedido del personal: aparta todo o nada, la misma clave y su huella, y responde 201 estable, 200 al repetir la clave y 202 en tránsito.
+
+#### Scenario: Web order reserved
+- **WHEN** la tienda manda un pedido con un teléfono nuevo, el nombre «Ana», 1 par de un SKU publicado con stock y `PICKUP`
+- **THEN** recibe 201 con el pedido `RESERVED`, su `code`, la línea descrita y su vencimiento, y en la base el pedido tiene origen `WEB`, `createdBy` nulo y una reserva `ACTIVE`
+
+#### Scenario: Web order still in transit
+- **WHEN** la tienda manda un pedido válido y la espera se agota con el pedido en `RESERVING`
+- **THEN** recibe 202 con el pedido `RESERVING` y su `code`, y puede seguirlo por la vista pública
+
+#### Scenario: Web order without stock
+- **WHEN** la tienda manda un pedido de un SKU publicado sin stock
+- **THEN** recibe 201 con el pedido `REJECTED`, y ninguna reserva queda retenida
+
+#### Scenario: Missing idempotency key
+- **WHEN** la tienda manda un pedido sin la cabecera `Idempotency-Key`
+- **THEN** recibe 422 en `idempotencyKey` y no se crea nada
+
+### Requirement: A web order requires a name and a WhatsApp number
+Un pedido `WEB` MUST traer `customer.phone` en E.164 y `customer.name` de 1 a 80 caracteres tras recortar; si falta o no cumple, MUST responder 422 en ese campo sin crear nada. El nombre SHALL registrar a la clienta como el resto de los pedidos, que conserva el nombre ya conocido, y SHALL quedar siempre como nombre de quien recibe de este pedido.
+
+#### Scenario: Missing name
+- **WHEN** la tienda manda un pedido sin `customer.name` o con un nombre de solo espacios
+- **THEN** recibe 422 en `customer.name` y no se crea pedido ni clienta
+
+#### Scenario: Phone not in E.164
+- **WHEN** la tienda manda `customer.phone` `71234567`
+- **THEN** recibe 422 en `customer.phone` y no se crea nada
+
+#### Scenario: Known customer with another name
+- **WHEN** la clienta del teléfono `+59171234567` ya está registrada como «Ana Pérez» y la tienda manda un pedido de ese teléfono con el nombre «Anita»
+- **THEN** la clienta sigue registrada como «Ana Pérez» y el pedido tiene «Anita» como nombre de quien recibe
+
+### Requirement: Web order lines are given by SKU
+Cada línea de un pedido `WEB` SHALL nombrar su variante por SKU, sin distinguir mayúsculas. Un SKU que no existe MUST responder 422 en `lines[i].sku` antes de registrar a la clienta. Un SKU de una variante inactiva o no publicada, o repetido en otra línea, MUST responder 422 en `lines[i].sku`. Los errores de unidades van en `lines[i].units`. En todos los casos no se crea pedido.
+
+#### Scenario: Unknown SKU
+- **WHEN** la tienda manda la segunda línea con el SKU `NO-EXISTE`
+- **THEN** recibe 422 con el campo `lines[1].sku`, no se crea pedido y la clienta no queda registrada
+
+#### Scenario: SKU no longer published
+- **WHEN** la tienda manda una línea con el SKU de una variante cuyo producto se desactivó
+- **THEN** recibe 422 en `lines[0].sku` y no se crea pedido
+
+#### Scenario: Same SKU twice in different case
+- **WHEN** la tienda manda las líneas `SAN-37-BEI` y `san-37-bei`
+- **THEN** recibe 422 en `lines[1].sku` y no se crea nada
+
+#### Scenario: Zero units
+- **WHEN** la tienda manda una línea con 0 unidades
+- **THEN** recibe 422 en `lines[0].units` y no se crea nada
+
+### Requirement: Repeating a web order key returns the same order
+Con una clave ya usada y el mismo contenido, `POST /public/orders` MUST devolver el pedido original, sin crear nada ni contar para el tope, aunque alguno de sus SKU haya dejado de estar publicado después: 200 si está estable, 202 si sigue en tránsito. Con la misma clave y otro contenido MUST responder 409 `ORDER_IDEMPOTENCY_CONFLICT`.
+
+#### Scenario: Double submit
+- **WHEN** la tienda manda dos veces el mismo pedido con la misma clave
+- **THEN** la segunda respuesta es 200 con el mismo `id` y el mismo `code`, y existe un solo pedido
+
+#### Scenario: Retry after the product was unpublished
+- **WHEN** la tienda crea un pedido, el Gerente desactiva su producto y la tienda repite la petición con la misma clave
+- **THEN** recibe 200 con el pedido original, no 422
+
+#### Scenario: Same key, other content
+- **WHEN** la tienda repite una clave ya usada con otras unidades
+- **THEN** recibe 409 `ORDER_IDEMPOTENCY_CONFLICT` y no se crea nada
+
+### Requirement: The public order view carries no personal data
+La respuesta pública de un pedido SHALL llevar solo `id`, `code`, `status`, `deliveryMode`, `totalCents`, `expiresAt`, `createdAt` y las líneas con `lineNo`, `productName`, `slug`, `size`, `color`, `sku`, `units`, `priceCents`, `status` y `photo`. MUST NOT llevar teléfono, nombres, `customerId`, `number`, `ref`, creador, datos del pago ni motivos de atención o de vencimiento.
+
+#### Scenario: Allowed keys only
+- **WHEN** se recorre una respuesta de `POST /public/orders` y otra de `GET /public/orders/:id`, también sus objetos anidados
+- **THEN** solo aparecen las claves permitidas y no aparece ninguna de `phone`, `name`, `customerId`, `number`, `ref`, `recipientName` ni `attentionReason`
+
+#### Scenario: Line photo
+- **WHEN** la línea es de un producto con foto principal publicada
+- **THEN** `photo` trae `thumb` y `card` con las direcciones `/m/<id>/thumb-<revisión>.webp` y `/m/<id>/card-<revisión>.webp` y su `alt`; sin foto, `photo` es null
+
+### Requirement: Anyone with the link can follow a web order
+`GET /public/orders/:id` SHALL responder sin sesión la vista pública de un pedido de origen `WEB`, con `Cache-Control: no-store`. Un id de otro origen, que no existe o que no tiene forma de uuid MUST responder 404 `ORDER_NOT_FOUND`, igual en los tres casos. La lectura MUST NOT cambiar el pedido.
+
+#### Scenario: Follow a web order
+- **WHEN** alguien abre sin sesión la vista pública de un pedido `WEB` apartado
+- **THEN** recibe 200 con el pedido `RESERVED`, su código, sus líneas y la cabecera `Cache-Control: no-store`
+
+#### Scenario: Staff order is not public
+- **WHEN** alguien pide la vista pública con el id de un pedido de origen `STAFF`
+- **THEN** recibe 404 `ORDER_NOT_FOUND`, igual que con un id que no existe y con `abc`
+
+### Requirement: The public expiry is the earliest active hold
+`expiresAt` de la vista pública SHALL ser el menor vencimiento de las reservas `ACTIVE` de las líneas no vendidas del pedido, o null si no tiene ninguna.
+
+#### Scenario: Reserved order with two lines
+- **WHEN** un pedido `RESERVED` tiene dos reservas `ACTIVE` que vencen a las 15:40 y a las 15:42
+- **THEN** `expiresAt` es las 15:40
+
+#### Scenario: Paid order
+- **WHEN** el pedido está `PAID`
+- **THEN** `expiresAt` es null
+
+### Requirement: Checkout rules are public
+`GET /public/checkout-rules` SHALL responder sin sesión `{ maxPairs, maxLines, holdSeconds }` con los valores de la configuración: el tope de pares por clienta, el máximo de líneas de un pedido y la duración de una reserva en segundos, con la misma caché pública de 15 s que el catálogo.
+
+#### Scenario: Default rules
+- **WHEN** la tienda pide las reglas con la configuración por defecto
+- **THEN** recibe `{ "maxPairs": 2, "maxLines": 10, "holdSeconds": 1800 }`
+
+#### Scenario: Configured rules
+- **WHEN** la API arranca con `ORDER_MAX_PAIRS_PER_CUSTOMER=3` y `RESERVATION_TTL_SECONDS=900`
+- **THEN** las reglas traen `maxPairs` 3 y `holdSeconds` 900
+
+### Requirement: Web orders have their own limit per IP
+`POST /public/orders` SHALL admitir por IP de la clienta como máximo `WEB_ORDER_LIMIT` peticiones (6 por defecto) en `WEB_ORDER_WINDOW_SECONDS` (600 por defecto); las que pasan el límite MUST responder 429 sin crear nada. La IP SHALL salir de `X-Forwarded-For` solo si llega de un origen de confianza (`TRUST_PROXY`). Este cupo MUST NOT compartirse con el de inicio de sesión ni con el de carritos.
+
+#### Scenario: Seventh order in the window
+- **WHEN** una misma IP manda 7 pedidos válidos dentro de la ventana
+- **THEN** los 6 primeros se procesan y el séptimo recibe 429 sin crear pedido
+
+#### Scenario: Different IPs
+- **WHEN** la tienda, de confianza, reenvía 6 pedidos con `X-Forwarded-For` de una clienta y 1 con la IP de otra
+- **THEN** el pedido de la segunda clienta no recibe 429
+
+#### Scenario: Separate quotas
+- **WHEN** una IP agotó su cupo de pedidos web
+- **THEN** esa IP todavía puede emitir un código de carrito y el personal puede iniciar sesión
+
+### Requirement: Web order settings are bounded
+`WEB_ORDER_LIMIT` MUST ser un entero de 1 a 1000 y `WEB_ORDER_WINDOW_SECONDS` uno de 1 a 86400 para que la API arranque. Un valor fuera de rango o que no es un entero MUST impedir el arranque con un error que nombra la variable.
+
+#### Scenario: Out-of-range web order settings stop the start
+- **WHEN** la API arranca con `WEB_ORDER_LIMIT` en `0`, `1001` o `seis`, o con `WEB_ORDER_WINDOW_SECONDS` en `0` o `86401`
+- **THEN** no arranca y el error nombra la variable
