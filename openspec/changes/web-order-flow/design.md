@@ -109,13 +109,14 @@ Por qué el id es el enlace secreto: es un uuid v4 (122 bits aleatorios) que ya 
 
 `OrderSettings` suma `holdSeconds` (de `RESERVATION_TTL_SECONDS`). `GetCheckoutRulesUseCase` (aplicación) devuelve `{ maxPairs: maxPairsPerCustomer, maxLines: cartMaxLines, holdSeconds }`. `PublicCheckoutRulesController` (`public/checkout-rules`, `@Public()`) responde con `sendCacheableJson`.
 
-`maxLines` no estaba en el encargo: la tienda necesita `CART_MAX_LINES` para limitar el carrito sin repetir el valor, y la API es la única que lo conoce. Las unidades se limitan con `maxPairs`, que en la web siempre es el tope que manda (cuenta además los pares abiertos de la clienta). Si alguien configura `CART_MAX_UNITS` por debajo de `ORDER_MAX_PAIRS_PER_CUSTOMER`, la API responde 422 en `lines` y la tienda lo muestra (D10).
+`maxLines` se suma a las reglas porque la tienda necesita `CART_MAX_LINES` para limitar el carrito sin repetir el valor, y la API es la única que lo conoce. Las unidades se limitan con `maxPairs`, que en la web siempre es el tope que manda (cuenta además los pares abiertos de la clienta). Si alguien configura `CART_MAX_UNITS` por debajo de `ORDER_MAX_PAIRS_PER_CUSTOMER`, la API responde 422 en `lines` y la tienda lo muestra (D10).
 
 ### D6. Límite por IP de la web
 
 - `throttling.module.ts` suma `WEB_ORDER_THROTTLER_NAME = 'web-order'` con `ttl: WEB_ORDER_WINDOW_SECONDS * 1000` y `limit: WEB_ORDER_LIMIT`.
 - `WebOrderThrottlerGuard` (`orders/infrastructure/http/web-order-throttler.guard.ts`) copia la forma de `CartIssueThrottlerGuard`: `getTracker` da `web-order:<request.ip>` y `handleRequest` deja pasar todo throttler que no sea `web-order`. Cuenta toda petición a `POST /public/orders`, también las que terminan en 422 o 409: frena también a quien prueba SKU o teléfonos.
 - `request.ip` es la IP de la clienta solo si la petición llega desde una dirección de `TRUST_PROXY`. En producción la tienda llama a la API por la red interna, así que `TRUST_PROXY` debe incluir la dirección o la subred del contenedor de la tienda (Migration Plan). Las variables entran a `env.schema.ts` con `WEB_ORDER_LIMIT: z.coerce.number().int().min(1).max(1000).default(20)` y `WEB_ORDER_WINDOW_SECONDS: …min(1).max(86400).default(600)`.
+- **El límite es de la compra sin cuenta** (decisión del dueño, 2026-12-08: «el límite por IP solo aplica para las anónimas», y la tienda debe animar a crear una cuenta). Hoy no existen cuentas de clienta, solo del personal, así que toda petición a `POST /public/orders` es anónima y cuenta para el límite. Cuando existan, el pedido de una clienta con sesión no pasa por `WebOrderThrottlerGuard`. Mientras tanto el valor por defecto se queda en 20, porque todas las clientas reales compran sin cuenta.
 
 ### D7. Descripción de las líneas
 
@@ -287,7 +288,7 @@ Cada contrato corre contra el fake en un `*.spec.ts` y contra Postgres en un `se
 ## Risks / Trade-offs
 
 - **[El proxy no reenvía el dominio o la tienda se construye sin `SITE_URL`]** → Todas las clientas comparten la IP del proxy y el límite de 20 pedidos en 10 minutos vale para toda la tienda, que un Live agota; y un navegador sin `Sec-Fetch-Site` recibe 403. Mitigación: `allowedDomains` desde `SITE_URL` al construir, `check:proxy` contra el servidor construido y la lista de pasos de Migration Plan.
-- **[Clientas que comparten IP]** → Las redes móviles entregan la misma IP pública a muchas clientas; en un Live, varias pueden chocar con el límite y leer «Hiciste varios pedidos seguidos». Mitigación: el límite es de 20 por defecto, igual que el de los códigos de carrito, y se sube con `WEB_ORDER_LIMIT` sin tocar código; el tope de pares por teléfono sigue frenando el abuso.
+- **[Clientas que comparten IP]** → Las redes móviles entregan la misma IP pública a muchas clientas; en un Live, varias pueden chocar con el límite y leer «Hiciste varios pedidos seguidos». Mitigación: el límite es de 20 por defecto, igual que el de los códigos de carrito, y se sube con `WEB_ORDER_LIMIT` sin tocar código; el tope de pares por teléfono sigue frenando el abuso. Cuando existan las cuentas de clienta, quien compre con su cuenta queda fuera del límite.
 - **[`X-Forwarded-For` falsificado]** → Una clienta puede mandar su propio `X-Forwarded-For`; si el proxy lo conserva a la izquierda, elige la IP con la que cuenta el límite. El freno de fondo es el tope de pares por teléfono, que no depende de la IP. Se acepta para este volumen.
 - **[`TRUST_PROXY` de la API no incluye la tienda]** → La API cuenta la IP de la tienda para todas. Mitigación: `.env.example` lo explica y `configureHttp` ya avisa una vez si llega `X-Forwarded-For` de un origen no confiable.
 - **[Pedidos basura sin cuenta]** → Alguien puede apartar 2 pares por teléfono inventado hasta que venzan. Mitigación: límite por IP, tope por teléfono y vencimiento de 30 minutos; la reputación por teléfono queda fuera.
@@ -314,6 +315,7 @@ Vuelta atrás: el panel y la tienda vuelven a su versión anterior sin efecto en
 - Despacho y entrega (paso 7): estados de despacho y entrega sobre los pedidos `PAID`, dirección y pantalla de Despacho, en un change posterior. La pestaña «Pagados» es su entrada.
 - `admin-orders-crm`: «en cobro» (alargar la reserva al tomar el pedido), tablero de casos y pantalla de clientas; reutiliza `OrderDeskReader`.
 - `sales-agent`: las herramientas del bot llaman a los mismos casos de uso: `ListOrdersUseCase` para buscar, `ConfirmPaymentUseCase` y `CancelOrderUseCase`. El origen `AGENT` ya tiene el tope.
+- Cuentas de clienta: la cuenta se enlaza a la clienta que ya existe por su teléfono y conserva sus pedidos; el pedido con sesión no cuenta para el límite por IP; `/carrito` y `/pedido/<id>` invitan a crearla sin exigirla, en un change posterior.
 - Pedido pagado que retiene su par: si la venta no llega a aplicarse, el pedido conserva sus pares y avisa a una persona, en un change posterior.
 
 ## Diferencias con el roadmap

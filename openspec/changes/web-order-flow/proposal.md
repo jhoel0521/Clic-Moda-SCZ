@@ -48,14 +48,15 @@ El dueño quiere vender ya con la línea que conoce su equipo: la clienta arma e
 | El tope de la web es el mismo de 2 pares por teléfono que el del agente. | Un tope propio para la web, con su variable. |
 | El enlace secreto del pedido es su id (uuid v4, 122 bits aleatorios). | Un token aparte guardado en el pedido, que obliga a una columna y a su índice. |
 | «Pasa comprobante» del paso 4 se entendió como «le manda los datos para pagar». | Que la persona reciba y guarde el comprobante en el sistema; guardar comprobantes sigue fuera de alcance. |
-| El límite por IP es de 20 pedidos en 10 minutos, igual que el de los códigos de carrito. | Un límite más bajo frena mejor los pedidos basura y puede rechazar a clientas reales que comparten la IP de su operadora. |
+| El límite por IP es de 20 pedidos en 10 minutos, igual que el de los códigos de carrito, mientras toda compra sea sin cuenta. | Un límite más bajo frena mejor los pedidos basura y puede rechazar a clientas reales que comparten la IP de su operadora. |
 
 ## Out of scope
 
 - Paso 7 de la línea: estados de despacho y entrega, dirección y pantalla de Despacho, en un change posterior.
 - Reportes y resúmenes de ventas; costo y margen.
 - Alargar la espera cuando una persona toma el pedido («en cobro»), que sigue en `admin-orders-crm`, y el hueco conocido del pedido con el pago anotado que puede vencer antes de confirmarse (Risks del design archivado de `orders-reservations`), que se corrige en un change posterior.
-- Canal de WhatsApp, bot y agente (`whatsapp-channel`, `sales-agent`); cuentas de clienta; reputación por teléfono.
+- Canal de WhatsApp, bot y agente (`whatsapp-channel`, `sales-agent`); reputación por teléfono.
+- Cuentas de clienta. En este change toda compra es sin cuenta. Queda decidido por el dueño (2026-12-08) para el change que las traiga: el límite por IP vale solo para quien compra sin cuenta, y la tienda invita a crearla.
 - Crear un pedido desde el panel: la API ya lo permite y queda como rescate, sin pantalla.
 - Carga masiva de inventario; descuentos o precio manual; búsqueda sin acentos.
 - El código de carrito (`cart-codes`) no cambia y esta línea no lo usa.
