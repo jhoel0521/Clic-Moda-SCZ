@@ -154,7 +154,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 - [ ] 2.9 [infrastructure] `TypeOrmPasswordResetsRepository`.
   - Archivos: crea `services/api/src/accounts/infrastructure/persistence/password-reset.orm-entity.ts`, `typeorm-password-resets.repository.ts` y `services/api/test/accounts/typeorm-password-resets.repository.e2e-spec.ts`.
-  - Hace (D8): `issue` en una transacción (borra los sin usar de la cuenta e inserta); `consume` con los cuatro pasos de D8 en una transacción. `created_by` apunta a un usuario del personal sembrado con `seedStaff`.
+  - Hace (D8): `issue` en una transacción (borra los sin usar de la cuenta e inserta); `consume` con los cuatro pasos de D8 en una transacción. `created_by` es un `uuid` sin clave foránea (D1), así que el contrato no necesita sembrar personal.
   - Pruebas: el contrato de 2.8 contra Postgres (`seedSession` inserta en `customer_sessions`); además, PR «Two uses at once»: dos `consume` simultáneos, uno devuelve la cuenta y el otro `null`, y el hash final es el del ganador. También PR «What the table holds».
   - Verifica: 1) `pnpm --dir services/api test:e2e test/accounts/typeorm-password-resets.repository.e2e-spec.ts`; 2) el cierre.
   - Depende de: 2.3 y 2.8.
@@ -180,7 +180,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Hace (D1): implementan `SessionStore` y `OidcStateStore` según los comentarios de cada método en `services/api/node_modules/@nestjs/authentication/dist/interfaces/`.
     - `deleteSession` devuelve si borró.
     - `consumeOidcState` es un `DELETE … RETURNING` atómico.
-    - `saveOidcState` borra los vencidos y conserva como máximo 100 pendientes por proveedor.
+    - `saveOidcState` borra los vencidos y conserva como máximo el tope de pendientes, global y no por proveedor, que el almacén recibe al construirse: 100 en el módulo; en esta e2e, el mismo número que `maxPending`.
   - Pruebas: `authenticationStoreContract(create, { contracts: ['sessions', 'oidcStates'], concurrent: true, maxPending })`, con `create` que vacía las dos tablas (no tienen clave foránea a la cuenta, D1).
   - Verifica: 1) `pnpm --dir services/api test:e2e test/accounts/customer-auth-stores.e2e-spec.ts`; 2) el cierre.
   - Depende de: 1.2.
@@ -188,7 +188,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 - [ ] 3.4 [application] `CustomerSessionsPort`, su fake y su contrato.
   - Archivos: crea `services/api/src/accounts/application/ports/customer-sessions.port.ts`, `services/api/src/accounts/testing/fake-customer-sessions.ts`, `services/api/src/accounts/testing/customer-sessions.contract.ts` y `services/api/src/accounts/testing/fake-customer-sessions.spec.ts`.
   - Hace (D6): `open(accountId)`, `rotateCurrent()` (devuelve el id de la sesión nueva o `null`), `closeCurrent()`, `closeOthers(accountId, exceptSessionId)` y `closeAll(accountId)`. El fake lleva la sesión actual del «navegador». `make()` devuelve el puerto y `liveSessions(accountId)`.
-  - Pruebas: primero «abre y cuenta»; después `rotateCurrent` da un id nuevo y la sesión vieja ya no está; `closeOthers` con ese id deja solo esa; `closeAll` deja 0; `rotateCurrent` sin sesión da `null`.
+  - Pruebas: el contrato es la prueba del fake, lo que los casos de uso esperan del puerto; no corre contra el adaptador del paquete, que solo funciona completo dentro de un handler (D6). Primero «abre y cuenta»; después `rotateCurrent` da un id nuevo y la sesión vieja ya no está; `closeOthers` con ese id deja solo esa; `closeAll` deja 0; `rotateCurrent` sin sesión da `null`.
   - Verifica: 1) `pnpm --dir services/api test src/accounts/testing/fake-customer-sessions.spec.ts`; 2) el cierre.
   - Depende de: ninguna.
 
@@ -214,18 +214,18 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 - [ ] 4.3 [infrastructure] `AccountsModule` con sesión de clienta.
   - Archivos: crea `services/api/src/accounts/accounts.module.ts`, `services/api/src/accounts/infrastructure/external/customer-authentication.options.ts`, su `*.spec.ts` y `services/api/src/accounts/infrastructure/http/customer-session-auth.provider.ts`; modifica `services/api/src/authentication/authentication-root.module.ts` (junta las opciones) y `services/api/src/app.module.ts`.
   - Hace (D3, D4, D5):
-    - `buildCustomerAuthenticationOptions` devuelve solo el bloque `session` (el bloque `oidc` llega después, en la tarea de Google, junto con su resolvedor).
+    - `buildCustomerAuthenticationOptions(settings, clock)` devuelve solo el bloque `session`, con `now: () => clock.now().getTime()`; la fábrica del módulo raíz inyecta `CLOCK` y se lo pasa (el bloque `oidc` llega después, en la tarea de Google, junto con su resolvedor).
     - El módulo enlaza los repositorios de 2.3, 2.5, 2.7 y 2.9 y los puertos de 3.1 y 3.2, registra los almacenes de 3.3 con `registerSource({ sessions, oidcStates })` y provee `CustomerSessionAuth` (`order: 1`).
   - Pruebas:
-    - Las opciones: `cookieName` `clic_customer_sid`, `secure: false`, `sameSite` `lax`, las duraciones con `CUSTOMER_SESSION_DAYS` 30 y 7.
+    - Las opciones: `cookieName` `clic_customer_sid`, `secure: false`, `sameSite` `lax`, las duraciones con `CUSTOMER_SESSION_DAYS` 30 y 7, y `session.now()` devuelve la hora del reloj recibido (un `FakeClock` adelantado cambia el valor).
     - La app arranca con `allowInMemoryStorage: false` (las e2e de `identity` siguen pasando).
   - Verifica: 1) `pnpm --dir services/api test src/accounts/infrastructure/external/`; 2) `pnpm --dir services/api test:e2e test/identity/auth-login.e2e-spec.ts test/health.e2e-spec.ts`; 3) el cierre.
   - Depende de: 2.3, 2.5, 2.7, 2.9, 3.1, 3.2, 3.3, 4.1 y 4.2.
 
 - [ ] 4.4 [infrastructure] `PackageCustomerSessions`.
   - Archivos: crea `services/api/src/accounts/infrastructure/external/package-customer-sessions.ts` y `services/api/test/accounts/package-customer-sessions.e2e-spec.ts`; modifica `services/api/src/accounts/accounts.module.ts`.
-  - Hace (D6): el adaptador del puerto de 3.4 sobre `SignInService` (`signIn`, `rotateSession` y `signOut`) y `SessionService` (`revokeAll` con `except`, y `list`). En la e2e, el contrato corre dentro de la app arrancada con `startApp`: `liveSessions` cuenta filas vigentes de `customer_sessions`.
-  - Pruebas: el contrato de 3.4 contra el adaptador.
+  - Hace (D6): el adaptador del puerto de 3.4 sobre `SignInService` (`signIn`, `rotateSession` y `signOut`) y `SessionService` (`revokeAll` con `except`, y `list`). Fuera de un handler el adaptador solo funciona en parte (D6), así que esta e2e no corre el contrato de 3.4.
+  - Pruebas (e2e con `startApp`, llamando al adaptador desde la prueba): `open(accountId)` deja 1 sesión vigente en `customer_sessions`; con dos abiertas, `closeOthers(accountId, id)` deja solo esa y `closeAll(accountId)` deja 0; fuera de un handler, `rotateCurrent()` da `null` y `closeCurrent()` no lanza. La cookie, la rotación y el cierre dentro de una petición se prueban en 7.1 y 7.2.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/accounts/package-customer-sessions.e2e-spec.ts`; 2) el cierre.
   - Depende de: 3.4 y 4.3.
 
@@ -273,15 +273,15 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 - [ ] 5.6 [application] `WishlistProductsPort`, su fake y su contrato.
   - Archivos: crea `services/api/src/accounts/application/ports/wishlist-products.port.ts`, `services/api/src/accounts/testing/fake-wishlist-products.ts`, `services/api/src/accounts/testing/wishlist-products.contract.ts` y `services/api/src/accounts/testing/fake-wishlist-products.spec.ts`.
-  - Hace (D11): `publishedIdBySlug(slug)`, `productIdBySlug(slug)` y `cards(ids)`. `make()` devuelve `{ port, seedProduct({ slug, published }) }`, que da el id.
-  - Pruebas: primero «siembra y resuelve un publicado»; después un despublicado no se resuelve con `publishedIdBySlug` y sí con `productIdBySlug`; `cards` no trae los despublicados y trae `slug` en cada tarjeta; lista vacía da mapa vacío.
+  - Hace (D11): `publishedIdBySlug(slug)` y `cards(ids)`. `make()` devuelve `{ port, seedProduct({ slug, published }) }`, que da el id.
+  - Pruebas: primero «siembra y resuelve un publicado»; después un despublicado y un `slug` que no existe no se resuelven con `publishedIdBySlug`; `cards` no trae los despublicados y trae `slug` en cada tarjeta; lista vacía da mapa vacío.
   - Verifica: 1) `pnpm --dir services/api test src/accounts/testing/fake-wishlist-products.spec.ts`; 2) el cierre.
   - Depende de: ninguna.
 
 - [ ] 5.7 [application] Casos de uso de la lista de deseos.
   - Archivos: crea `services/api/src/accounts/application/use-cases/save-to-wishlist.use-case.ts`, `remove-from-wishlist.use-case.ts`, `is-saved.use-case.ts`, `list-wishlist.use-case.ts` y `services/api/src/accounts/application/use-cases/wishlist.use-cases.spec.ts`.
   - Hace (D11): los cuatro casos de uso, con el máximo de 100.
-  - Pruebas (con fakes): WL «Save a product», WL «Save twice», WL «Unpublished product», WL «Full list», WL «Remove twice», WL «Saved product» y WL «Product unpublished after saving» (no sale y, publicado otra vez, vuelve).
+  - Pruebas (con fakes): WL «Save a product», WL «Save twice», WL «Unpublished product», WL «Full list», WL «Remove twice», quitar un producto despublicado responde sin error y lo deja guardado, WL «Saved product» y WL «Product unpublished after saving» (no sale y, publicado otra vez, vuelve).
   - Verifica: 1) `pnpm --dir services/api test src/accounts/application/use-cases/wishlist.use-cases.spec.ts`; 2) el cierre.
   - Depende de: 2.6 y 5.6.
 
@@ -289,9 +289,8 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 - [ ] 6.1 [domain] [infrastructure] `PublicCatalogReader`: id por `slug` y tarjetas por id.
   - Archivos: modifica `services/api/src/catalog/domain/public-catalog.reader.port.ts`, `services/api/src/catalog/infrastructure/persistence/sql-public-catalog.reader.ts`, el fake del lector y su contrato. Búscalos con `grep -rln "PublicCatalogReader" services/api/src/catalog/testing services/api/test/catalog`.
-  - Hace (D11): suma tres métodos.
+  - Hace (D11): suma dos métodos.
     - `publishedIdBySlug(slug)`: solo producto y categoría activos con al menos una variante activa, la misma regla que `findBySlug`.
-    - `productIdBySlug(slug)`: cualquier producto.
     - `cardsByIds(ids)`: `PublishedProduct[]` con `id`, en una consulta con `= ANY`.
 
     `PublishedProduct` suma `id`.
@@ -301,7 +300,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 - [ ] 6.2 [application] Casos de uso públicos de `catalog` para otros contextos.
   - Archivos: crea `services/api/src/catalog/application/use-cases/find-published-product-id.use-case.ts`, `list-public-cards.use-case.ts` y su `*.spec.ts`; modifica `services/api/src/catalog/catalog.module.ts` (los exporta) y, si el mapeo de la tarjeta vive dentro de `ListPublicCatalogUseCase`, lo saca a una función que los dos usan.
-  - Hace (D11): `FindPublishedProductIdUseCase` devuelve `{ productId } | null` y tiene la opción `includeUnpublished`. `ListPublicCardsUseCase({ productIds })` devuelve `Map<id, PublicProductCardResult>`.
+  - Hace (D11): `FindPublishedProductIdUseCase` devuelve `{ productId } | null`, solo de un producto publicado. `ListPublicCardsUseCase({ productIds })` devuelve `Map<id, PublicProductCardResult>`.
   - Pruebas: con el fake del lector, la tarjeta de `ListPublicCardsUseCase` es igual a la de `ListPublicCatalogUseCase` para el mismo producto (WL «Card shape» del lado de `catalog`).
   - Verifica: 1) `pnpm --dir services/api test src/catalog/`; 2) el cierre.
   - Depende de: 6.1.
@@ -330,7 +329,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 - [ ] 7.2 [infrastructure] Mis datos y contraseña.
   - Archivos: crea `services/api/src/accounts/infrastructure/http/customer-account.controller.ts`, `customer-account.schemas.ts` y `services/api/test/accounts/customer-account.e2e-spec.ts`; modifica `services/api/src/accounts/accounts.module.ts`.
   - Hace (D6): `GET`, `PATCH` y `PUT password` en `customer/me`, con `@CustomerRoute()` y `Cache-Control: no-store`.
-  - Pruebas: CA «Change the name», CA «Number of another password account», CA «Change with the current password» (dos sesiones; después del cambio, la cookie vieja de este navegador y la del otro no valen y la nueva sí), CA «Wrong current password», CA «Sign out» (la cookie copiada antes de salir da 401 en `GET /customer/me`), CA «Expired session» (con `FakeClock` en `startApp`) y `GET /customer/me` sin cookie da 401.
+  - Pruebas: CA «Change the name», CA «Number of another password account», CA «Change with the current password» (dos sesiones; después del cambio, la cookie vieja de este navegador y la del otro no valen y la nueva sí), CA «Wrong current password», CA «Sign out» (la cookie copiada antes de salir da 401 en `GET /customer/me`), CA «Expired session» (arranca con `startApp({ overrides: [{ token: CLOCK, useValue: clock }] })` y un `FakeClock` adelantado más allá de la duración) y `GET /customer/me` sin cookie da 401.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/accounts/customer-account.e2e-spec.ts`; 2) el cierre.
   - Depende de: 7.1.
 
@@ -351,7 +350,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
     - `GET /customer/auth/:provider/login?link=` y `GET /customer/auth/:provider/callback` responden `{ url }` en JSON con `@Public()` y el guard de registro.
     - `GET /public/account-options` responde `{ google }`.
   - Pruebas:
-    - las opciones: con las dos credenciales, `providers('google')` trae el emisor de `GOOGLE_ISSUER` y `scopes` sin `email`; sin ellas, y con otro nombre, da `undefined`; `callbackUrl` es `<SHOP_PUBLIC_URL>/cuenta/entrar/:provider/regreso`;
+    - las opciones: con las dos credenciales, `providers('google')` trae el emisor de `GOOGLE_ISSUER` y `scopes` sin `email`; sin ellas, y con otro nombre, da `undefined`; `callbackUrl` es `<SHOP_PUBLIC_URL>/cuenta/entrar/:provider/regreso`; `oidc.now()` devuelve la hora del reloj recibido;
     - el resolvedor, con fakes de los casos de uso de 5.3: sin `linkTo` devuelve `{ id }`; con `linkTo` e `IdentityTakenError` devuelve `null`;
     - CA «Google not configured» en una e2e corta: la app sin las variables responde 404 y `google: false`.
   - Verifica: 1) `pnpm --dir services/api test src/accounts/infrastructure/external/`; 2) `pnpm --dir services/api test:e2e test/accounts/customer-google-off.e2e-spec.ts` (créala en esta tarea); 3) el cierre.
@@ -563,8 +562,8 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 - [ ] 10.7 [shop] Carrito y confirmación con sesión.
   - Archivos: modifica `apps/shop/src/pages/carrito.astro`, `apps/shop/src/components/CheckoutForm.astro`, `apps/shop/src/lib/orders.ts` (opción `session` de `placeWebOrder`) y su prueba; crea `apps/shop/src/pages/cart-session.test.ts`.
-  - Hace (D14): con `signedIn`, el carrito de la cuenta es la verdad; el formulario llega con los datos de la cuenta; el teléfono que faltaba se guarda.
-  - Pruebas: SC «Change with a session» (la API recibe `PUT /customer/cart` y la cookie copia la lista), SC «Another browser», SK «Form with the account data», SK «Google account without WhatsApp» y un 401 de la API borra `cuenta` y sigue con la cookie. Las pruebas de `cart-page.test.ts` y `checkout.test.ts` siguen pasando.
+  - Hace (D14): con `signedIn`, el carrito de la cuenta es la verdad; el formulario llega con los datos de la cuenta; el teléfono que faltaba se guarda con `PATCH /customer/me`, esperado dentro de un `try` con un tiempo máximo de 2 s.
+  - Pruebas: SC «Change with a session» (la API recibe `PUT /customer/cart` y la cookie copia la lista), SC «Another browser», SK «Form with the account data», SK «Google account without WhatsApp» (la API recibe `PATCH /customer/me { phone }`; si responde 500 o no responde en 2 s, el pedido responde igual) y un 401 de la API borra `cuenta` y sigue con la cookie. Las pruebas de `cart-page.test.ts` y `checkout.test.ts` siguen pasando.
   - Verifica: 1) `pnpm --dir apps/shop test src/pages/`; 2) el cierre.
   - Depende de: 9.2 y 10.4.
 
@@ -612,7 +611,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 - [ ] 11.2 [admin] Pantalla «Cuentas».
   - Archivos: crea `apps/admin/src/pages/cuentas.astro`, `apps/admin/src/components/ResetLinkForm.tsx`, `apps/admin/src/lib/reset-link.ts` (mensaje y `wa.me`) y `apps/admin/src/lib/reset-link.test.ts`.
   - Hace (D15): la pantalla y la isla. Usa `modern-web-guidance` (portapapeles y región viva).
-  - Pruebas: ACA «Send by WhatsApp» (el mensaje y la dirección de `wa.me`) y la hora «HH:MM» en la zona de Bolivia.
+  - Pruebas: ACA «Send by WhatsApp» (el mensaje de D15 y la dirección de `wa.me`; la dirección del enlace es la última línea del mensaje y nada la sigue) y la hora «HH:MM» en la zona de Bolivia.
   - Verifica: 1) `pnpm --dir apps/admin test src/lib/reset-link.test.ts`; 2) `ux-check` sobre los archivos nuevos, sin bloqueantes; 3) el cierre.
   - Depende de: 11.1.
 

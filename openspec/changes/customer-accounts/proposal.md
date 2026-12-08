@@ -57,7 +57,7 @@ Este change se aplica **después** de `web-order-flow`, cuando ese change ya est
 - `web-checkout`: `POST /public/orders` acepta una sesión de clienta opcional. El límite por IP vale solo sin sesión, hay un límite por cuenta, y el pedido con sesión queda enlazado a la cuenta.
 - `shop-cart`: con sesión, el carrito vive en la cuenta y la cookie es una copia.
 - `shop-checkout`: con sesión, el formulario llega con los datos de la cuenta; sin sesión, `/carrito` y `/pedido/<id>` invitan a crear la cuenta.
-- `shop-catalog-pages`: `robots.txt` excluye `/cuenta`, la cabecera suma el acceso «Cuenta» y el detalle suma «Guardar en mi lista».
+- `shop-catalog-pages`: `robots.txt` excluye `/cuenta` y el detalle suma «Guardar en mi lista». El acceso «Cuenta» de la cabecera está en la capacidad nueva `shop-account-pages`.
 
 ## Impact
 

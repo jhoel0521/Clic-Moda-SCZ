@@ -15,7 +15,7 @@ La pantalla «Cuentas» (`/cuentas`) SHALL tener un campo de WhatsApp y una acci
 
 #### Scenario: Send by WhatsApp
 - **WHEN** Atención toca «Enviar por WhatsApp»
-- **THEN** se abre `https://wa.me/59171234567` con un mensaje que lleva la dirección del enlace
+- **THEN** se abre `https://wa.me/59171234567` con un mensaje cuya última línea es la dirección del enlace, sin nada después
 
 #### Scenario: Number without a password account
 - **WHEN** la API responde 404

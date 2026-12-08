@@ -27,7 +27,7 @@ Si la clienta con sesión confirma un pedido y su cuenta no tenía WhatsApp, la 
 - **THEN** la cuenta queda con `+59171234567`
 
 ### Requirement: The shop invites to create an account without requiring it
-Sin sesión, `/carrito` y `/pedido/<id>` SHALL mostrar un bloque secundario que invita a crear la cuenta y dice qué gana: ver sus pedidos, guardar su lista y su carrito, y no compartir el límite de pedidos con otras personas de su red. MUST NOT impedir confirmar ni competir con la acción principal. Con sesión MUST NOT mostrarse.
+Sin sesión, `/carrito` y `/pedido/<id>` SHALL mostrar un bloque secundario que invita a crear la cuenta y dice qué gana: ver sus pedidos, guardar su lista y su carrito, y no volver a escribir sus datos. MUST NOT impedir confirmar ni competir con la acción principal. Con sesión MUST NOT mostrarse.
 
 #### Scenario: Invitation on the order page
 - **WHEN** una visita sin sesión abre `/pedido/<id>`

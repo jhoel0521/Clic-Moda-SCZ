@@ -18,7 +18,7 @@ Con sesión, `GET /customer/cart` SHALL devolver el carrito de la cuenta como `{
 - **THEN** el carrito de la cuenta tiene solo esa línea
 
 ### Requirement: The saved cart has the cart's shape and limits
-El carrito guardado MUST tener como máximo 50 líneas, cada una con `slug` y `sku` de texto no vacío, `units` entero de 1 a 50 y sin SKU repetido sin distinguir mayúsculas. Un carrito que no cumple MUST responder 422 en el campo que falla y no guardarse. MUST NOT guardar precios ni datos personales.
+El carrito guardado MUST tener como máximo 50 líneas, cada una con `slug` y `sku` de texto no vacío de hasta 120 caracteres, `units` entero de 1 a 50 y sin SKU repetido sin distinguir mayúsculas. Un carrito que no cumple MUST responder 422 en el campo que falla y no guardarse. MUST NOT guardar precios ni datos personales.
 
 #### Scenario: Zero units
 - **WHEN** la clienta guarda una línea con 0 unidades

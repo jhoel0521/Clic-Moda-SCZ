@@ -26,7 +26,7 @@ Con sesión, `PUT /customer/wishlist/<slug>` SHALL guardar el producto publicado
 - **THEN** recibe 422 con «Tu lista llegó a 100 productos. Quita alguno para guardar otro»
 
 ### Requirement: A product is removed from the list
-Con sesión, `DELETE /customer/wishlist/<slug>` SHALL quitar el producto de la lista; quitar uno que no está MUST responder igual.
+Con sesión, `DELETE /customer/wishlist/<slug>` SHALL quitar el producto de la lista; quitar uno que no está, que no existe o que no está publicado MUST responder igual, sin cambiar la lista.
 
 #### Scenario: Remove twice
 - **WHEN** la clienta quita `sandalia-mia` dos veces
