@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Customer and staff credentials never open each other's routes
-El sistema MUST NOT aceptar una sesión de clienta en ninguna ruta del personal, tampoco en las que solo exigen estar autenticado, como `GET /auth/me`. MUST NOT aceptar un token del personal donde se exige una sesión de clienta. Ninguna de las dos credenciales SHALL valer como la otra.
+Una ruta del personal es la que no lleva `@Public()` ni `@CustomerRoute`, también las de `customer-accounts`; una de clienta, la que lleva `@CustomerRoute`. El sistema MUST NOT aceptar una sesión de clienta en ninguna ruta del personal, tampoco en `GET /auth/me`, y MUST NOT aceptar un token del personal como sesión de clienta. Ninguna de las dos credenciales SHALL valer como la otra.
 
 #### Scenario: Customer session on staff routes
 - **WHEN** se llama a cada ruta del personal con solo una cookie de sesión de clienta válida

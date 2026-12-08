@@ -1,483 +1,499 @@
 # Design
 
+## Resumen
+
+- La clienta crea su cuenta con su correo y una contraseña, o entra con Google. Las dos formas llevan a la misma cuenta, porque el correo es el mismo.
+- Después completa su perfil: nombre y WhatsApp. Comprar nunca lo exige; solo las páginas de «Mi cuenta» lo piden.
+- El WhatsApp no se verifica con un mensaje. Cuando ella escribe a la tienda desde ese número, alguien del equipo lo valida a mano en el panel. Validado, su historial suma los pedidos que hizo antes con ese número.
+- Si olvida su contraseña, el equipo le crea en el panel un enlace de un solo uso y se lo manda a su WhatsApp.
+- La cuenta guarda su historial de pedidos, su lista de deseos y su carrito.
+- Una cuenta aparta como máximo 2 pares a la vez, igual que un teléfono, y el tope global de la web sigue valiendo.
+- Hay una página `/privacidad`. El Gerente borra una cuenta cuando ella lo pide por WhatsApp.
+- Queda para una etapa 2: registrarse por WhatsApp y validar el número sin una persona, cuando exista el canal oficial.
+
 ## Context
 
-Hechos comprobados el 2026-12-08 en el código y en `services/api/node_modules/@nestjs/authentication/dist` (versión 0.1.5). Este change parte del estado que deja `web-order-flow` aplicado.
+Hoy comprar no exige cuenta (decisión del 2026-12-02) y el pedido web de `web-order-flow` no tiene a quién pertenecer: la clienta vuelve a su pedido solo por el enlace secreto o por la cookie `ultimo_pedido`. El 2026-12-08 el dueño pidió cuentas: «para tener mi cuenta, historial de compra, lista de deseo y guardar mi carrito». Ese mismo día fijó el modelo: el correo identifica la cuenta, el WhatsApp va en el perfil y el equipo lo valida a mano, porque validarlo por mensaje es caro y el canal oficial todavía no existe.
 
-- **Personal.** `identity` es solo del personal. `users` exige correo y `StaffJwtAuth` (proveedor `JwtBearerProvider`, registrado con `order` 0) rechaza al usuario sin roles. `RolesGuard` es un guard de ruta: lo pone `@Roles(...)` y corre después de los globales. `identity.module.ts` arma `AuthenticationModule.forRootAsync` con `buildAuthenticationOptions` y registra el almacén `refreshTokens` con `AuthenticationStorage.registerSource`.
-- **Clientas por teléfono.** `customers` guarda a la clienta por teléfono en E.164 para los pedidos (`PhoneNumber`, `^\+[1-9][0-9]{7,14}$`). No hay cuentas de clienta, ni sesiones, ni tablas de OIDC.
-- **El guard global del paquete** (`AuthenticationGuard`) corre los proveedores registrados en orden ascendente y gana el primero que devuelve usuario; guarda el resultado en la petición.
-  - Con `@Authenticate({ providers })` solo corren los proveedores que son `instanceof` de esas clases, que pueden ser abstractas, y un resultado guardado de otro proveedor no cuenta.
-  - `@Authenticate` fija `public: false`, así que vuelve a exigir el guard aunque la clase lleve `@Public()`. Con `@Public()`, ningún proveedor corre.
-  - Dos proveedores no pueden compartir `order`: el arranque falla.
-- **La cookie de sesión.** `SessionCookieProvider.authenticate()` devuelve `null` («sin credenciales») con una cookie ausente, vencida o desconocida, y también con una escritura de otro origen. Si `validate(session)` no da usuario, descarta la sesión y devuelve `null`.
-  - El nombre de la cookie se fija con `session.cookieName`. Por defecto es `__Host-sid`, o `sid` si `cookie.secure` es `false`.
-  - El paquete rechaza `__Host-` y `__Secure-` sin `Secure`, y `SameSite=None` sin `Secure`.
-- **OIDC: entrar.** `OidcService.start(provider, { link })` devuelve `{ url, cookies }` y pone la cookie de transacción. `finish(provider, query)` consume el estado antes de hablar con el proveedor. Ese regreso responde:
-  - 400 si el estado no coincide con la cookie («state mismatch»), si es desconocido o vencido, o si el proveedor devolvió un error (la clienta canceló);
-  - 401 si la verificación falla;
-  - 502 si el proveedor no responde.
-- **OIDC: configuración.** La cookie de transacción no tiene opción de nombre: es `__Host-oidc_tx`, u `oidc_tx` con `cookie.secure: false`.
-  - `oidc.providers` puede ser una función por nombre; si devuelve `undefined`, la ruta responde 404.
-  - `oidc` y un `OidcAccountResolver` registrado van juntos o el arranque falla.
-  - `google()` fija el emisor `https://accounts.google.com`, y una configuración propia puede cambiar `issuer` y `scopes`.
-- **OIDC: conectar una cuenta.** El flujo `link` exige una sesión viva al empezar y la misma al terminar, y rechaza con 403 una conexión empezada desde otro sitio (`Sec-Fetch-Site: cross-site`). Si el resolvedor devuelve `null` o otro usuario, responde 403.
-- **Almacenes.** `registerSource` suma contratos: falla si dos fuentes registran el mismo contrato o si se registra después de iniciar el módulo. `oidc` usa los contratos `sessions` y `oidcStates`. `@nestjs/authentication/testing` exporta `authenticationStoreContract(create, { contracts, concurrent, maxPending })`.
-- **Sesiones y contraseñas del paquete.**
-  - `SignInService.signIn(userId, { method })` crea la sesión, borra la anterior del navegador y pone `Set-Cookie`.
-  - `rotateSession()` renueva la sesión de este navegador.
-  - `SessionService.revokeAll(userId, { except })` cierra las demás sesiones. `signOutEverywhere` también recorre las familias de refresh tokens, que son del personal.
-  - `PasswordHasher.verify(password, undefined)` hace el mismo trabajo con un hash ficticio.
-- **Origen de las escrituras.** La regla del paquete dice que una petición sin `Sec-Fetch-Site` ni `Origin` no es de otro origen. El `fetch` de Node 26 desde el servidor de la tienda no manda ninguna de las dos, deja poner `cookie` a mano y lee las cookies con `getSetCookie()`.
-- **El restablecimiento del paquete.** `PasswordResetService` va por correo y no devuelve el enlace, así que no sirve aquí.
-- **Errores.** El filtro de errores traduce `FieldValidationError` a 422, `NotFoundError` a 404, `ConflictError` a 409, `UnauthenticatedError` a 401 y `ForbiddenError` a 403. No hay 410.
-- **Pruebas de la tienda.** Las páginas de la tienda se prueban con el contenedor de Astro, que no corre el middleware ni pone `Set-Cookie`; por eso se usan `testLocals` y `setCookies` de `web-order-flow`. Lo que depende del servidor construido se comprueba con `check:proxy`.
-- **Cabecera de la tienda.** `StoreHeader.astro` muestra el logo y la lupa de 44 px, y desde `md` también el menú y el botón de WhatsApp. En el teléfono quedan logo y lupa.
+Los encabezados `## Context`, `## Goals / Non-Goals`, `## Decisions`, `## Risks / Trade-offs`, `## Migration Plan` y `## Open Questions` son los del formato de OpenSpec y quedan en inglés.
+
+### Términos
+
+- **Cuenta:** la cuenta de una clienta, en la tabla `customer_accounts`. No es un usuario del personal ni la fila de `customers` que registra el teléfono de un pedido.
+- **Correo normalizado:** el correo recortado y en minúsculas (`normalizeEmail`).
+- **Correo verificado:** el que Google afirmó como verificado. La cuenta guarda cuándo (`email_verified_at`); es nulo hasta entonces.
+- **Perfil completo:** la cuenta tiene nombre y WhatsApp.
+- **WhatsApp validado:** el número que una persona del equipo marcó como de esa clienta, con fecha y autor.
+- **Sesión de clienta:** la sesión del paquete `@nestjs/authentication` en la cookie `clic_customer_sid` de la API, que la tienda guarda en su cookie `cuenta`.
+- **Ruta del personal / ruta de clienta:** ver D8.
+- **Enlace de contraseña:** el enlace de un solo uso que crea el equipo (D10).
+
+### Estado verificado
+
+Las rutas van desde la raíz del repositorio.
+
+**Código actual (2026-12-08).**
+- `identity` es solo del personal: `users` exige correo, `StaffJwtAuth` (`JwtBearerProvider`, `order` 0) rechaza al usuario sin roles y `RolesGuard` corre después de los guards globales. `services/api/src/identity/identity.module.ts` arma `AuthenticationModule.forRootAsync` y registra el almacén `refreshTokens`.
+- `LoginThrottlerGuard` (`services/api/src/identity/infrastructure/http/login-throttler.guard.ts`) cuenta cada intento por correo recortado y en minúsculas, o por IP sin correo.
+- El filtro `services/api/src/shared/infrastructure/http/domain-error.filter.ts` traduce `ValidationError` a 400, `FieldValidationError` a 422 con `issues`, `UnauthenticatedError` a 401, `ForbiddenError` a 403, `NotFoundError` a 404 y `ConflictError` a 409. El cuerpo lleva solo `statusCode`, `error` (el código), `message` e `issues`.
+- `orders` guarda con SQL a mano (`services/api/src/orders/infrastructure/persistence/order.rows.ts`, `typeorm-orders.repository.ts`): no hay entidad ORM de `orders`. `requestHashOf` (`services/api/src/orders/application/support/order-request.ts`) arma la huella campo por campo, así que un campo nuevo del comando no la cambia.
+- `PublishedProduct` (`services/api/src/catalog/domain/public-catalog.reader.port.ts`) no tiene `id`. `PublicCatalogReader` tiene `list`, `findBySlug`, `filters` y `slugs`, sin fake ni contrato: solo `StubReader` dentro de `services/api/src/catalog/application/use-cases/public-catalog.use-cases.spec.ts`. `toCard` y `resolvePhotos` viven en `services/api/src/catalog/application/support/to-public.ts`.
+- `apps/shop/src/test/api-stub.ts` responde solo a `/store-settings` y `/public/catalog*`.
+- `apps/admin/src/layouts/AdminLayout.astro` arma `allLinks` con `managerOnly` y filtra con `can(session, 'catalog:write')`.
+- El script del escaneo de secretos es `pnpm secrets:scan`.
+
+**Paquete `@nestjs/authentication` 0.1.5 (`services/api/node_modules/@nestjs/authentication/dist`).**
+- El guard global corre los proveedores en orden ascendente y gana el primero que da usuario. `@Authenticate({ providers })` deja correr solo esos proveedores y fija `public: false`; con `@Public()` no corre ninguno. Dos proveedores no comparten `order`.
+- `SessionCookieProvider.authenticate()` da `null` con una cookie ausente, vencida o desconocida. El nombre se fija con `session.cookieName`; con `cookie.secure: false` no lleva prefijo.
+- `OidcService.finish` responde 400 si el estado no coincide, es desconocido o vencido, o si la clienta canceló; 401 si la verificación falla; 502 si el proveedor no responde; y **403 si el resolvedor devuelve `null`** (`oidc/oidc.service.js`). La cookie de transacción es `oidc_tx` con `cookie.secure: false`. `oidc.providers` como función devuelve `undefined` para 404.
+- `OidcProfile` trae `email` y `emailVerified`, que es `true` solo si el proveedor lo afirmó (`interfaces/oidc-provider.interface.d.ts`). Los ámbitos por defecto son `openid email profile`. El propio paquete avisa: unir por correo solo es seguro si los dos lados lo verificaron.
+- El cliente OIDC lanza con un emisor vacío (`oidc/oidc.client.js`).
+- `SessionStore.createSession` y `OidcStateStore.saveOidcState` son el lugar para borrar las filas vencidas. Los almacenes devuelven los campos opcionales ausentes, nunca `null`.
+- `AuthenticationStorage` exige almacenes registrados al arrancar solo cuando `refusesInMemory()`, que pide `NODE_ENV=production` (`storage/authentication.storage.js`). En las e2e, un almacén sin registrar cae en memoria sin avisar.
+- `@nestjs/authentication/testing` exporta `authenticationStoreContract(create, { contracts, concurrent, maxPending })`, que **devuelve casos** `{ name, contract, run() }`.
+- `SignInService` saca la petición del ámbito del interceptor del paquete: fuera de un handler, `signIn()` no pone la cookie y `rotateSession()` da `null`.
+
+**Lo que deja `web-order-flow` (todavía no está en el código; se comprueba en `openspec/changes/web-order-flow/`).** Ver el Anexo A.
 
 ## Goals / Non-Goals
 
 **Goals:**
-- Cuenta de clienta con número y contraseña o Google, sesión de 30 días y «Mis datos».
-- Recuperación por enlace del equipo, historial, lista de deseos y carrito guardado.
-- El pedido con sesión fuera del límite por IP.
+- Cuenta con correo y contraseña, o con Google, que lleva a la misma cuenta.
+- Perfil con WhatsApp, validado a mano por el equipo, que trae los pedidos de ese número.
+- Historial, lista de deseos y carrito guardado.
 - Una sesión de clienta que nunca abre rutas del personal.
+- Una política de privacidad y un borrado de cuenta.
 
-**Non-Goals:** verificar el número, traer los pedidos viejos de un número, TikTok, correo, enlaces mágicos, segundo factor, unir cuentas, borrar la cuenta desde la tienda, direcciones, avisos, reseñas y puntos.
+**Non-Goals:** verificar el correo con un mensaje (la tienda no manda correos), registrarse o validar el número por WhatsApp (etapa 2), TikTok, enlaces mágicos, segundo factor, conectar Google desde «Mis datos», cambiar el correo, unir dos cuentas, borrar la cuenta desde la tienda, direcciones, avisos, reseñas y puntos.
 
 ## Decisions
 
 ### D1. Contexto `accounts` y sus tablas
 
-`accounts` es un contexto nuevo con las tres capas (ubicación abajo). No usa `users` ni `customers`. Tablas, con restricciones al estilo del repo:
+`accounts` es un contexto nuevo con sus tres capas (Anexo B). No usa `users` ni `customers`. Una migración, `1795100000001-CreateCustomerAccounts`, crea:
 
-- **`customer_accounts`:**
-  - Columnas: `id uuid` (`PK_customer_accounts`), `name varchar(80) NULL`, `phone varchar(16) NULL`, `password_hash text NULL`, `created_at` y `updated_at`.
-  - `CK_customer_accounts_password_phone`: si `password_hash` no es nulo, `phone` tampoco.
-  - Índice único parcial `UQ_customer_accounts_password_phone` sobre `phone`, solo donde `password_hash IS NOT NULL`. Así el número identifica a quien entra con contraseña, y una cuenta solo de Google puede tener cualquier número de contacto sin bloquear a nadie.
-- **`customer_identities`:** `(provider varchar(32), subject varchar(255), account_id uuid, created_at)`, con `PK_customer_identities (provider, subject)` y `FK_customer_identities_account` (`ON DELETE CASCADE`). No guarda correo, foto ni tokens.
-- **`customer_sessions`:** almacén `sessions` del paquete. Columnas: `id`, `user_id` (la cuenta, sin clave foránea: la suite del paquete crea sesiones de usuarios que no existen; las sesiones de una cuenta se borran de forma explícita), `created_at`, `expires_at`, `last_active_at`, `mfa`, `metadata jsonb`, con índice por `user_id`. Las columnas exactas salen de `SessionRecord` en la tarea del almacén.
-- **`customer_oidc_logins`:** almacén `oidcStates`. Guarda `state` (PK), `provider`, `nonce`, `code_verifier`, `redirect_to`, `link_user_id`, `link_session_id`, `created_at` y `expires_at`, sin clave foránea por el mismo motivo. El almacén recibe al construirse el tope de pendientes, global y no por proveedor: 100 en el módulo; en su e2e, el mismo número que `maxPending` de la suite del paquete, que guarda `maxPending + 2` y comprueba que las dos que vencen primero ya no están.
-- **`customer_password_resets`:** `token_hash char(64)` (PK), `account_id` (FK en cascada), `created_by uuid NOT NULL` (sin clave foránea a `users`, como `orders.created_by`), `created_at`, `expires_at` y `used_at NULL`, con índice por `account_id`.
-- **`customer_wishlist_items`:** `(account_id, product_id, created_at)`, con PK `(account_id, product_id)`, FK a la cuenta en cascada y FK a `products` en cascada.
-- **`customer_carts`:** `account_id` (PK y FK en cascada), `lines jsonb NOT NULL` y `updated_at`.
-- **`orders.account_id uuid NULL`:** `FK_orders_account` hacia `customer_accounts` (`ON DELETE SET NULL`) e índice `IDX_orders_account_created` sobre `(account_id, created_at DESC)`.
+- **`customer_accounts`:** `id`, `email`, `email_verified_at`, `name`, `phone`, `phone_validated_at`, `phone_validated_by` (uuid del personal, sin clave foránea, como `orders.created_by`), `password_hash`, `google_subject`, `created_at`, `updated_at`. Índices únicos: el correo, `google_subject` y un índice parcial sobre `phone` solo donde `phone_validated_at` no es nulo (`UQ_customer_accounts_validated_phone`). Un `CHECK` exige que la fecha y el autor de la validación vayan juntos y con número.
+- **`customer_sessions`** y **`customer_oidc_logins`:** los almacenes `sessions` y `oidcStates` del paquete, con las columnas de `SessionRecord` y `OidcTransaction`, sin clave foránea (la suite del paquete crea sesiones de usuarios que no existen).
+- **`customer_password_resets`:** el hash del token, la cuenta (en cascada), quién lo creó, el vencimiento y cuándo se usó.
+- **`customer_wishlist_items`** y **`customer_carts`:** la lista (cuenta y producto, en cascada a los dos) y el carrito (una fila por cuenta, `lines` en `jsonb`).
+- **`orders.account_id`:** nula, con clave foránea `ON DELETE SET NULL` y un índice por cuenta y fecha.
 
-Dos migraciones:
-- `1795100000001-CreateCustomerAccounts` crea las siete tablas.
-- `1795100000002-AddOrderAccount` suma la columna a `orders`.
+Las columnas, los nombres de las restricciones y el `down` están en la tarea de la migración.
 
-`docs/database.dbml` y `TABLES` de `test/docs/dbml.e2e-spec.ts` se ponen al día en la misma tarea de cada migración.
+Por qué una sola migración: las tablas y la columna de `orders` se despliegan juntas y se vuelven atrás juntas. Por qué `google_subject` es una columna: hay un solo proveedor; la etapa 2 suma WhatsApp, no otro OIDC.
 
-**Alternativa descartada:** meter a las clientas en `users` con roles vacíos. Rompe `StaffJwtAuth` y `RolesGuard`, obliga a inventar un correo y mezcla dos poblaciones con permisos opuestos.
+**Alternativa descartada:** meter a las clientas en `users`; rompe `StaffJwtAuth` y `RolesGuard` y mezcla dos poblaciones con permisos opuestos. **Alternativa descartada:** una tabla genérica de identidades `(provider, subject)`; suma una tabla, una entidad y una carrera para un solo proveedor. **Alternativa descartada:** dos migraciones; no hay un estado útil entre las dos.
 
-### D2. El número no está verificado
+### D2. El correo identifica la cuenta
 
-No hay canal de WhatsApp para mandar un código. Por eso:
-- La cuenta no se enlaza a `customers` ni a los pedidos de ese número. Si lo hiciera, cualquiera escribiría el número de otra persona y vería su historial.
-- Un pedido es de una cuenta solo por `orders.account_id`, que se pone en dos casos: con la sesión abierta al pedir (D9), o al reclamar el `ultimo_pedido` del navegador (D9).
-- Que dos cuentas con contraseña no compartan número sirve para entrar, no para probar que el número es suyo.
-- Si alguien registró el número de otra persona, la dueña escribe a la tienda desde su WhatsApp y el equipo le manda un enlace de contraseña a ese número (D8).
+- El correo se guarda normalizado, con un máximo de 254 caracteres y una comprobación simple de forma (`texto@texto.texto`, sin espacios). Es único.
+- Correo repetido al registrarse: 422 en `email` con «Ese correo ya tiene cuenta. Entra con tu contraseña o con Google». Esto deja saber qué correos tienen cuenta; se acepta (Risks). El error de entrar sigue siendo genérico.
+- El correo no se verifica con un mensaje: la tienda no tiene servicio de correo. Solo Google lo verifica (D4).
+- El correo no se puede cambiar en este plan.
 
-### D3. La configuración raíz del paquete en un módulo de composición
+**Alternativa descartada:** el número de WhatsApp como identificador; con números sin verificar, quien registra primero un número ajeno bloquea a su dueña, y validar cada número por mensaje es caro (decisión del dueño, 2026-12-08). **Alternativa descartada:** un mensaje genérico al registrarse; la clienta mayor que olvidó que ya tenía cuenta no sabría qué hacer.
 
-`AuthenticationModule.forRootAsync` sale de `identity.module.ts` y pasa a `src/authentication/authentication-root.module.ts`, un módulo de composición al lado de `app.module.ts` y sin dominio.
-- Su fábrica junta `buildStaffAuthenticationOptions` (hoy `buildAuthenticationOptions`, renombrado, en `identity/infrastructure/external/`) y `buildCustomerAuthenticationOptions` (nuevo, en `accounts/infrastructure/external/`). La fábrica inyecta `CLOCK` y se lo pasa a `buildCustomerAuthenticationOptions(settings, clock)`. `ClockModule` no es global, así que la llamada lleva `imports: [ClockModule]` e `inject: [ConfigService, CLOCK]` (`forRootAsync` acepta `imports`, del `ConfigurableModuleBuilder` de Nest).
+### D3. Registro en dos pasos y perfil
+
+1. Correo y contraseña (8 a 128), o Google. La cuenta existe y la sesión queda abierta.
+2. «Completa tu perfil» (`/cuenta/perfil`): nombre (1 a 80 tras recortar) y WhatsApp (E.164, la tienda normaliza con `toE164Bo`). Con Google el nombre llega escrito.
+
+Mientras el perfil no esté completo, `/cuenta`, `/cuenta/datos`, `/cuenta/pedidos` y `/cuenta/deseos` llevan a `/cuenta/perfil?volver=<página>`. No lo piden entrar, crear, Google, el perfil, la contraseña nueva ni salir. `/cuenta/perfil` ofrece «Ahora no», que lleva a `volver`. Comprar nunca lo exige.
+
+Un WhatsApp sin validar puede repetirse entre cuentas. Cambiarlo quita su validación y borra los enlaces de contraseña sin usar de la cuenta (el enlace se mandó al número viejo); los pedidos ya enlazados se quedan.
+
+**Alternativa descartada:** pedir nombre y WhatsApp en el mismo formulario del registro; Google no los trae, así que igual haría falta el segundo paso. **Alternativa descartada:** exigir el perfil para comprar; la regla del dueño es que nunca se exige una cuenta para comprar.
+
+### D4. Google
+
+- Ámbitos `openid email profile`. `CustomerOidcResolver` devuelve `null` si `profile.emailVerified` es falso, y el paquete responde 403.
+- `SignInWithGoogleUseCase({ subject, email, name })` busca en este orden:
+  1. por `google_subject`: abre esa cuenta;
+  2. por correo normalizado:
+     - sin cuenta: la crea con el correo verificado, el nombre de Google (recortado a 80, nulo si viene vacío) y sin WhatsApp;
+     - cuenta con el correo verificado: le suma el Google;
+     - cuenta con el correo nunca verificado (creada con contraseña): **Google gana**. En una transacción, le suma el Google, marca el correo como verificado, quita la contraseña, borra el WhatsApp y su validación, borra sus sesiones y sus enlaces de contraseña sin usar. Conserva carrito, lista y pedidos;
+     - cuenta con otro `google_subject` para el mismo correo: rechaza (`null`, 403).
+- Dos primeras entradas a la vez: el índice único decide; la que pierde vuelve a leer y abre la cuenta que quedó.
+- Se guardan el correo y el identificador. No se guardan foto ni tokens.
+
+Por qué Google gana: alguien pudo registrar ese correo antes que su dueña. Con esto el intruso pierde la entrada y no puede pedir un enlace de contraseña a su número, porque el WhatsApp se borró.
+
+**Alternativa descartada:** pedir la contraseña para unir; más pantallas, y la dueña no la conoce si otra persona registró su correo. **Alternativa descartada:** vaciar la cuenta entera; castiga a la clienta legítima que se registró con contraseña y después usa Google. **Alternativa descartada:** conectar Google desde «Mis datos» (flujo `link` del paquete); el dueño no lo pidió y Google ya llega a la misma cuenta por el correo.
+
+### D5. WhatsApp validado a mano
+
+- En «Cuentas» del panel, Gerente y Atención buscan la cuenta por correo o por número y tocan «Validar WhatsApp». La pantalla dice «Valídalo solo si esta persona te escribió desde ese número».
+- `ValidateWhatsAppUseCase` marca el número como validado, con fecha y autor. Un número validado es único: si otra cuenta lo tiene validado, `PhoneAlreadyValidatedError` (409 `PHONE_ALREADY_VALIDATED`), con el correo de esa cuenta en el mensaje, porque el filtro de errores solo manda `message`. El índice único parcial decide la carrera.
+- Después pide a `orders`, por `PhoneOrdersPort`, que enlace a la cuenta los pedidos `WEB` sin cuenta hechos con ese número **que existen en ese momento**, y responde cuántos.
+- Validar otra vez la misma cuenta y el mismo número responde 200 y vuelve a correr el enlace. Por eso, si el enlace falla después de validar, la ruta responde 500 y la persona del equipo vuelve a tocar «Validar».
+- `PhoneOrdersPort` lo implementa `OrdersPhoneLinks` (`services/api/src/accounts/infrastructure/orders/orders-phone-links.adapter.ts`), que llama a `LinkWebOrdersByPhoneUseCase`, exportado por `OrdersModule`. Es el mismo patrón que `orders` usa con `customers` (`CustomersDirectoryAdapter`). `orders` sigue sin importar nada de `accounts`.
+
+**Alternativa descartada:** validar con un código por WhatsApp; necesita el canal oficial (etapa 2). **Alternativa descartada:** que `accounts` actualice `orders` con SQL propio; un contexto escribiría las tablas de otro. **Alternativa descartada:** enlazar cada pedido nuevo sin sesión del número validado; el pedido sin sesión puede llevar cualquier número, y la clienta con cuenta pide con sesión.
+
+### D6. La configuración raíz del paquete en un módulo de composición
+
+`AuthenticationModule.forRootAsync` sale de `identity.module.ts` y pasa a `services/api/src/authentication/authentication-root.module.ts`, un módulo sin dominio junto a `app.module.ts`.
+- Su fábrica junta `buildStaffAuthenticationOptions` (hoy `buildAuthenticationOptions`, en `identity/infrastructure/external/authentication.options.ts`) y `buildCustomerAuthenticationOptions(settings, clock)` (nueva). Lleva `imports: [ClockModule]` e `inject: [ConfigService, CLOCK]`, porque `ClockModule` no es global.
 - `allowInMemoryStorage: false` sigue en la raíz.
-- Solo este módulo y `app.module.ts` importan de los dos contextos. `accounts` no importa nada interno de `identity`, salvo el decorador `@Roles` en su única ruta del personal, como ya hace `orders`. `identity` no importa nada de `accounts`.
-- Cada contexto registra sus almacenes desde su propio módulo: `identity` registra `refreshTokens` y `accounts` registra `sessions` y `oidcStates`. El paquete suma las fuentes por contrato y comprueba la falta de almacenes al iniciar, después de los dos registros.
+- Cada contexto registra sus almacenes desde su módulo: `identity` registra `refreshTokens`; `accounts`, `sessions` y `oidcStates`.
+- `accounts` no importa nada interno de `identity`, salvo el decorador `@Roles` en sus rutas del personal, como `orders`. `identity` no importa nada de `accounts`.
 
-**Alternativa descartada:** que `identity` importe las opciones de `accounts`. Ataría el personal a las clientas, y un cambio de clientas obligaría a tocar `identity`.
+**Alternativa descartada:** que `identity` importe las opciones de `accounts`; un cambio de clientas obligaría a tocar el personal.
 
-### D4. Sesión y cookies de la API
+### D7. Sesión y cookies de la API
 
-`buildCustomerAuthenticationOptions(settings)` devuelve dos bloques.
+`buildCustomerAuthenticationOptions(settings, clock)` devuelve dos bloques:
+- **`session`:** `cookieName: 'clic_customer_sid'`; `absoluteTtl` e `idleTtl` de `'30d'`, así que la sesión vence 30 días después de abrirse, se use o no; `cookie: { secure: false, sameSite: 'lax', path: '/' }`; `metadata` con el `user-agent` recortado a 200 caracteres; `now: () => clock.now().getTime()`.
+- **`oidc`:** `callbackUrl` `<SHOP_PUBLIC_URL>/cuenta/:provider/regreso`; `providers` como función (D4, D15); `transactionTtl: '10m'`; el mismo `now`; `cookie: { secure: false }`; sin `redirectAfterLogin`.
 
-- **`session`:**
-  - `cookieName: 'clic_customer_sid'`.
-  - `absoluteTtl` y `idleTtl` de `${CUSTOMER_SESSION_DAYS}d`.
-  - `cookie: { secure: false, sameSite: 'lax', path: '/' }`.
-  - `metadata` con el `user-agent` recortado a 200 caracteres.
-  - `now: () => clock.now().getTime()`: el paquete mide el vencimiento con este reloj, así que una e2e con `FakeClock` (override de `CLOCK` en `startApp`) puede vencer una sesión.
-- **`oidc`:**
-  - `callbackUrl: <SHOP_PUBLIC_URL>/cuenta/entrar/:provider/regreso`.
-  - `providers` como función: con las dos credenciales, `google` devuelve `{ ...google({ clientId, clientSecret }), issuer: GOOGLE_ISSUER ?? 'https://accounts.google.com', scopes: ['openid', 'profile'] }`; sin ellas, o con otro nombre, devuelve `undefined` (404).
-  - `transactionTtl: '10m'`.
-  - `now: () => clock.now().getTime()`, el mismo reloj que la sesión.
-  - `cookie: { secure: false }`, así que la transacción viaja en `oidc_tx`.
-  - Sin `redirectAfterLogin`: la tienda decide adónde va la clienta (D14).
+Por qué `secure: false` y nombres sin prefijo: la API no habla con navegadores. Solo la tienda la llama, por la red interna y por `http`, y copia cada cookie a una propia con `Secure` en `https` (D17). Por qué 30 días fijos: una clienta que comparte el teléfono no queda abierta para siempre, y la que lo usa a diario entra una vez al mes.
 
-Por qué `secure: false` y nombres sin prefijo: la API no habla con navegadores. Solo la tienda la llama, por la red interna y por `http`. La tienda copia cada cookie a una propia, con sus atributos (D14). Con `secure: true`, los nombres serían `__Host-…` y no viajarían bien por `http` entre servidores.
+**Alternativa descartada:** JWT para clientas, como el personal; no se puede cerrar una sesión de inmediato. **Alternativa descartada:** una sesión que se alarga con el uso; en un teléfono prestado quedaría abierta mientras alguien la use.
 
-`scopes` sin `email`: la cuenta no guarda correo, así que no se pide.
+### D8. Separación del personal sin depender del orden de los guards
 
-El personal no cambia: sigue con JWT y su techo de 8 horas. Ninguna opción de `session` le toca.
-
-### D5. Separación del personal sin depender del orden de los guards
-
-Cuatro piezas en `shared/infrastructure/auth/customer-session.ts` (las usan `accounts` y `orders`, que no se importan entre sí):
-
+Cuatro piezas en `services/api/src/shared/infrastructure/auth/customer-session.ts`, que usan `accounts` y `orders`:
 - `CustomerPrincipal`: `{ readonly id: string; readonly kind: 'customer' }`.
 - `CUSTOMER_ROUTE`: la clave de metadatos que marca una ruta de clienta.
-- `CustomerSessionProvider`: clase abstracta, `extends SessionCookieProvider<CustomerPrincipal>`, con `@Inject(Reflector)` por propiedad, igual que el paquete inyecta `SessionService`. Sobrescribe `authenticate(context)`: lee la marca en el método y en la clase y, si no está, devuelve `null` antes de llamar a `super.authenticate`.
-- `CustomerRoute(options?: { optional?: boolean })`: compone `SetMetadata(CUSTOMER_ROUTE, true)` con `Authenticate({ providers: [CustomerSessionProvider], optional })`.
+- `CustomerSessionProvider`: clase abstracta, `extends SessionCookieProvider<CustomerPrincipal>`, con `@Inject(Reflector)` por propiedad. Sin la marca en el método ni en la clase, `authenticate` devuelve `null` antes de llamar a `super`.
+- `CustomerRoute(options?: { optional?: boolean })`: `SetMetadata(CUSTOMER_ROUTE, true)` más `Authenticate({ providers: [CustomerSessionProvider], optional })`.
 
-`CustomerSessionAuth` (`accounts/infrastructure/http/customer-session-auth.provider.ts`) extiende la base, se registra con `registry.registerProvider(this, { order: 1 })` e implementa `validate(session)`: busca la cuenta por `session.userId` y devuelve `{ id, kind: 'customer' }`, o `null` si ya no existe.
+`CustomerSessionAuth` (`accounts/infrastructure/http/customer-session-auth.provider.ts`) extiende la base con `order: 1` y en `validate(session)` busca la cuenta: `{ id, kind: 'customer' }` o `null` si ya no existe.
 
-Qué asegura cada lado:
+Definiciones: una **ruta del personal** no lleva `@Public()` ni `@CustomerRoute`, también las de `customer-accounts`; una **ruta de clienta** lleva `@CustomerRoute`; es **obligatoria** sin `optional` y **opcional** con `optional: true` (`POST /customer/auth/logout` y `POST /public/orders`).
 
-- **Ruta del personal.** Sin `@CustomerRoute`, el guard corre los dos proveedores. `CustomerSessionAuth` devuelve `null` aunque la cookie sea válida, así que una clienta nunca llega como usuario: 401 `missing_credentials`, también en `GET /auth/me`. Con el token del Gerente y la cookie a la vez, gana el Gerente y la clienta no aparece.
-- **Ruta de clienta.** `@CustomerRoute()` deja correr solo a `CustomerSessionProvider`, así que un token del personal cuenta como ninguna credencial: 401, o sin usuario en la variante opcional.
+- En una ruta del personal, `CustomerSessionAuth` devuelve `null` aunque la cookie sea válida: 401 `missing_credentials`, también en `GET /auth/me`.
+- En una ruta de clienta corre solo `CustomerSessionProvider`: un token del personal es «sin credenciales»: 401 en una obligatoria, sin usuario en una opcional.
+- `POST /public/orders` deja `@Public()` y pasa a `@CustomerRoute({ optional: true })`; con `@Public()` la sesión no se leería.
 
-`POST /public/orders` deja `@Public()` y pasa a `@CustomerRoute({ optional: true })`: con `@Public()` ningún proveedor corre y la sesión no se leería. Una cookie vencida o desconocida sigue dando «sin sesión» y nunca 401. Las demás rutas públicas no cambian.
+Una e2e (`services/api/test/accounts/route-separation.e2e-spec.ts`) saca la tabla de rutas con `DiscoveryService` y los metadatos de Nest, y hace dos comprobaciones: cada ruta del personal con solo la cookie de una clienta, y cada ruta de clienta con solo el token del Gerente.
 
-Dos e2e lo comprueban. Las dos sacan la tabla de rutas con `DiscoveryService` y los metadatos de ruta de Nest, no con el enrutador de Express:
-- `test/accounts/route-separation.e2e-spec.ts` llama a cada ruta del personal con solo la cookie de una clienta.
-- La misma e2e llama a cada ruta `@CustomerRoute` con solo el token del Gerente.
+**Alternativa descartada (change estacionado en la rama `parked/customer-accounts`):** un guard global que rechace después de autenticar; depende del orden de los guards.
 
-**Alternativa descartada (change estacionado):** un guard global que rechace después de autenticar. Depende del orden de los guards, y una ruta que solo exige estar autenticado vería a la clienta antes del rechazo.
+### D9. Rutas y errores de la API
 
-### D6. Registro, entrada y contraseña
+Rutas de clienta (`customer/*`) y públicas:
 
-- **Objetos de valor y errores (dominio).** `AccountName` (1 a 80 tras recortar), `AccountPhone` (E.164, misma regla que `customers`, sin importarla), `PlainPassword` (8 a 128 caracteres; no se guarda) y `ProviderIdentity` (`provider` y `subject`, 1 a 255). Errores: `PhoneTakenError`, `IdentityTakenError`, `InvalidCredentialsError` y `PasswordRequiresPhoneError`.
-- **`CustomerAccount` (entidad).** Lleva `id`, `name`, `phone`, `passwordHash` (nulo sin contraseña) y sus fechas; `hasPassword` sale de `passwordHash`. `setPassword(hash)` exige teléfono. El repositorio devuelve la entidad con el hash, que solo usan los casos de uso para verificar; `AccountResult` nunca lo lleva.
-- **`SignUpCustomerUseCase`:**
-  - valida los tres campos y los junta en un solo `FieldValidationError`;
-  - hashea con `CustomerPasswordHasherPort` y crea con `CustomerAccountsRepository.createWithPassword`;
-  - el índice único parcial decide la carrera de dos registros simultáneos: el repositorio traduce la violación a `PhoneTakenError` y el caso de uso a 422 en `phone` («Ese número ya tiene cuenta. Entra con tu contraseña o escríbenos por WhatsApp»);
-  - devuelve el `AccountResult`.
-- **`SignInCustomerUseCase`:**
-  - busca con `findByPasswordPhone(phone)`;
-  - verifica siempre con `hasher.verify(password, account?.passwordHash)`: sin cuenta pasa `undefined` y el paquete hace el mismo trabajo;
-  - si no coincide, lanza `InvalidCredentialsError` (401, «El número o la contraseña no coinciden»).
+| Ruta | Marca | Respuesta |
+|---|---|---|
+| `POST /customer/auth/signup` | `@Public()` | 201 cuenta |
+| `POST /customer/auth/login` | `@Public()` | 200 cuenta |
+| `POST /customer/auth/logout` | `@CustomerRoute({ optional: true })` | 204 |
+| `GET /customer/auth/:provider/login` | `@Public()` | 200 `{ url }` |
+| `GET /customer/auth/:provider/callback` | `@Public()` | 200 `{ account }` |
+| `POST /customer/auth/reset` | `@Public()` | 204 |
+| `GET` y `PATCH /customer/me` | `@CustomerRoute()` | 200 cuenta |
+| `PUT /customer/me/password` | `@CustomerRoute()` | 200 cuenta |
+| `GET` y `PUT /customer/cart` | `@CustomerRoute()` | 200 carrito |
+| `GET /customer/wishlist` | `@CustomerRoute()` | 200 `{ items }` |
+| `GET` y `PUT /customer/wishlist/:slug` | `@CustomerRoute()` | 200 `{ saved }` |
+| `DELETE /customer/wishlist/:slug` | `@CustomerRoute()` | 204 |
+| `GET /customer/orders?page=` | `@CustomerRoute()` | 200 `{ items, total, page }` |
+| `POST /customer/orders/claim` | `@CustomerRoute()` | 200 `{ orderId }` |
+| `GET /public/account-options` | `@Public()` | 200 `{ google }` |
 
-  Un número mal escrito también da 401, no 422, para no distinguir casos.
-- **Después del caso de uso.** El controlador llama a `CustomerSessionsPort.open(accountId)`. Su adaptador es `SignInService.signIn(id, { method: 'password' })`, que pone `Set-Cookie`.
-- **`UpdateAccountUseCase`.** Nombre y teléfono. Con contraseña, un teléfono ocupado da 422 en `phone`. Sin contraseña, cualquier teléfono.
-- **`ChangePasswordUseCase`.** Con contraseña exige `currentPassword` correcta (si no, 422 en `currentPassword`). Sin contraseña exige teléfono (si no, 422 en `phone` «Primero guarda tu WhatsApp») y que el número no lo use otra cuenta con contraseña. Guarda el hash y después:
-  - `CustomerSessionsPort.rotateCurrent()`, que es `SignInService.rotateSession()` y devuelve el id de la sesión nueva (o `null` si el navegador no tenía sesión);
-  - `closeOthers(accountId, exceptSessionId)`, que es `SessionService.revokeAll(accountId, { except: exceptSessionId })`. Sin sesión nueva, `closeAll(accountId)`.
-- **`SignOutCustomerUseCase`.** Llama a `closeCurrent()`, que es `SignInService.signOut()`.
-- **`CustomerSessionsPort` solo funciona completo dentro de un handler.** `SignInService` saca la petición y la respuesta de un ámbito que el interceptor del paquete abre alrededor de cada handler. Fuera de él, `signIn()` crea la sesión sin poner la cookie, `rotateSession()` da `null` y `signOut()` da `false`. Los casos de uso corren dentro del handler, así que `ChangePasswordUseCase` lo usa sin problema; las pruebas del adaptador fuera de una petición se limitan a lo que vale ahí (tarea 4.4).
+Rutas del personal (`customer-accounts`), con `@Roles('GERENTE', 'ATENCION')` salvo el borrado, que es solo `GERENTE`: `GET ?q=` (200), `POST :id/reset-links` (201), `POST :id/whatsapp-validation` (200) y `DELETE :id` (204).
 
-Rutas de `CustomerAuthController` (`customer/auth`):
-- `POST signup` y `POST login`, con `@Public()`;
-- `POST logout`, con `@CustomerRoute({ optional: true })`;
-- `GET :provider/login`, `GET :provider/callback` y `POST reset`, con `@Public()`.
+La cuenta que ve la clienta es `{ id, email, name, phone, phoneValidated, hasPassword, hasGoogle, profileComplete }`. La que ve el equipo suma `phoneValidatedAt` y `createdAt`. Ninguna lleva el hash. Toda respuesta de cuenta lleva `Cache-Control: no-store`.
 
-Rutas de `CustomerAccountController` (`customer/me`), con `@CustomerRoute()`: `GET`, `PATCH` y `PUT password`.
+Controladores: `CustomerAuthController` (`signup`, `login`, `logout`, `reset`), `CustomerOidcController` (`:provider/login`, `:provider/callback`), `PublicAccountOptionsController`, `CustomerAccountController` (`customer/me`), `CustomerCartController`, `CustomerWishlistController`, `CustomerAccountsStaffController` (`customer-accounts`) y, en `orders`, `CustomerOrdersController`.
 
-`PublicAccountOptionsController` responde `GET /public/account-options` con `{ google: boolean }`, y la tienda lo guarda 15 s como la configuración. Las respuestas de cuenta llevan `{ id, name, phone, hasPassword, google: boolean }` y `Cache-Control: no-store`.
+Errores (en `services/api/src/accounts/domain/errors/account.errors.ts`, salvo los de `orders`):
 
-### D7. Google por el paquete
+| Error | Clase base | HTTP y código | Mensaje |
+|---|---|---|---|
+| correo con forma inválida, nombre, WhatsApp, contraseña | `FieldValidationError` | 422 | el del campo |
+| `EmailTakenError` | `ConflictError` | el registro lo pasa a 422 en `email` | «Ese correo ya tiene cuenta. Entra con tu contraseña o con Google» |
+| `InvalidCredentialsError` | `UnauthenticatedError` | 401 `INVALID_CREDENTIALS` | «El correo o la contraseña no coinciden» |
+| contraseña actual errada o ausente | `FieldValidationError` | 422 en `currentPassword` | «La contraseña actual no coincide» o «Tu cuenta entra con Google y no tiene contraseña» |
+| `AccountNotFoundError` | `NotFoundError` | 404 `ACCOUNT_NOT_FOUND` | «Esa cuenta ya no existe» |
+| `AccountWithoutPhoneError` | `ConflictError` | 409 `ACCOUNT_WITHOUT_PHONE` | «Esta cuenta no tiene WhatsApp. Pídele que lo guarde en Mis datos» |
+| `PhoneAlreadyValidatedError` | `ConflictError` | 409 `PHONE_ALREADY_VALIDATED` | «Ese número ya está validado en la cuenta <correo>» |
+| `ResetLinkInvalidError` | `NotFoundError` | 404 `RESET_LINK_INVALID` | «El enlace venció o ya se usó. Pídenos otro por WhatsApp» |
+| `ProductNotPublishedError` | `NotFoundError` | 404 `PRODUCT_NOT_FOUND` | «Ese producto no está disponible» |
+| lista llena | `FieldValidationError` | 422 en `slug` | «Tu lista llegó a 100 productos. Quita alguno para guardar otro» |
+| `AccountPairLimitExceededError` (`orders`) | `ConflictError` | 409 `ACCOUNT_PAIR_LIMIT_EXCEEDED` | «La cuenta ya tiene el máximo de pares apartados» |
+| `OrderNotFoundError` (existe) | `NotFoundError` | 404 `ORDER_NOT_FOUND` | el de hoy |
 
-Rutas `GET /customer/auth/:provider/login?link=true|false` y `GET /customer/auth/:provider/callback`.
-- Llaman a `OidcService.start` y `finish` y responden **JSON** `{ url }` con 200, en lugar de una redirección. Las cookies van en `Set-Cookie`, como las pone el paquete.
-- La tienda las llama con `fetch`. Con JSON, `fetch` no sigue redirecciones y no hace falta `redirect: 'manual'` en ninguna llamada de cuenta.
-- No se pasa `redirectTo` al paquete: `volver` es de la tienda.
+Si `open(accountId)` falla después de crear la cuenta, el registro responde 500 y la cuenta queda creada: el segundo intento dice «Ese correo ya tiene cuenta» y ella entra con su contraseña.
 
-`CustomerOidcResolver` (`accounts/infrastructure/external/customer-oidc.resolver.ts`) extiende `OidcAccountResolver` y se registra con `registerHandler('oidc', this)`:
-- **Con `context.linkTo`:** llama a `LinkIdentityUseCase`. Una identidad de otra cuenta lanza `IdentityTakenError`, que el resolvedor traduce a `null`, y el paquete responde 403. Una identidad ya de esta cuenta da `{ id }` sin cambios.
-- **Sin `linkTo`:** llama a `SignInWithIdentityUseCase`, que busca por `(provider, subject)` o crea la cuenta con `name` = `profile.name` recortado a 80 (nulo si viene vacío), sin teléfono, en una transacción. Si dos primeras entradas del mismo `subject` chocan, la PK de `customer_identities` deja una sola cuenta: la segunda relee y devuelve la que quedó.
+**Alternativa descartada:** responder la entrada con Google con una redirección; la tienda la llama con `fetch` y tendría que leer `Location` a mano.
 
-Lo que se guarda es solo `provider`, `subject` y la cuenta. Correo, foto y tokens no salen del resolvedor.
+### D10. Enlace de contraseña del equipo
 
-Para las e2e, `test/support/oidc-issuer.ts` levanta con `node:http`, en `127.0.0.1` y un puerto libre:
-- un emisor de prueba con discovery, JWKS (clave RS256 de `node:crypto`), `authorize` y `token`;
-- `authorize` redirige con `code` o con `error=access_denied`;
-- `token` firma un ID token con el `nonce` recibido y el `sub` que pide la prueba.
+- **Crear.** `CreateResetLinkUseCase({ accountId, createdBy })` exige que la cuenta tenga WhatsApp, validado o no (`AccountWithoutPhoneError`), porque el enlace se manda solo a ese número. Genera 32 bytes al azar (`randomBytes`, base64url, 43 caracteres) y guarda su SHA-256. `PasswordResetsRepository.issue` borra en una transacción los enlaces sin usar de la cuenta y los de cualquier cuenta vencidos hace más de 30 días, e inserta el nuevo con 60 minutos de vida. Responde la dirección `<SHOP_PUBLIC_URL>/cuenta/nueva-clave?t=<token>`, el vencimiento, el correo, el nombre y el WhatsApp. El token no se escribe en ningún registro.
+- **Usar.** `UseResetLinkUseCase({ token, password })` valida la contraseña primero (un 422 no gasta el enlace). `consume` hace en una transacción: marcar el enlace usado con una escritura condicional (sin fila, termina y da `null`), poner o reemplazar la contraseña y borrar las sesiones de la cuenta. No quita el Google: una cuenta de Google consigue así su contraseña.
+- La tienda, después de usarlo, lleva a `/cuenta/entrar?aviso=clave-nueva`, sin sesión: ella entra a mano con su contraseña nueva.
+- Antes de crear el enlace, la persona del equipo comprueba que el chat viene del WhatsApp de la cuenta.
 
-`GOOGLE_ISSUER` apunta a él. El paquete acepta `http` solo en loopback.
+**Alternativa descartada (C7 de la revisión):** un token sin estado firmado con HMAC; un solo uso exige guardar estado de todos modos, pierde quién lo creó en la base y pide un secreto nuevo. **Alternativa descartada:** `PasswordResetService` del paquete; va por correo y no devuelve el enlace. **Alternativa descartada:** el token en el fragmento (`#`); exige JavaScript.
 
-### D8. Enlace de contraseña creado por el equipo
-
-**Crear el enlace.** `CustomerResetLinksController` (`customer-accounts/reset-links`, `@Roles('GERENTE', 'ATENCION')`, `createdBy` de `@CurrentUser()` como en `orders.controller.ts`) llama a `CreateResetLinkUseCase`:
-- `AccountPhone` inválido da 422 en `phone`;
-- `findByPasswordPhone`; sin cuenta con contraseña lanza `ResetAccountNotFoundError` (404, «Ese número no tiene una cuenta con contraseña»);
-- `ResetTokensPort.generate()` da `{ token, hash }`: token de 32 bytes de `randomBytes` en base64url (43 caracteres) y `hash` SHA-256 en hexadecimal;
-- `PasswordResetsRepository.issue({ accountId, hash, createdBy, expiresAt: now + CUSTOMER_RESET_TTL_SECONDS, now })` borra los enlaces sin usar de esa cuenta e inserta el nuevo, en una transacción;
-- responde `{ url: <SHOP_PUBLIC_URL>/cuenta/nueva-clave?t=<token>, expiresAt, name, phone }`.
-
-El token no se registra en ningún log.
-
-**Usar el enlace.** `UseResetLinkUseCase` (`POST /customer/auth/reset`, `@Public()`, cupo `customer-signup`):
-- valida `PlainPassword` (422 en `password`) y calcula el hash del token y el de la contraseña;
-- llama a `PasswordResetsRepository.consume({ tokenHash, passwordHash, now })`, que en una sola transacción:
-  1. `UPDATE customer_password_resets SET used_at = $now WHERE token_hash = $1 AND used_at IS NULL AND expires_at > $now RETURNING account_id`; sin fila, termina y devuelve `null`;
-  2. pone el `password_hash` de la cuenta;
-  3. borra sus filas de `customer_identities`;
-  4. borra sus filas de `customer_sessions`;
-- con `null` lanza `ResetLinkInvalidError` (404, «El enlace venció o ya se usó. Pídenos otro por WhatsApp»).
-
-La escritura condicional del paso 1 decide la carrera de dos usos simultáneos.
-
-Por qué se quitan los Google: el número no está verificado. Si alguien registró el número de otra persona y le enlazó su Google, el enlace que el equipo manda al WhatsApp de la dueña deja la cuenta con una sola forma de entrar, la de ella.
-
-El paquete no cubre este caso: `PasswordResetService` va por correo y no devuelve el enlace.
-
-### D9. Pedidos de la cuenta
+### D11. Pedidos de la cuenta
 
 Todo vive en `orders`, que lee la cuenta del `CustomerPrincipal` de `shared` y nunca importa `accounts`.
 
-- **Pedido con sesión.** `PlaceWebOrderCommand` suma `accountId: string | null`, que el controlador toma de `@CurrentUser()` solo si `kind === 'customer'`.
-  - Después de delegar, si hay cuenta, `PlaceWebOrderUseCase` llama a `OrderAccountLinksPort.link(orderId, accountId)`: una sola escritura condicional, `UPDATE orders SET account_id = $2 WHERE id = $1 AND source = 'WEB' AND (account_id IS NULL OR account_id = $2)`.
-  - El resultado (`true` si quedó enlazado o ya lo estaba) no cambia la respuesta. Una repetición desde otra cuenta recibe el pedido original y no lo mueve.
-  - `PlaceOrderCommand` y su huella no cambian.
-- **Reclamar.** `ClaimOrderUseCase` (`POST /customer/orders/claim { orderId }`, `@CustomerRoute()`) valida con `isOrderId` y llama a `link`. Si da `false` o el id no es válido, lanza `OrderNotFoundError` (404 `ORDER_NOT_FOUND`). Con `true` responde 200 `{ orderId }`.
-- **Listar.** `ListAccountOrdersUseCase` (`GET /customer/orders?page=`, `@CustomerRoute()`, 20 por página) lee una página con `AccountOrdersReader.page(accountId, page, 20)`.
-  - `page` devuelve `{ total, rows }`. Cada fila trae `id`, `number`, `status`, `deliveryMode`, `createdAt`, `expiresAt` (el menor de sus reservas `ACTIVE`, con la misma regla que `OrderDeskReader`) y sus líneas (`variantId`, `units`, `priceCents`, `status`).
-  - El caso de uso pide las descripciones de todas las variantes de la página en una llamada a `LineDescriptionsPort.describe` y arma cada pedido con `publicOrderFrom(row, descriptions)`.
-  - `publicOrderFrom` es la lista blanca de `toPublicOrder`, separada para que la usen las dos lecturas. Una prueba compara sus claves con las de `PublicOrderResult`.
+- **Pedido con sesión.** `PlaceWebOrderCommand` y `PlaceOrderCommand` suman `accountId?: string | null`, que el controlador toma de `@CurrentUser()` solo si `kind === 'customer'`. `requestHashOf` no lo lee: la huella no cambia. `CreateGuard` suma `account: { id: string; pairLimit: number } | null`, que `PlaceOrderUseCase` llena solo para el origen `WEB` con cuenta, con `maxPairsPerCustomer`.
+- **Dentro de `OrdersRepository.create`,** después de buscar la clave y junto al tope global de `web-order-flow`: si los pares de los pedidos de la cuenta en `RESERVING`, `RESERVED` o `CONFIRMING` (los mismos estados que el tope por teléfono) más los del nuevo pasan el tope, lanza `AccountPairLimitExceededError`; si no, inserta el pedido con `account_id`. Un reintento con la misma clave devuelve el pedido original sin mirar el tope ni cambiar su cuenta. Como el pedido nace con su cuenta, no hay un paso posterior que pueda fallar.
+- **Reclamar.** `ClaimOrderUseCase` valida el id con `isOrderId` y llama a `OrderAccountLinksPort.link(orderId, accountId)`, una escritura condicional que enlaza un pedido `WEB` sin cuenta o ya de esa cuenta. `false` o un id inválido dan `OrderNotFoundError`.
+- **Por número validado.** `LinkWebOrdersByPhoneUseCase({ accountId, phone })` llama a `OrderAccountLinksPort.linkByPhone`, que enlaza en una escritura los pedidos `WEB` sin cuenta cuya clienta (`customers`) tiene ese teléfono, y devuelve cuántos.
+- **Listar.** `ListAccountOrdersUseCase` valida `page` (entero de 1 a 1000) y lee con `AccountOrdersReader.page(accountId, page, 20)` en dos consultas fijas: la página con el total, y sus líneas y reservas. Cada fila trae `id`, `number`, `status`, `deliveryMode`, `createdAt`, `expiresAt` y sus líneas con `lineNo`, `variantId`, `sku`, `units`, `priceCents` y `status`. El caso de uso describe todas las líneas en una llamada a `LineDescriptionsPort.describe` y arma cada pedido con `publicOrderFrom(row, descriptions)`, que suma `totalCents` como la suma de `units × priceCents`. `publicOrderFrom` es la lista blanca de `toPublicOrder`, separada para las dos lecturas.
 
-**Por qué un puerto nuevo y no un filtro de `OrderDeskReader`.** `OrderDeskReader` es la lectura del personal: trae teléfono y nombres, grupos y búsqueda. Sumarle «por cuenta» metería un camino de clienta en una consulta que lleva datos de contacto, y una regresión los dejaría salir. `AccountOrdersReader` lee solo columnas sin datos personales y usa el índice `(account_id, created_at DESC)`. Son dos consultas: la página y sus líneas con `= ANY`.
+**Alternativa descartada:** enlazar después de crear (`link` tras delegar); si el enlace fallara, la clienta recibiría 500 con el stock apartado, y el tope por cuenta no se podría contar en la misma transacción. **Alternativa descartada:** revisar el tope por cuenta antes de delegar; rechazaría el reintento de un pedido ya creado (como en `web-order-flow` D4). **Alternativa descartada:** un filtro «por cuenta» en `OrderDeskReader`; esa lectura trae teléfono y nombres, y una regresión los dejaría salir.
 
-`OrderAccountLinksPort` es un puerto aparte y no un método de `OrdersRepository`. Toda acción del ciclo del pedido pasa por `modify` (bloquea, aplica la función pura y publica eventos). Enlazar la cuenta no es parte de ese ciclo: no cambia el estado, no publica eventos y no necesita el bloqueo.
+### D12. Límites
 
-### D10. Límites
+`throttlerOptions(config)` de `web-order-flow` suma tres throttlers:
 
-`ThrottlingModule` suma tres throttlers.
-
-| Throttler | Variables (valor por defecto) | Cuenta | Lo cuenta |
+| Throttler | Valor | Cuenta | Guard |
 |---|---|---|---|
-| `customer-login` | `CUSTOMER_LOGIN_LIMIT` (10), `CUSTOMER_LOGIN_WINDOW_SECONDS` (600) | Por número normalizado; sin número, por IP | `CustomerLoginThrottlerGuard`, como `LoginThrottlerGuard` |
-| `customer-signup` | `CUSTOMER_SIGNUP_LIMIT` (20), `CUSTOMER_SIGNUP_WINDOW_SECONDS` (600) | Por IP | `CustomerSignupThrottlerGuard`, en `signup`, `:provider/login`, `:provider/callback` y `reset` |
-| `web-order-account` | `WEB_ORDER_ACCOUNT_LIMIT` (10), en `WEB_ORDER_WINDOW_SECONDS` | Por cuenta | `WebOrderThrottlerGuard` |
+| `customer-auth` | `CUSTOMER_AUTH_LIMIT` (30) en `CUSTOMER_AUTH_WINDOW_SECONDS` (600) | por IP: registrarse, entrar, Google al empezar y al volver, usar el enlace | `CustomerAuthThrottlerGuard` |
+| `customer-login` | `CUSTOMER_LOGIN_LIMIT` (10) en la misma ventana | por correo normalizado al entrar; por cuenta al cambiar la contraseña | `CustomerLoginThrottlerGuard` |
+| `web-order-account` | `WEB_ORDER_LIMIT` en `WEB_ORDER_WINDOW_SECONDS` | por cuenta, con o sin IP | `WebOrderThrottlerGuard` |
 
-`WebOrderThrottlerGuard` cambia:
-- `getTracker` da `web-order-account:<id>` si `request.user` es un `CustomerPrincipal`, y `web-order:<ip>` si no;
-- `handleRequest` cuenta `web-order` solo sin cuenta y `web-order-account` solo con cuenta.
+- Todo intento cuenta, salga bien o mal, como `LoginThrottlerGuard`. Un texto que no es correo no cuenta en `customer-login`: solo en el cupo de la IP.
+- `WebOrderThrottlerGuard` cuenta `web-order-account` (clave `web-order-account:<id>`) si `request.user` es un `CustomerPrincipal`; si no, sigue como en `web-order-flow` (`web-order` o `web-order-no-ip`). El guard global de autenticación corre antes que los de ruta, así que `request.user` ya está puesto.
+- Techo real con cuentas gratis: una IP crea hasta 30 cuentas cada 10 minutos, y cada una aparta como máximo 2 pares (D11), así que 60 pares; el tope global de la web (200) limita a todas juntas. El panel ya muestra los pares apartados sin pago y suma el volumen de cuentas nuevas (D20).
+- Las entradas con Google pendientes se guardan hasta 500; cada una cuenta en `customer-auth` de su IP, y el almacén borra las vencidas al guardar.
 
-Esto funciona porque el guard global de autenticación corre antes que los de ruta, así que `request.user` ya está puesto.
+Por qué variables y no constantes: las e2e necesitan subirlas y es el patrón del repositorio (decisión del dueño, 2026-12-08). Se juntan donde se puede: una ventana para los dos cupos de cuentas, y el cupo por cuenta usa los valores de pedidos que ya existen.
 
-La tienda reenvía `X-Forwarded-For` en las llamadas de cuenta, como en los pedidos.
+**Alternativa descartada:** contar los pedidos con cuenta por IP, con un techo más alto; la regla del dueño es que el límite por IP vale solo sin cuenta. **Alternativa descartada:** exigir antigüedad a una cuenta nueva; frena a la clienta que se registra para comprar en un Live. **Alternativa descartada:** un campo para suspender cuentas; el Gerente puede borrarla y el tope de pares ya limita el daño.
 
-### D11. Lista de deseos
+### D13. Lista de deseos
 
-- **`WishlistRepository` (dominio):**
-  - `add(accountId, productId, now, max)` bloquea la fila de la cuenta (`SELECT … FOR UPDATE`), cuenta, inserta con `ON CONFLICT DO NOTHING` y devuelve `'ADDED' | 'ALREADY' | 'FULL'`;
-  - `remove(accountId, productId)`, `has(accountId, productId)` y `list(accountId)` (ids del último guardado al primero).
+- **`WishlistRepository`:** `add(accountId, productId, now)` (`INSERT … ON CONFLICT DO NOTHING`, da `'ADDED' | 'ALREADY'`), `remove`, `has`, `count` y `list` (ids del último guardado al primero).
+- **El tope cuenta solo los publicados.** `SaveToWishlistUseCase` pide `count`; si es 100 o más, pide las tarjetas de toda la lista y cuenta las que vuelven. Con 100 publicadas, 422. Un despublicado guardado no ocupa lugar, no se ve y vuelve si se publica otra vez. Dos guardados a la vez pueden dejar 101: se acepta.
+- **`WishlistProductsPort`:** `publishedIdBySlug(slug)` y `cards(ids)`, que da `Map<id, WishlistCard>`; `WishlistCard` es `{ readonly slug: string; readonly [key: string]: unknown }`, porque `accounts` solo reenvía la tarjeta.
+- **`CatalogWishlistProducts`** llama a dos casos de uso de `catalog`: `FindPublishedProductIdUseCase(slug)`, que usa `findBySlug`, y `ListPublicCardsUseCase({ productIds })`, que usa el método nuevo `PublicCatalogReader.listByIds(ids)` (una consulta con `= ANY`) y arma cada tarjeta con `resolvePhotos` y `toCard`. `PublishedProduct` suma `id`.
+- `RemoveFromWishlistUseCase` y `IsSavedUseCase` resuelven el `slug` con `publishedIdBySlug`: un `slug` que no existe o no está publicado da 204 al quitar y `{ saved: false }` al preguntar. `ListWishlistUseCase` pide las tarjetas de todos los ids en una llamada.
 
-  El bloqueo hace que dos guardados a la vez no pasen de 100.
-- **`WishlistProductsPort` (aplicación de `accounts`):** `publishedIdBySlug(slug)` y `cards(productIds)`, que devuelve `Map<id, WishlistCard>`. `WishlistCard` es `{ readonly slug: string; readonly [key: string]: unknown }`: `accounts` no conoce la forma de la tarjeta, solo la reenvía.
-- **Adaptador `CatalogWishlistProducts`** (`accounts/infrastructure/catalog/`): llama a dos casos de uso nuevos de `catalog`, como `orders` usa `customers` por `CustomersDirectoryAdapter`:
-  - `FindPublishedProductIdUseCase(slug)`;
-  - `ListPublicCardsUseCase({ productIds })`.
+Por qué se guarda el id y no el `slug`: el `slug` de un producto puede cambiar. Por qué `FindPublishedProductIdUseCase` se queda: `accounts` llega a `catalog` solo por casos de uso, y el detalle público no expone ids.
 
-  Esos casos de uso se apoyan en dos métodos nuevos de `PublicCatalogReader`, `publishedIdBySlug` y `cardsByIds` (una consulta con `= ANY`), y arman cada tarjeta con el mismo mapeo de `ListPublicCatalogUseCase`. Así la tarjeta de la lista es la del catálogo.
-- **Casos de uso:**
-  - `SaveToWishlistUseCase`: sin producto publicado, 404; con `FULL`, 422 en `slug` con el mensaje del spec.
-  - `RemoveFromWishlistUseCase`: resuelve con `publishedIdBySlug`. Un `slug` que no existe o que no está publicado responde 204 sin cambiar nada: el producto despublicado sigue guardado, la lista no lo muestra y vuelve a salir si se publica otra vez.
-  - `IsSavedUseCase`.
-  - `ListWishlistUseCase`: lista los ids y pide sus tarjetas; un producto despublicado no vuelve en las tarjetas y no sale.
+**Alternativa descartada:** bloquear la fila de la cuenta (`FOR UPDATE`) para que el tope sea exacto; un producto de más no hace daño. **Alternativa descartada:** que quitar borre también un despublicado; obliga a resolver `slug` de productos no publicados, que la lectura pública no hace.
 
-`WishlistProductsPort` tiene una sola lectura por `slug`, `publishedIdBySlug`, para guardar, consultar y quitar.
+### D14. Carrito guardado
 
-### D12. Carrito guardado
+- **`SavedCart`:** hasta 50 líneas `CartLine` (`slug` y `sku` recortados, de 1 a 120; `units` de 1 a 50), sin SKU repetido sin distinguir mayúsculas, errores juntos con `lines[i].…`. Vacío vale. El esquema HTTP descarta las claves que no son `slug`, `sku` ni `units`.
+- **`SavedCartsRepository`:** `get` (vacío sin fila) y `put` (`INSERT … ON CONFLICT (account_id) DO UPDATE`).
+- La API no junta carritos ni aplica `maxPairs` ni `maxLines`: eso lo hace la tienda (D19).
 
-- **`SavedCart` (entidad de `accounts`):**
-  - hasta 50 líneas `CartLine` (`slug` y `sku` recortados, de 1 a 120 caracteres; `units` entero de 1 a 50);
-  - sin SKU repetido sin distinguir mayúsculas;
-  - los errores juntos en un `FieldValidationError` con `lines[i].…`.
-- **`SavedCartsRepository`:** `get(accountId)` (vacío si no hay fila) y `put(accountId, cart, now)` (`INSERT … ON CONFLICT (account_id) DO UPDATE`).
-- **Casos de uso y rutas:** `GetSavedCartUseCase` y `ReplaceSavedCartUseCase`, en `GET` y `PUT /customer/cart` con `@CustomerRoute()`.
+**Alternativa descartada:** juntar en la API; la API tendría que leer las reglas de compra de `orders` y duplicar `addLine`.
 
-La API no junta carritos ni aplica los topes de las reglas de compra: eso lo hace la tienda con `addLine` y las reglas (D14), igual que con la cookie.
+### D15. Configuración
 
-### D13. Configuración
+Variables nuevas de `services/api/src/shared/infrastructure/config/env.schema.ts`, en su prueba y en `services/api/.env.example`:
 
-Variables nuevas de `env.schema.ts`, con su prueba y en `services/api/.env.example` sin secretos:
-
-| Variable | Valor por defecto | Rango o forma |
+| Variable | Por defecto | Regla |
 |---|---|---|
-| `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` | vacías (Google apagado) | las dos o ninguna |
-| `GOOGLE_ISSUER` | vacía (emisor de Google) | URL absoluta |
-| `SHOP_PUBLIC_URL` | `http://localhost:10012` | URL absoluta |
-| `CUSTOMER_SESSION_DAYS` | 30 | 1 a 365 |
-| `CUSTOMER_LOGIN_LIMIT` y `CUSTOMER_LOGIN_WINDOW_SECONDS` | 10 y 600 | 1 a 1000 y 1 a 86400 |
-| `CUSTOMER_SIGNUP_LIMIT` y `CUSTOMER_SIGNUP_WINDOW_SECONDS` | 20 y 600 | 1 a 1000 y 1 a 86400 |
-| `WEB_ORDER_ACCOUNT_LIMIT` | 10 | 1 a 1000 |
-| `CUSTOMER_RESET_TTL_SECONDS` | 3600 | 60 a 86400 |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | ausentes (Google apagado) | vacío cuenta como ausente; las dos o ninguna |
+| `GOOGLE_ISSUER` | ausente (`https://accounts.google.com`) | URL absoluta; con `NODE_ENV=production`, ausente o `https://accounts.google.com` |
+| `SHOP_PUBLIC_URL` | `http://localhost:10012` fuera de producción | URL absoluta; obligatoria con `NODE_ENV=production` |
+| `CUSTOMER_LOGIN_LIMIT` | 10 | 1 a 1000 |
+| `CUSTOMER_AUTH_LIMIT` | 30 | 1 a 1000 |
+| `CUSTOMER_AUTH_WINDOW_SECONDS` | 600 | 1 a 86400 |
 
-La dirección de regreso que se registra en Google es `<SHOP_PUBLIC_URL>/cuenta/entrar/google/regreso`.
+Constantes: sesión de 30 días, enlace de 60 minutos, 500 entradas con Google pendientes, 100 productos en la lista y 20 pedidos por página.
 
-### D14. Tienda
+Por qué el emisor fijo en producción: la cuenta se une por un correo que el emisor afirma como verificado. Otro emisor podría afirmar cualquier correo y entrar a cualquier cuenta. `GOOGLE_ISSUER` existe solo para el emisor de prueba de las e2e.
 
-**Piezas puras (`apps/shop/src/lib/`), cada una con su prueba:**
+La dirección de regreso que se registra en Google es `<SHOP_PUBLIC_URL>/cuenta/google/regreso`.
 
-- `return-to.ts`: `safeReturn(raw)` devuelve `raw` si empieza con `/` y no con `//` ni `/\`; si no, `/cuenta`.
-- `account-cookies.ts`:
-  - `SHOP_COOKIE_OF` traduce los nombres: `clic_customer_sid` → `cuenta` y `oidc_tx` → `cuenta_google`.
-  - `shopCookiesFrom(setCookies, { secure })` lee las cookies de la API con su `Max-Age` (o `Expires`) y devuelve las de la tienda: `httpOnly`, `sameSite: 'lax'`, `path: '/'`, `secure` si el sitio es `https` y la misma duración. Una cookie de la API con duración 0 borra la de la tienda.
-  - `apiCookieHeader(cookies)` arma la cabecera `cookie` hacia la API.
-- `account-api.ts`: cliente de servidor de `/customer/*` y `/public/account-options`, con tiempo máximo de 8 s.
-  - Cada llamada recibe `{ session, oidc, clientIp }`, manda `cookie` y `X-Forwarded-For` (solo si hay IP) y devuelve `{ status, body, cookies }` con `getSetCookie()`.
-  - Lanza `AccountUnavailableError` si la API no responde.
-  - `accountOptions()` guarda la respuesta 15 s.
-- `cart-merge.ts`: `mergeCarts(saved, cookie, rules)` aplica `addLine` línea por línea (mismo SKU: gana la cantidad mayor) y devuelve `{ lines, dropped }`. `rules` es `{ maxPairs, maxLines } | null`: con `null` (`checkout-rules.ts` nunca pudo leer las reglas) junta con los límites de forma del carrito, 50 líneas y 50 unidades por línea, sin tope de pares; no se pierde nada, y `/carrito` y la API aplican las reglas reales después.
-- `finish-sign-in.ts`: `finishSignIn(ctx)`. Corre en orden, cada paso en su propio `try`:
-  1. guardar la cookie `cuenta`;
-  2. juntar el carrito (`GET` y `PUT /customer/cart`, y la cookie copia);
-  3. reclamar `ultimo_pedido`;
-  4. guardar `deseo_pendiente` y borrarlo;
-  5. devolver `safeReturn(volver)`.
+### D16. Privacidad y borrado
 
-  Un paso que falla se anota en el registro del servidor sin datos personales y no corta los siguientes.
+- `/privacidad` en la tienda dice qué se guarda (correo, nombre, WhatsApp, lo que entrega Google, pedidos, carrito y lista), para qué (atender sus pedidos y su cuenta), quién lo ve (el equipo de la tienda), que no se vende ni se comparte, cómo pedir el borrado (por WhatsApp; la tienda borra la cuenta en 7 días) y qué queda: los pedidos, sin la cuenta, con el nombre y el WhatsApp con que se hicieron, como registro de venta. Solo promete lo que se cumple: el borrado de los pedidos que nunca se pagaron llega con `privacy-retention`.
+- La enlazan el pie de toda página, `/cuenta/crear` («Al crear tu cuenta aceptas la política de privacidad») y la pantalla de permiso de Google (Migration Plan).
+- «Borrar cuenta» en «Cuentas», solo Gerente, con confirmación: `DeleteAccountUseCase` borra en una transacción la cuenta y sus sesiones; las claves foráneas en cascada borran enlaces, lista y carrito, y `orders.account_id` queda nulo.
+- Ningún registro que agrega este plan escribe el correo, el nombre, el WhatsApp ni el token.
 
-**Cookies propias.**
-- `cuenta`: la sesión.
-- `cuenta_google`: la transacción, 10 min.
-- `cuenta_volver`: 10 min, el destino durante la entrada con Google.
-- `deseo_pendiente`: 10 min, el `slug`.
-- `cuenta_aviso`: un solo uso.
+**Alternativa descartada:** un botón de borrado en la tienda; con tres personas en el equipo, el pedido por WhatsApp alcanza y evita borrados por una sesión robada.
 
-Todas son `httpOnly`, `sameSite=lax`, ruta `/` y `secure` en `https`.
+### D17. Tienda: piezas puras y cookies
 
-**Navegación.** El middleware deja `locals.signedIn` (`true` si existe la cookie `cuenta`), sin llamar a la API; `env.d.ts` lo declara y `testLocals` lo pone en `false`. `StoreHeader.astro` suma `AccountNavLink.astro`: icono `user` de 44 px, nombre accesible «Cuenta», enlace a `/cuenta`, igual para todos. En el teléfono la cabecera queda con logo, lupa y cuenta. La barra inferior no cambia.
+En `apps/shop/src/lib/`, cada una con su prueba:
+- `return-to.ts`: `safeReturn(raw)` devuelve `raw` si empieza con una sola `/` y no tiene `\` ni caracteres de código 0x20 o menor en ninguna posición; si no, `/cuenta`. Vale para todo destino de cuenta y de la lista.
+- `account-cookies.ts`: `SHOP_COOKIE_OF` (`clic_customer_sid` → `cuenta`, `oidc_tx` → `cuenta_google`); `shopCookiesFrom(setCookies, { secure })` da las cookies de la tienda con la misma duración (`httpOnly`, `sameSite: 'lax'`, `path: '/'`, `secure` en `https`; duración 0 borra); `apiCookieHeader(cookies)` arma la cabecera `cookie` hacia la API.
+- `account-notices.ts`: `NOTICE_TEXT`, los avisos que viajan en `?aviso=` (`clave-nueva`, `google-error`, `google-sin-verificar`, `sesion-vencida`, `lista-llena`, `carrito-fuera`).
+- `account-api.ts`: el cliente de servidor (D18).
+- `cart-merge.ts`: `mergeCarts(saved, cookie, rules)` (D19).
+- `finish-sign-in.ts`: `finishSignIn` (D18).
 
-**Páginas (`src/pages/cuenta/`):**
-- `entrar.astro` (`GET` y `POST`): «Entrar con Google» si `accountOptions().google`; aviso de `cuenta_aviso`.
-- `crear.astro` (`GET` y `POST`): normaliza con `toE164Bo` y muestra los 422 junto al campo.
-- `entrar/google.astro`:
-  - `GET` para entrar: guarda `cuenta_volver`, pide `{ url }` a la API, guarda `cuenta_google` y responde 303 a Google.
-  - `POST` para conectar desde «Mis datos»: lo protege `checkOrigin`, porque el paquete solo rechaza `Sec-Fetch-Site: cross-site` en la petición que le llega, y la tienda no lo reenvía.
-- `entrar/google/regreso.astro`: reenvía la consulta, `cuenta_google` y, si existe, `cuenta`.
-  - Con 200 borra `cuenta_google` y corre `finishSignIn`.
-  - Si venía de conectar, vuelve a `/cuenta/datos` con aviso.
-  - Con 400, 401 o 502 vuelve a `/cuenta/entrar` con «No se pudo entrar con Google»; con 403, a `/cuenta/datos` con «Ese Google ya está en otra cuenta».
-- `index.astro`: sin sesión, 303 a `/cuenta/entrar?volver=/cuenta`. Si la API responde 401, borra `cuenta` y hace lo mismo.
-- `datos.astro`: tres formularios `POST` con `accion` (`datos`, `clave`, `google`).
-- `pedidos.astro`: paginación `?pagina=`.
-- `deseos.astro`: `GET` lista; `POST` con `accion` `guardar` o `quitar`, más `slug` y `volver`.
-- `nueva-clave.astro`: `GET` sin API; `POST` usa el enlace.
-- `salir.astro`: solo `POST`. Llama a `logout`, borra `cuenta` y la cookie del carrito y responde 303 a `/`.
+Cookies propias, todas `httpOnly`, `sameSite=lax`, ruta `/` y `secure` en `https`: `cuenta` (la sesión), `cuenta_google` (la transacción, 10 min) y `cuenta_volver` (el destino durante Google, 10 min). Los avisos viajan en `?aviso=` con un código fijo, no en cookies.
 
-Todas responden `Cache-Control: private, no-store` y `noindex`, y `nueva-clave` además `Referrer-Policy: no-referrer`.
+El middleware deja `locals.signedIn` (`true` si existe `cuenta`), sin llamar a la API. `testLocals` lo pone en `false`.
 
-**Carrito con sesión.** Con `signedIn`:
-- `carrito.astro` lee y escribe `GET`/`PUT /customer/cart`, aplica `agregar`, `cambiar` y `quitar` sobre el carrito de la cuenta y deja la misma lista en la cookie.
-- Si la API responde 401, borra `cuenta` y sigue con la cookie.
-- Al confirmar, vacía los dos como hoy.
-- `placeWebOrder` suma la opción `session`.
-- Con sesión, el formulario llega con `name` y `phone` de `GET /customer/me`, el teléfono mostrado con `localBoPhone(e164)`, función nueva de `phone.ts` (`+59171234567` da `7123 4567`; otro país, el número tal cual). Si la cuenta no tenía teléfono, después del pedido manda `PATCH /customer/me { phone }` y espera esa llamada dentro de un `try`, con un tiempo máximo de 2 s; un fallo o el tiempo agotado no cambian la respuesta del pedido.
+**Alternativa descartada:** una cookie `deseo_pendiente` para guardar el producto después de entrar; la clienta vuelve al producto y lo guarda con un toque, y la cookie sumaba un paso que podía fallar.
 
-**Invitaciones.** `AccountInvite.astro`: bloque secundario sin sesión en `/carrito` y `/pedido/<id>`, con «Crea tu cuenta» hacia `/cuenta/crear?volver=<página>`.
+### D18. Tienda: páginas y cliente
 
-**Detalle.** `SaveToListForm.astro`, botón secundario debajo del bloque `data-live="cta"`.
-- Con `signedIn` pregunta `GET /customer/wishlist/<slug>` y responde `Cache-Control: private, no-store`.
-- Sin sesión el formulario va a `/cuenta/deseos` con `accion=guardar`, que guarda `deseo_pendiente` y lleva a `/cuenta/entrar?volver=/p/<slug>`.
-- La respuesta del detalle sin cookie no cambia.
+**Cliente `account-api.ts`.** Cada función recibe `ctx: AccountCallContext = { session: string | null; oidc: string | null; clientIp: string | null }`, manda `cookie` con `apiCookieHeader`, manda `X-Forwarded-For` solo si hay IP (la de `locals.clientIp`, D8 de `web-order-flow`), espera 8 s como máximo y devuelve `AccountReply<T> = { status, body, cookies }` con `getSetCookie()`. Si la API no responde, lanza `AccountUnavailableError`. Las funciones están en la tarea del cliente.
 
-**`robots.txt`** suma `Disallow: /cuenta`.
+**`finishSignIn({ cookies, api, ctx, account, volver, rules, secure })`**, en orden y cada paso en su propio `try`: 1) guarda `cuenta`; 2) junta el carrito (`getSavedCart`, `mergeCarts`, `putSavedCart` y la cookie); 3) reclama `ultimo_pedido` si existe; 4) devuelve `safeReturn(volver)`, o `/cuenta/perfil?volver=<destino>` si `account.profileComplete` es falso. Un paso que falla se anota en el registro del servidor sin datos personales.
 
-**`check:proxy`** suma tres comprobaciones contra el servidor construido. La API de mentira responde `POST /customer/auth/login` con `Set-Cookie: clic_customer_sid=abc; Max-Age=2592000; Path=/; HttpOnly; SameSite=Lax` y guarda lo que recibe:
-1. `POST /cuenta/entrar` con `volver=/p/sandalia-mia`, detrás del proxy `https`, responde 303 a `/p/sandalia-mia` con `cuenta=abc; Max-Age=2592000; Path=/; HttpOnly; SameSite=Lax; Secure`.
-2. El mismo envío con `volver=https://otro.sitio` responde 303 a `/cuenta`.
-3. `GET /cuenta/pedidos` con `cuenta=abc` llega a la API con `cookie: clic_customer_sid=abc` y el `X-Forwarded-For` de la clienta.
+**Páginas (`apps/shop/src/pages/cuenta/`)**, todas con `Cache-Control: private, no-store` y `noindex` (`AccountLayout.astro`):
+- `entrar.astro`, `crear.astro`: `GET` pinta; `POST` llama a la API, guarda la cookie y corre `finishSignIn`. Crear lleva el aviso de privacidad.
+- `perfil.astro`: nombre y WhatsApp con `toE164Bo`; «Ahora no» enlaza a `volver`.
+- `google.astro` (solo `POST`): guarda `cuenta_volver`, pide `{ url }`, guarda `cuenta_google` y responde 303 a Google.
+- `google/regreso.astro`: reenvía la consulta, `cuenta_google` y `cuenta`. Con 200 borra `cuenta_google` y `cuenta_volver` y corre `finishSignIn`. Con 400, 401 o 502 borra las dos y lleva a `/cuenta/entrar?aviso=google-error`; con 403, a `?aviso=google-sin-verificar`.
+- `index.astro`: saludo y tres enlaces, sin estado propio.
+- `datos.astro`: dos formularios `POST` con `accion` (`datos`, `clave`); `clave` solo si `hasPassword`; copia la cookie nueva tras cambiar la contraseña.
+- `pedidos.astro`: `?pagina=`; `deseos.astro`: `GET` lista y `POST` con `accion` `guardar` o `quitar`, `slug` y `volver`.
+- `nueva-clave.astro`: `GET` sin API, `Referrer-Policy: no-referrer`; `POST` usa el enlace.
+- `salir.astro` (solo `POST`): `logout` y borra `cuenta`, `carrito` y `ultimo_pedido`.
+- `apps/shop/src/pages/privacidad.astro`: la política (D16), indexable.
 
-### D15. Panel
+`apps/shop/src/lib/account-page.ts` tiene `loadAccount(Astro, path)`, que usan las páginas que exigen sesión: sin cookie, 303 a entrar; con 401, borra `cuenta` y va a entrar con `aviso=sesion-vencida`; sin API, la página de «No pudimos abrir tu cuenta»; con el perfil incompleto, 303 a `/cuenta/perfil`.
 
-- **`src/lib/session.ts`.** `Permission` suma `'accounts:reset'` (`GERENTE`, `ATENCION`). `allLinks` suma `{ href: '/cuentas', label: 'Cuentas', icon: 'key' }` con ese permiso.
-- **Proxy.** `src/lib/proxy-paths.ts` (de `web-order-flow`) acepta `customer-accounts/reset-links` exacto.
-- **`src/lib/phone.ts`.** Copia `toE164Bo` de la tienda con su prueba. Los proyectos no comparten código.
-- **`src/pages/cuentas.astro`.** Sin el permiso, redirige al inicio. Lleva la isla `ResetLinkForm.tsx`:
-  - campo «WhatsApp de la clienta», «Crear enlace», el resultado en una región `aria-live="polite"`, «Copiar» (portapapeles) y «Enviar por WhatsApp» (`wa.me` con el número sin `+` y un mensaje de dos líneas, con la dirección sola en la última y nada después, para que WhatsApp no sume un signo al enlace: «Hola <nombre>, con este enlace creas tu contraseña nueva. Vence a las HH:MM.» y en la línea siguiente `<url>`);
-  - junto a «Copiar» y «Enviar por WhatsApp», el aviso «Mándalo solo al WhatsApp de la cuenta. Quien tenga el enlace puede entrar»;
-  - un 404 va junto al campo.
+Todos los formularios `POST` de `/cuenta/*` y el de la lista en el detalle pasan por la protección de origen de Astro (`security.checkOrigin`, `web-order-flow` D8).
 
-### Ubicación de cada pieza
+### D19. Tienda: carrito, confirmar, detalle y `check:proxy`
+
+**Juntar.** `mergeCarts(saved, cookie, rules)` empieza con las líneas de la cuenta. Por cada línea de la cookie: con el mismo SKU, deja la cantidad mayor; con otro SKU, la suma si cabe. Con `rules`, una línea que haría pasar `maxPairs` o `maxLines` queda en `dropped`; con `rules` nulo solo vale el máximo de 50 líneas. Devuelve `{ lines, dropped }`. Si hay `dropped`, `/carrito` muestra «Algunos pares de tu carrito anterior no entraron: puedes apartar hasta N pares por pedido» (`?aviso=carrito-fuera`).
+
+**Carrito con sesión** (`carrito.astro`): lee `getSavedCart`; `agregar`, `cambiar` y `quitar` calculan con las funciones de `cart.ts` y guardan primero en la cuenta; solo si la API responde 200 cambian la cookie. Así se resuelve una escritura que la cookie aceptaría y la cuenta no.
+
+| Falla | Qué hace la tienda |
+|---|---|
+| La API no responde al leer el carrito | pinta la cookie |
+| La API no responde al guardar un cambio | no cambia nada y dice «No pudimos guardar el cambio. Intenta otra vez» |
+| 401 en cualquier llamada de cuenta | borra `cuenta` y sigue sin sesión |
+| Falla vaciar el carrito de la cuenta al confirmar | el pedido sigue; el registro lo anota |
+| Dos teléfonos cambian el carrito | gana el último que guarda |
+
+**Confirmar con sesión.** `placeWebOrder(body, key, clientIp, session)` (cuarto argumento nuevo) manda la cookie. Con perfil completo, el formulario llega con el nombre y `localBoPhone(phone)` (`+59171234567` da `7123 4567`; otro país, tal cual). Al vaciar la cookie del carrito, también `putSavedCart([])`. Un 409 `ACCOUNT_PAIR_LIMIT_EXCEEDED` muestra su texto con `maxPairs`.
+
+**Invitación.** `AccountInvite.astro`, después de la acción principal, solo sin sesión: «Crea tu cuenta y guarda tus pedidos».
+
+**Detalle.** `SaveToListForm.astro`, con el estilo secundario de «Consultar por WhatsApp». Con `signedIn` pregunta `isSaved` y responde `Cache-Control: private, no-store`; la respuesta privada no se guarda en cachés compartidas. Sin sesión, el formulario manda a `/cuenta/deseos`, que lleva a `/cuenta/entrar?volver=/p/<slug>`. Un 422 vuelve al detalle con `?aviso=lista-llena`.
+
+**`check:proxy`** suma tres comprobaciones contra el servidor construido (la tarea fija los valores): la cookie `cuenta` con sus atributos detrás del proxy `https`; `volver` externo termina en `/cuenta`; una página de cuenta llega a la API con la cookie y el `X-Forwarded-For` de la clienta.
+
+**Alternativa descartada:** pedir el carrito de la cuenta solo al entrar y trabajar con la cookie; otro navegador no vería los cambios.
+
+### D20. Panel
+
+- **Permisos** (`apps/admin/src/lib/session.ts`): `accounts:manage` (Gerente y Atención) y `accounts:delete` (Gerente).
+- **Menú** (`AdminLayout.astro`): el tipo de `allLinks` suma `permission?: Permission` y el filtro exige `can(session, link.permission)` cuando lo trae; «Cuentas» (`/cuentas`, icono `key`) lleva `accounts:manage`.
+- **Proxy** (`apps/admin/src/lib/proxy-paths.ts`): acepta `customer-accounts` exacto y `customer-accounts/<uuid>` con nada, `/reset-links` o `/whatsapp-validation` detrás.
+- **`apps/admin/src/lib/phone.ts`:** copia `toE164Bo` de la tienda; los proyectos no comparten código.
+- **`/cuentas`** con la isla `AccountsBoard.tsx`: buscador «Correo o WhatsApp», la línea del volumen, y por cada cuenta su correo, nombre, WhatsApp con «Validado» o «Sin validar» y las acciones «Validar WhatsApp», «Crear enlace» y, para el Gerente, «Borrar cuenta» con un `<dialog>`. Los resultados se anuncian en una región `aria-live="polite"`.
+- **Mensaje del enlace** (`apps/admin/src/lib/customer-accounts.ts`): dos líneas, «Hola <nombre>, con este enlace creas tu contraseña nueva. Vence a las HH:MM.» (o «Hola, con este enlace…» sin nombre) y la dirección sola en la última, para que WhatsApp no le sume un signo. La hora es la de `America/La_Paz` con reloj de 24 horas.
+
+## Risks / Trade-offs
+
+- **[Los correos con cuenta se pueden averiguar]** El 422 del registro dice que el correo ya tiene cuenta. Se acepta (decisión del dueño): ayuda a la clienta que olvidó que la tenía. Lo frena el cupo por IP (D12). El error de entrar no lo dice.
+- **[Correo ocupado por otra persona]** Alguien registra el correo de otra con contraseña. Si la dueña usa Google, Google gana (D4). Si no usa Google, su única salida es escribir a la tienda: el Gerente borra la cuenta ocupada y ella la crea de nuevo.
+- **[Correo sin verificar]** Una cuenta con contraseña nunca prueba que el correo es suyo. No se usa el correo para nada más que entrar, y Google gana sobre ella.
+- **[Validar el número equivocado]** La validación depende de que la persona del equipo mire de qué número le escriben. Lo recuerda la pantalla. Un número validado por error trae pedidos ajenos (vista pública, sin datos personales) hasta que la cuenta cambie el número o el Gerente la borre.
+- **[Números prepago reciclados]** Un número que cambió de dueño puede pedir un enlace para una cuenta vieja. Mitigación: el enlace vale 60 minutos y una vez, y el equipo pregunta por el correo de la cuenta antes de crearlo.
+- **[Atención puede entrar a cualquier cuenta]** Quien crea un enlace puede usarlo. Queda `created_by`. Se acepta con un equipo de tres personas.
+- **[Enlace mandado a quien no es la dueña]** «Copiar» permite pegarlo en otro chat. Mitigación: «Enviar por WhatsApp» abre siempre el número de la cuenta, la pantalla lo avisa y el enlace vale una vez.
+- **[Sesión robada]** Con la sesión de otra, alguien cambia el WhatsApp y pide un enlace. Mitigación: cambiar el WhatsApp quita su validación y borra los enlaces sin usar, y el equipo manda el enlace solo al número desde el que le escriben. Cerrar sesión borra `cuenta`, `carrito` y `ultimo_pedido`; cambiar la contraseña cierra las demás sesiones.
+- **[Quien tiene el id de un pedido puede reclamarlo]** El id va en `/pedido/<id>`, que se comparte. Quien lo reclama primero se lo queda en su historial; ve la vista pública, sin datos personales. Se acepta.
+- **[Teléfono compartido]** Si alguien entra en un teléfono donde otra persona pidió, reclama el `ultimo_pedido` de ella. Mitigación: cerrar sesión borra `ultimo_pedido`; sin cerrar sesión, se acepta.
+- **[Cuentas gratis para apartar stock]** Techo en D12: 60 pares cada 10 minutos por IP, dentro del tope global de 200. El panel muestra el volumen.
+- **[Juntar el carrito falla al entrar]** Si la API no guarda el carrito juntado, las líneas que estaban solo en la cookie se pierden en el siguiente `/carrito`. Se acepta: la API acaba de responder la entrada y el fallo queda en el registro.
+- **[Repetir la clave de otro pedido]** Con la misma `Idempotency-Key` y el mismo contenido, otra cuenta recibe la vista pública del pedido original. La clave la crea la tienda al pintar el formulario (`web-order-flow` D12) y solo la conoce ese navegador; el pedido no cambia de cuenta.
+- **[Dos teléfonos con el mismo carrito]** Gana el último que guarda. Se acepta.
+- **[`POST /public/orders` deja `@Public()`]** El guard corre en esa ruta. Con el almacén de sesiones caído, un pedido con cookie daría 500; sin cookie, el proveedor no lee el almacén. La tienda reintenta con la misma clave (`web-order-flow` D12).
+- **[El token viaja en la dirección]** Queda en el historial del navegador y en los registros del proxy. Mitigación: un solo uso, 60 minutos, `no-referrer`, `no-store` y el `GET` no lo gasta.
+- **[Paquete 0.1.x]** Su forma puede cambiar entre versiones menores. Mitigación: versión fija en el lockfile, la suite oficial de los almacenes con concurrencia y e2e propias de la separación y de Google.
+- **[Sin límite en el carrito, el reclamo y el perfil]** Son rutas con sesión y escrituras pequeñas; el reclamo necesita un id imposible de adivinar. Se acepta.
+- **[Cookies de la API sin `Secure`]** Viajan solo por la red interna. El navegador recibe las de la tienda, que `check:proxy` comprueba.
+- **[`orders` con una clave foránea a `customer_accounts`]** Es una dependencia de esquema entre contextos, como `orders.customer_id`. Borrar una cuenta deja sus pedidos sin cuenta.
+- **[Datos de pedidos sin plazo de borrado]** Los pedidos guardan el nombre y el WhatsApp aunque se borre la cuenta. Lo cierra `privacy-retention`.
+
+## Migration Plan
+
+1. Correr la migración `1795100000001`. Crea tablas y una columna nula con su índice; `orders` tiene miles de filas, así que no hace falta parar nada.
+2. Desplegar la API con Google apagado y `SHOP_PUBLIC_URL` con el dominio de la tienda (con `NODE_ENV=production` es obligatoria). Comprobar `GET /public/account-options` → `{ google: false }`.
+3. Desplegar la tienda y el panel. Pasar `check:proxy` contra la tienda construida con `SITE_URL`.
+4. Google, cuando el dueño lo decida (lo hace `production-deploy`):
+   1. En Google Cloud Console, con la cuenta del dueño, crear un proyecto y la pantalla de permiso: nombre «Clic Moda», correo de soporte, dominio de la tienda y el enlace a `<SHOP_PUBLIC_URL>/privacidad`. Ámbitos: `openid`, `email` y `profile`.
+   2. Crear un ID de cliente OAuth «Aplicación web» con la URI de regreso `<SHOP_PUBLIC_URL>/cuenta/google/regreso` (y `http://localhost:10012/cuenta/google/regreso` para probar en local).
+   3. Poner `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` solo en el `.env` de la API (en producción, en Coolify), dejar `GOOGLE_ISSUER` vacía y reiniciar.
+   4. Comprobar `{ google: true }` y entrar una vez con una cuenta de prueba.
+   5. Publicar la app en la pantalla de permiso.
+5. **Vuelta atrás:** apagar Google quitando las dos variables; volver a la tienda anterior, que no muestra «Cuenta»; volver a la API anterior, que ignora `orders.account_id`. El `down` de la migración borra las tablas y la columna, y con ellas las cuentas.
+
+## Open Questions
+
+- **Credenciales de Google.** A nombre de quién se registra la app y con qué dominio: lo resuelve `production-deploy`.
+
+## Para los changes siguientes
+
+- **Hoja de ruta.** Este plan es el tercero de «Etapa 1. La línea de venta con personas», después de `web-order-flow` y `paid-order-hold` y antes de `order-delivery`.
+- **`production-deploy`** (etapa 2): la pantalla de permiso de Google con el enlace a `/privacidad`.
+- **`privacy-retention`** (etapa 2): borrar las cuentas sin uso y los datos de los pedidos que nunca se pagaron.
+- **Etapa 2 de las cuentas** (etapa 4 de la hoja de ruta, con `whatsapp-channel`): registrarse por WhatsApp y validar el número sin una persona.
+- **`sales-agent`:** el agente puede ofrecer crear la cuenta y nunca la crea por la clienta.
+- Cambiar el correo, unir cuentas, borrar desde la tienda, direcciones y avisos: en changes posteriores.
+
+## Anexos
+
+### Anexo A. Heredado de `web-order-flow`
+
+Piezas que crea `openspec/changes/web-order-flow/` y que este plan usa tal como las describen su `design.md` y su `tasks.md`.
+
+| Pieza | Archivo | Qué hace |
+|---|---|---|
+| `PlaceWebOrderUseCase`, `PlaceWebOrderCommand` | `services/api/src/orders/application/use-cases/place-web-order.use-case.ts`, `…/dtos/web-order.dtos.ts` | crea el pedido web (D3) |
+| `PublicOrdersController` | `services/api/src/orders/infrastructure/http/public-orders.controller.ts` | `POST` y `GET /public/orders` |
+| `WebOrderThrottlerGuard`, `throttlerOptions` | `…/http/web-order-throttler.guard.ts`, `services/api/src/shared/infrastructure/http/throttling.module.ts` | límites por IP (D7) |
+| `CreateGuard.webHoldLimit`, `WebHoldLimitReachedError` | `services/api/src/orders/domain/orders.repository.port.ts`, `…/domain/errors/order.errors.ts` | tope global (D4) |
+| `toPublicOrder`, `PublicOrderResult`, `LineDescriptionsPort` | `services/api/src/orders/application/support/public-order.ts`, `…/dtos/public-order.dtos.ts`, `…/ports/line-descriptions.port.ts` | vista pública (D5, D9) |
+| `cart.ts` (`readCart`, `writeCart`, `addLine`, `setUnits`, `removeLine`, `cartPairs`, `CART_COOKIE`) | `apps/shop/src/lib/cart.ts` | carrito en la cookie |
+| `checkoutRules()` | `apps/shop/src/lib/checkout-rules.ts` | reglas de compra, `null` sin respuesta |
+| `placeWebOrder`, `getPublicOrder` | `apps/shop/src/lib/orders.ts` | cliente de pedidos |
+| `toE164Bo` | `apps/shop/src/lib/phone.ts` | normaliza el WhatsApp |
+| `ORDER_STATUS_TEXT` | `apps/shop/src/lib/order-status.ts` | estado en palabras |
+| `clientIp`, `locals.clientIp`, `locals.cartCount` | `apps/shop/src/lib/client-ip.ts`, `apps/shop/src/middleware.ts` | IP de la clienta (D8) |
+| `security.checkOrigin`, `allowedDomains` | `apps/shop/astro.config.mjs` | protección de origen |
+| `ultimo_pedido`, `carrito`, `carrito_aviso` | `apps/shop/src/pages/carrito.astro` | cookies del pedido y el carrito (D12) |
+| `CheckoutForm.astro`, `pedido/[id].astro` | `apps/shop/src/components/`, `apps/shop/src/pages/` | confirmar y página del pedido |
+| `testLocals`, `setCookies`, `stubApi` con `ApiWorld.rules`, `orders`, `placeOrder` y registro de peticiones | `apps/shop/src/test/locals.ts`, `cookies.ts`, `api-stub.ts` | pruebas de páginas |
+| `check:proxy` | `apps/shop/scripts/check-proxy.mjs` | comprobación detrás del proxy |
+| `proxy-paths.ts`, permiso `orders:write`, icono `receipt` | `apps/admin/src/lib/` | panel |
+
+### Anexo B. Ubicación de cada pieza
 
 | Pieza | Capa | Archivo |
 |---|---|---|
-| `CustomerAccount`, `SavedCart`, `CartLine` | domain | `accounts/domain/entities/` |
-| `AccountName`, `AccountPhone`, `PlainPassword`, `ProviderIdentity` | domain | `accounts/domain/value-objects/` |
-| `CustomerAccountsRepository`, `PasswordResetsRepository`, `WishlistRepository`, `SavedCartsRepository` | domain (puertos) | `accounts/domain/*.repository.port.ts` |
-| Errores de cuentas | domain | `accounts/domain/errors/account.errors.ts` |
-| `CustomerPasswordHasherPort`, `CustomerSessionsPort`, `ResetTokensPort`, `WishlistProductsPort` | application (puertos) | `accounts/application/ports/` |
-| Casos de uso de D6, D7, D8, D11 y D12 | application | `accounts/application/use-cases/` |
-| Comandos y resultados | application | `accounts/application/dtos/` |
-| Repositorios TypeORM, entidades ORM y almacenes del paquete | infrastructure | `accounts/infrastructure/persistence/` |
-| `PackageCustomerPasswordHasher`, `PackageCustomerSessions`, `RandomResetTokens`, `CustomerOidcResolver`, `buildCustomerAuthenticationOptions` | infrastructure | `accounts/infrastructure/external/` |
-| `CatalogWishlistProducts` | infrastructure | `accounts/infrastructure/catalog/` |
-| Controladores, `CustomerSessionAuth` y guards de límite | infrastructure | `accounts/infrastructure/http/` |
-| `CustomerPrincipal`, `CUSTOMER_ROUTE`, `CustomerSessionProvider`, `CustomerRoute` | shared | `shared/infrastructure/auth/customer-session.ts` |
-| Módulo raíz del paquete | composición | `src/authentication/authentication-root.module.ts` |
-| `OrderAccountLinksPort`, `AccountOrdersReader` | domain (puertos de `orders`) | `orders/domain/` |
-| `ClaimOrderUseCase`, `ListAccountOrdersUseCase`, `publicOrderFrom` | application de `orders` | `orders/application/` |
-| `SqlOrderAccountLinks`, `SqlAccountOrdersReader`, `CustomerOrdersController` | infrastructure de `orders` | `orders/infrastructure/` |
-| `FindPublishedProductIdUseCase`, `ListPublicCardsUseCase` | application de `catalog` | `catalog/application/use-cases/` |
+| `CustomerAccount`, `SavedCart`, `CartLine` | domain | `services/api/src/accounts/domain/entities/` |
+| `AccountEmail`, `AccountName`, `AccountPhone`, `PlainPassword` | domain | `services/api/src/accounts/domain/value-objects/` |
+| `CustomerAccountsRepository`, `PasswordResetsRepository`, `WishlistRepository`, `SavedCartsRepository` | domain | `services/api/src/accounts/domain/*.repository.port.ts` |
+| Errores de cuentas | domain | `services/api/src/accounts/domain/errors/account.errors.ts` |
+| `CustomerPasswordHasherPort`, `CustomerSessionsPort`, `ResetTokensPort`, `WishlistProductsPort`, `PhoneOrdersPort` | application | `services/api/src/accounts/application/ports/` |
+| Casos de uso de D2 a D5, D10, D13, D14 y D16 | application | `services/api/src/accounts/application/use-cases/` |
+| Repositorios, entidades ORM y almacenes | infrastructure | `services/api/src/accounts/infrastructure/persistence/` |
+| `PackageCustomerPasswordHasher`, `PackageCustomerSessions`, `RandomResetTokens`, `CustomerOidcResolver`, `buildCustomerAuthenticationOptions` | infrastructure | `services/api/src/accounts/infrastructure/external/` |
+| `CatalogWishlistProducts` | infrastructure | `services/api/src/accounts/infrastructure/catalog/` |
+| `OrdersPhoneLinks` | infrastructure | `services/api/src/accounts/infrastructure/orders/` |
+| Controladores de D9, `CustomerSessionAuth` y guards de límite | infrastructure | `services/api/src/accounts/infrastructure/http/` |
+| `CustomerPrincipal`, `CUSTOMER_ROUTE`, `CustomerSessionProvider`, `CustomerRoute` | shared | `services/api/src/shared/infrastructure/auth/customer-session.ts` |
+| Módulo raíz del paquete | composición | `services/api/src/authentication/authentication-root.module.ts` |
+| `OrderAccountLinksPort`, `AccountOrdersReader`, `AccountPairLimitExceededError` | domain de `orders` | `services/api/src/orders/domain/` |
+| `ClaimOrderUseCase`, `ListAccountOrdersUseCase`, `LinkWebOrdersByPhoneUseCase`, `publicOrderFrom` | application de `orders` | `services/api/src/orders/application/` |
+| `SqlOrderAccountLinks`, `SqlAccountOrdersReader`, `CustomerOrdersController` | infrastructure de `orders` | `services/api/src/orders/infrastructure/` |
+| `FindPublishedProductIdUseCase`, `ListPublicCardsUseCase` | application de `catalog` | `services/api/src/catalog/application/use-cases/` |
 
-### Pruebas de contrato por puerto
+### Anexo C. Pruebas de contrato por puerto
+
+Cada contrato corre contra el fake en un `*.spec.ts` y contra Postgres en una e2e; en las de Postgres van primero los casos que siembran y leen.
 
 | Puerto | Implementación | Fake | Contrato |
 |---|---|---|---|
-| `CustomerAccountsRepository` | `TypeOrmCustomerAccountsRepository` | `InMemoryCustomerAccounts` | `customerAccountsContract` (fake y Postgres) |
+| `CustomerAccountsRepository` | `TypeOrmCustomerAccountsRepository` | `InMemoryCustomerAccounts` | `customerAccountsContract` |
 | `PasswordResetsRepository` | `TypeOrmPasswordResetsRepository` | `InMemoryPasswordResets` | `passwordResetsContract` |
 | `WishlistRepository` | `TypeOrmWishlistRepository` | `InMemoryWishlist` | `wishlistContract` |
 | `SavedCartsRepository` | `TypeOrmSavedCartsRepository` | `InMemorySavedCarts` | `savedCartsContract` |
 | `CustomerPasswordHasherPort` | `PackageCustomerPasswordHasher` | `FakePasswordHasher` | `passwordHasherContract` (los dos en `*.spec.ts`) |
 | `ResetTokensPort` | `RandomResetTokens` | `FakeResetTokens` | `resetTokensContract` (los dos en `*.spec.ts`) |
-| `CustomerSessionsPort` | `PackageCustomerSessions` | `FakeCustomerSessions` | fake con `customerSessionsContract` en `*.spec.ts`; el adaptador, por las e2e de rutas 7.1 y 7.2 y la e2e corta de 4.4 (el contrato no corre contra el paquete fuera de una petición, D6) |
-| `WishlistProductsPort` | `CatalogWishlistProducts` | `FakeWishlistProducts` | `wishlistProductsContract` con `publishedIdBySlug` y `cards` (fake; adaptador contra Postgres) |
-| `sessions`, `oidcStates` del paquete | `TypeOrmCustomerSessionStore`, `TypeOrmCustomerOidcStateStore` | los del paquete en memoria | `authenticationStoreContract` con `concurrent: true` y `maxPending` |
+| `CustomerSessionsPort` | `PackageCustomerSessions` | `FakeCustomerSessions` | `customerSessionsContract` contra el fake; el adaptador, en `services/api/test/accounts/package-customer-sessions.e2e-spec.ts` y en las e2e de rutas, porque fuera de un handler funciona solo en parte |
+| `WishlistProductsPort` | `CatalogWishlistProducts` | `FakeWishlistProducts` | `wishlistProductsContract` |
+| `PhoneOrdersPort` | `OrdersPhoneLinks` | `FakePhoneOrders` | lo prueban el caso de uso y `services/api/test/accounts/customer-accounts-staff.e2e-spec.ts` |
+| `sessions`, `oidcStates` del paquete | `TypeOrmCustomerSessionStore`, `TypeOrmCustomerOidcStateStore` | los del paquete | `authenticationStoreContract` con `concurrent: true` y `maxPending` |
 | `OrderAccountLinksPort` | `SqlOrderAccountLinks` | `FakeOrderAccountLinks` | `orderAccountLinksContract` |
 | `AccountOrdersReader` | `SqlAccountOrdersReader` | `InMemoryAccountOrdersReader` | `accountOrdersReaderContract` |
-| `PublicCatalogReader` (dos métodos nuevos) | `SqlPublicCatalogReader` | su fake | el contrato existente, ampliado |
-
-En cada contrato contra Postgres van primero los casos que siembran y leen.
-
-## Risks / Trade-offs
-
-- **[Número sin verificar y cuenta ocupada por otra persona]** → Alguien registra el número de otra y la dueña no puede crear su cuenta con contraseña. Mitigación: el mensaje del 422 la manda a escribir a la tienda; el equipo crea el enlace para ese número (D8), que deja la cuenta con la contraseña de la dueña, sin Google ajenos y sin sesiones abiertas. Como la cuenta no trae pedidos por número (D2), quien ocupó el número no vio nada de ella.
-- **[Dos cuentas para la misma persona]** → Entrar con número y otro día con Google sin conectarlo da dos cuentas, con historiales separados. Aceptado y especificado. «Mis datos» ofrece «Conectar Google» y la página de entrar explica las dos formas.
-- **[Cuenta creada para saltarse el límite]** → Una cuenta no cuenta por IP. Mitigación:
-  - límite por cuenta (10 en 10 minutos);
-  - registro limitado por IP (20 en 10 minutos);
-  - el tope de 2 pares apartados por teléfono sigue para todo pedido web;
-  - los dos límites se suben o bajan sin tocar código.
-- **[Sesión robada en un teléfono compartido]** → La sesión dura 30 días. Mitigación:
-  - cerrar sesión borra la cookie de sesión y la del carrito;
-  - cambiar la contraseña cierra las demás sesiones;
-  - el enlace del equipo las cierra todas;
-  - la cookie es `httpOnly`;
-  - las páginas de cuenta no se guardan en caché.
-- **[Paquete 0.1.x]** → Su forma puede cambiar entre versiones menores. Mitigación: la versión queda fija en el lockfile; los almacenes pasan la suite oficial con concurrencia; la separación del personal y Google tienen e2e propias que fallan ante un cambio de comportamiento. Una subida del paquete corre esas e2e antes de entrar.
-- **[`POST /public/orders` deja `@Public()`]** → Ahora el guard corre en esa ruta. Una caída del almacén de sesiones daría 500 a un pedido con cookie. Mitigación: la tienda manda la cookie solo si la tiene; sin cookie el proveedor no lee el almacén; una e2e comprueba que sin cookie y con una cookie desconocida el pedido se crea igual.
-- **[El token del enlace viaja en la dirección]** → Va en la consulta (`?t=`), así que queda en el historial del navegador y en los registros del proxy. Mitigación: un solo uso, 60 minutos, `Referrer-Policy: no-referrer`, `no-store`, y el `GET` no lo gasta. Alternativa descartada: llevarlo en el fragmento (`#`), que exige JavaScript.
-- **[Juntar el carrito falla al entrar]** → Si la API no responde al leer o guardar el carrito en ese paso, las líneas que estaban solo en la cookie se reemplazan por el carrito de la cuenta en el siguiente `/carrito`. Aceptado: la API acaba de responder la entrada, el fallo queda en el registro y la clienta puede agregar el par otra vez. Alternativa descartada: juntar en cada visita a `/carrito`, que haría reaparecer en un navegador lo que ella quitó en otro.
-- **[Enlace mandado a quien no es la dueña]** → Con «Copiar», alguien del equipo puede pegar el enlace en el chat de quien lo pide desde otro número, y quien lo recibe entra a la cuenta. Mitigación: «Enviar por WhatsApp» abre siempre el chat del número de la cuenta, la pantalla lo avisa junto a «Copiar», el enlace vale 60 minutos y una sola vez, y `created_by` deja quién lo creó.
-- **[Entrada bloqueada por intentos ajenos]** → El límite de entrada cuenta por número: 10 intentos fallidos de un tercero dejan a la dueña sin entrar con contraseña durante la ventana. Aceptado, igual que la entrada del personal (por correo): la ventana es de 10 minutos, el límite se cambia sin tocar código, Google sigue disponible si lo conectó y comprar no exige cuenta.
-- **[Cookies de la API sin `Secure`]** → Solo viajan entre servidores por la red interna. El navegador recibe las de la tienda, con `Secure` en `https`, que `check:proxy` comprueba.
-- **[El detalle varía con sesión]** → Con la cookie de sesión, el detalle responde `Cache-Control: private, no-store` y no se guarda en una caché compartida. Sin cookie, la respuesta es la de siempre.
-- **[`orders` con una clave foránea a `customer_accounts`]** → Es una dependencia de esquema entre contextos, como la de `orders.customer_id`. Borrar una cuenta, cuando exista, deja sus pedidos sin cuenta (`ON DELETE SET NULL`).
-
-## Migration Plan
-
-1. Correr las migraciones `1795100000001` y `1795100000002`. Solo crean tablas y una columna nula, así que no hace falta parar nada.
-2. Desplegar la API con Google apagado, `SHOP_PUBLIC_URL` con el dominio de la tienda y los demás valores por defecto. Comprobar `GET /public/account-options` → `{ google: false }`.
-3. Desplegar la tienda y el panel. Pasar `check:proxy` contra la tienda construida con `SITE_URL`.
-4. Google, cuando el dueño lo decida:
-   1. En Google Cloud Console, con la cuenta del dueño, crear un proyecto y configurar la pantalla de consentimiento (nombre «Clic Moda», correo de soporte, dominio de la tienda). Ámbitos: solo `openid` y `profile`.
-   2. Crear un ID de cliente OAuth de tipo «Aplicación web» con la URI de redirección autorizada `<SHOP_PUBLIC_URL>/cuenta/entrar/google/regreso`. Para probar en local, sumar `http://localhost:10012/cuenta/entrar/google/regreso`; Google acepta `http://localhost`.
-   3. Poner `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` solo en el `.env` de la API (en producción, en las variables de Coolify), nunca en el repositorio, y reiniciar la API.
-   4. Comprobar `GET /public/account-options` → `{ google: true }` y entrar una vez con una cuenta de prueba.
-   5. Publicar la app en la pantalla de consentimiento. Mientras esté en prueba, solo entran los usuarios de prueba.
-5. **Vuelta atrás.**
-   - Apagar Google quitando las dos variables.
-   - Volver al código anterior de la tienda, que no muestra «Cuenta».
-   - Volver al código anterior de la API, que ignora `orders.account_id`.
-
-   Las tablas pueden quedarse sin uso. El `down` de las migraciones borra las tablas y la columna, y con ellas las cuentas.
-
-## Open Questions
-
-- **Borrado de cuenta.** Cómo se atiende un pedido de borrado antes de abrir al público: quién lo recibe, en qué plazo, qué se borra (cuenta, lista, carrito, identidades y sesiones) y qué queda (los pedidos, sin cuenta, por contabilidad). Tampoco está decidido cuánto se conserva una cuenta que deja de usarse. Este change no lo construye, pero hay que fijarlo antes de producción.
-- **Credenciales de Google.** A nombre de quién se registra la app y con qué dominio de producción.
-
-## Para los changes siguientes
-
-- `whatsapp-channel`: con el canal oficial se puede verificar el número con un código y, ya verificado, traer a la cuenta los pedidos de ese número.
-- `sales-agent`: el agente puede ofrecer crear la cuenta y nunca la crea por la clienta.
-- Unir dos cuentas, borrar la cuenta desde la tienda, direcciones y avisos: en changes posteriores.
-
-## Diferencias con el roadmap
-
-`openspec/ROADMAP.md` sacó las cuentas del plan («Qué pasó con el plan anterior», rebanada 3) y lista «Cuentas con Google o TikTok» y «favoritos» en «Fuera de alcance». Por decisión del dueño del 2026-12-08, este change trae las cuentas (sin TikTok), la lista de deseos, el historial y el carrito guardado, y se aplica después de `web-order-flow`. La última tarea del change pone el roadmap al día.
+| `PublicCatalogReader` | `SqlPublicCatalogReader` | `InMemoryPublicCatalogReader` (nuevo) | `publicCatalogReaderContract` (nuevo) |
+| `OrdersRepository` (ampliado) | `TypeOrmOrdersRepository` | `InMemoryOrdersRepository` | su contrato, con casos del tope por cuenta |
