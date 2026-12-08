@@ -137,7 +137,7 @@ Dos e2e lo comprueban. Las dos sacan la tabla de rutas con `DiscoveryService` y 
 ### D6. Registro, entrada y contraseña
 
 - **Objetos de valor y errores (dominio).** `AccountName` (1 a 80 tras recortar), `AccountPhone` (E.164, misma regla que `customers`, sin importarla), `PlainPassword` (8 a 128 caracteres; no se guarda) y `ProviderIdentity` (`provider` y `subject`, 1 a 255). Errores: `PhoneTakenError`, `IdentityTakenError`, `InvalidCredentialsError` y `PasswordRequiresPhoneError`.
-- **`CustomerAccount` (entidad).** Lleva `id`, `name`, `phone`, `hasPassword` y sus fechas. `setPassword` exige teléfono.
+- **`CustomerAccount` (entidad).** Lleva `id`, `name`, `phone`, `passwordHash` (nulo sin contraseña) y sus fechas; `hasPassword` sale de `passwordHash`. `setPassword(hash)` exige teléfono. El repositorio devuelve la entidad con el hash, que solo usan los casos de uso para verificar; `AccountResult` nunca lo lleva.
 - **`SignUpCustomerUseCase`:**
   - valida los tres campos y los junta en un solo `FieldValidationError`;
   - hashea con `CustomerPasswordHasherPort` y crea con `CustomerAccountsRepository.createWithPassword`;
@@ -152,8 +152,8 @@ Dos e2e lo comprueban. Las dos sacan la tabla de rutas con `DiscoveryService` y 
 - **Después del caso de uso.** El controlador llama a `CustomerSessionsPort.open(accountId)`. Su adaptador es `SignInService.signIn(id, { method: 'password' })`, que pone `Set-Cookie`.
 - **`UpdateAccountUseCase`.** Nombre y teléfono. Con contraseña, un teléfono ocupado da 422 en `phone`. Sin contraseña, cualquier teléfono.
 - **`ChangePasswordUseCase`.** Con contraseña exige `currentPassword` correcta (si no, 422 en `currentPassword`). Sin contraseña exige teléfono (si no, 422 en `phone` «Primero guarda tu WhatsApp») y que el número no lo use otra cuenta con contraseña. Guarda el hash y después:
-  - `CustomerSessionsPort.rotateCurrent()`, que es `SignInService.rotateSession()`;
-  - `closeOthers(accountId)`, que es `SessionService.revokeAll(id, { except: <sesión nueva> })`.
+  - `CustomerSessionsPort.rotateCurrent()`, que es `SignInService.rotateSession()` y devuelve el id de la sesión nueva (o `null` si el navegador no tenía sesión);
+  - `closeOthers(accountId, exceptSessionId)`, que es `SessionService.revokeAll(accountId, { except: exceptSessionId })`. Sin sesión nueva, `closeAll(accountId)`.
 - **`SignOutCustomerUseCase`.** Llama a `closeCurrent()`, que es `SignInService.signOut()`.
 
 Rutas de `CustomerAuthController` (`customer/auth`):
@@ -262,11 +262,11 @@ La tienda reenvía `X-Forwarded-For` en las llamadas de cuenta, como en los pedi
   Esos casos de uso se apoyan en dos métodos nuevos de `PublicCatalogReader`, `publishedIdBySlug` y `cardsByIds` (una consulta con `= ANY`), y arman cada tarjeta con el mismo mapeo de `ListPublicCatalogUseCase`. Así la tarjeta de la lista es la del catálogo.
 - **Casos de uso:**
   - `SaveToWishlistUseCase`: sin producto publicado, 404; con `FULL`, 422 en `slug` con el mensaje del spec.
-  - `RemoveFromWishlistUseCase`: si el producto no está publicado, no hace nada y responde 204.
+  - `RemoveFromWishlistUseCase`: resuelve con `productIdBySlug`, que encuentra también un producto despublicado; así un producto oculto se puede quitar y no reaparece si se publica otra vez. Un `slug` que no existe no hace nada y responde 204.
   - `IsSavedUseCase`.
   - `ListWishlistUseCase`: lista los ids y pide sus tarjetas; un producto despublicado no vuelve en las tarjetas y no sale.
 
-`RemoveFromWishlistUseCase` necesita el id aunque el producto ya no esté publicado. Por eso `publishedIdBySlug` tiene una variante `productIdBySlug`, que resuelve cualquier `slug` existente y que la misma tarea suma.
+`WishlistProductsPort` tiene por eso dos lecturas por `slug`: `publishedIdBySlug` para guardar y consultar, y `productIdBySlug` para quitar.
 
 ### D12. Carrito guardado
 

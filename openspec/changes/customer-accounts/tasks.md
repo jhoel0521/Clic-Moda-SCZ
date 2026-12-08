@@ -94,7 +94,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
     El fake aplica las mismas reglas.
   - Pruebas: la entidad. El contrato, en `seedCases`, `passwordCases` e `identityCases`:
-    - primero, «crea con contraseña y lee por id y por número»;
+    - primero, «crea con contraseña y lee por id y por número», y las dos lecturas traen el `passwordHash` sembrado (una cuenta de Google lo trae nulo);
     - después: número ocupado; cuenta de Google con el mismo número que una con contraseña (las dos existen); `findByPasswordPhone` no devuelve la de Google;
     - `linkIdentity` propia y ajena; `update` a un número ocupado;
     - CA «Number and Google without linking».
@@ -187,8 +187,8 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 - [ ] 3.4 [application] `CustomerSessionsPort`, su fake y su contrato.
   - Archivos: crea `services/api/src/accounts/application/ports/customer-sessions.port.ts`, `services/api/src/accounts/testing/fake-customer-sessions.ts`, `services/api/src/accounts/testing/customer-sessions.contract.ts` y `services/api/src/accounts/testing/fake-customer-sessions.spec.ts`.
-  - Hace (D6): `open(accountId)`, `rotateCurrent()`, `closeCurrent()`, `closeOthers(accountId)` y `closeAll(accountId)`. `make()` devuelve el puerto y `liveSessions(accountId)`.
-  - Pruebas: primero «abre y cuenta»; después `closeOthers` deja solo la actual; `closeAll` deja 0; `rotateCurrent` sin sesión no falla.
+  - Hace (D6): `open(accountId)`, `rotateCurrent()` (devuelve el id de la sesión nueva o `null`), `closeCurrent()`, `closeOthers(accountId, exceptSessionId)` y `closeAll(accountId)`. El fake lleva la sesión actual del «navegador». `make()` devuelve el puerto y `liveSessions(accountId)`.
+  - Pruebas: primero «abre y cuenta»; después `rotateCurrent` da un id nuevo y la sesión vieja ya no está; `closeOthers` con ese id deja solo esa; `closeAll` deja 0; `rotateCurrent` sin sesión da `null`.
   - Verifica: 1) `pnpm --dir services/api test src/accounts/testing/fake-customer-sessions.spec.ts`; 2) el cierre.
   - Depende de: ninguna.
 
@@ -245,7 +245,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Hace (D6): los cuatro casos de uso.
   - Pruebas (con fakes):
     - datos: CA «Change the name», CA «Number of another password account»; una cuenta de Google puede usar cualquier número;
-    - contraseña: CA «Change with the current password» (`rotateCurrent` y `closeOthers`), CA «Wrong current password», CA «Google account without WhatsApp»; crear contraseña en una de Google con número ocupado da 422 en `phone`;
+    - contraseña: CA «Change with the current password» (`rotateCurrent` y `closeOthers` con el id que devolvió), CA «Wrong current password», CA «Google account without WhatsApp»; crear contraseña en una de Google con número ocupado da 422 en `phone`;
     - salir: llama a `closeCurrent`.
   - Verifica: 1) `pnpm --dir services/api test src/accounts/application/use-cases/account.use-cases.spec.ts`; 2) el cierre.
   - Depende de: 3.4 y 5.1.
@@ -346,20 +346,27 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Depende de: ninguna.
 
 - [ ] 7.4 [infrastructure] Google: opciones, resolvedor y rutas.
-  - Archivos: crea `services/api/src/accounts/infrastructure/external/customer-oidc.resolver.ts`, `services/api/src/accounts/infrastructure/http/customer-oidc.controller.ts`, `public-account-options.controller.ts` y `services/api/test/accounts/customer-google.e2e-spec.ts`; modifica `services/api/src/accounts/infrastructure/external/customer-authentication.options.ts` (bloque `oidc`), su `*.spec.ts` y `services/api/src/accounts/accounts.module.ts`.
-  - Hace (D4, D7): el bloque `oidc`, el resolvedor y las rutas.
+  - Archivos: crea `services/api/src/accounts/infrastructure/external/customer-oidc.resolver.ts`, su `*.spec.ts`, `services/api/src/accounts/infrastructure/http/customer-oidc.controller.ts` y `public-account-options.controller.ts`; modifica `services/api/src/accounts/infrastructure/external/customer-authentication.options.ts` (bloque `oidc`), su `*.spec.ts` y `services/api/src/accounts/accounts.module.ts`.
+  - Hace (D4, D7): el bloque `oidc` y el resolvedor entran juntos, porque el paquete no arranca con uno sin el otro. Rutas:
     - `GET /customer/auth/:provider/login?link=` y `GET /customer/auth/:provider/callback` responden `{ url }` en JSON con `@Public()` y el guard de registro.
     - `GET /public/account-options` responde `{ google }`.
+  - Pruebas:
+    - las opciones: con las dos credenciales, `providers('google')` trae el emisor de `GOOGLE_ISSUER` y `scopes` sin `email`; sin ellas, y con otro nombre, da `undefined`; `callbackUrl` es `<SHOP_PUBLIC_URL>/cuenta/entrar/:provider/regreso`;
+    - el resolvedor, con fakes de los casos de uso de 5.3: sin `linkTo` devuelve `{ id }`; con `linkTo` e `IdentityTakenError` devuelve `null`;
+    - CA «Google not configured» en una e2e corta: la app sin las variables responde 404 y `google: false`.
+  - Verifica: 1) `pnpm --dir services/api test src/accounts/infrastructure/external/`; 2) `pnpm --dir services/api test:e2e test/accounts/customer-google-off.e2e-spec.ts` (créala en esta tarea); 3) el cierre.
+  - Depende de: 5.3 y 7.1.
+
+- [ ] 7.5 [infrastructure] Google de punta a punta con el emisor de prueba.
+  - Archivos: crea `services/api/test/accounts/customer-google.e2e-spec.ts`.
   - Pruebas, con `startApp({ env: { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_ISSUER: <emisor> } })`. La prueba sigue la `url` hasta el emisor y vuelve al callback con la cookie `oidc_tx`:
     - entrada: CA «First sign-in with Google», CA «Returning with Google», CA «Customer cancels at Google» (400, sin cuenta), CA «Forged state» (400), CA «Repeated return» (400);
     - conectar: CA «Connect Google» (`link=true` con la cookie de sesión) y CA «Google of another account» (403);
-    - CA «What is stored from Google» (consulta a `customer_identities` y `customer_accounts`);
-    - CA «Google not configured» (otra app sin las variables: 404 y `google: false`);
-    - las opciones: `scopes` sin `email`.
-  - Verifica: 1) `pnpm --dir services/api test src/accounts/infrastructure/external/`; 2) `pnpm --dir services/api test:e2e test/accounts/customer-google.e2e-spec.ts`; 3) el cierre.
-  - Depende de: 5.3, 7.1 y 7.3.
+    - CA «What is stored from Google» (consulta a `customer_identities` y `customer_accounts`).
+  - Verifica: 1) `pnpm --dir services/api test:e2e test/accounts/customer-google.e2e-spec.ts`; 2) el cierre.
+  - Depende de: 7.3 y 7.4.
 
-- [ ] 7.5 [infrastructure] Enlace de contraseña: rutas.
+- [ ] 7.6 [infrastructure] Enlace de contraseña: rutas.
   - Archivos: crea `services/api/src/accounts/infrastructure/http/customer-reset-links.controller.ts` y `services/api/test/accounts/customer-reset.e2e-spec.ts`; modifica `services/api/src/accounts/infrastructure/http/customer-auth.controller.ts` (`POST reset`) y `services/api/src/accounts/accounts.module.ts`.
   - Hace (D8): `POST /customer-accounts/reset-links` (201) con `@Roles('GERENTE', 'ATENCION')` y `POST /customer/auth/reset` (204) con `@Public()` y el guard de registro.
   - Pruebas:
@@ -368,7 +375,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test:e2e test/accounts/customer-reset.e2e-spec.ts`; 2) el cierre.
   - Depende de: 5.4 y 7.1.
 
-- [ ] 7.6 [infrastructure] Carrito guardado y lista de deseos: rutas.
+- [ ] 7.7 [infrastructure] Carrito guardado y lista de deseos: rutas.
   - Archivos: crea `services/api/src/accounts/infrastructure/http/customer-cart.controller.ts`, `customer-wishlist.controller.ts`, sus esquemas y `services/api/test/accounts/customer-cart-wishlist.e2e-spec.ts`; modifica `services/api/src/accounts/accounts.module.ts`.
   - Hace (D11, D12): las rutas con `@CustomerRoute()`.
     - Carrito: `GET` y `PUT /customer/cart`.
@@ -377,15 +384,15 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test:e2e test/accounts/customer-cart-wishlist.e2e-spec.ts`; 2) el cierre.
   - Depende de: 5.5, 5.7, 6.3 y 7.1.
 
-- [ ] 7.7 [infrastructure] Separación del personal sobre la tabla de rutas.
+- [ ] 7.8 [infrastructure] Separación del personal sobre la tabla de rutas.
   - Archivos: crea `services/api/test/accounts/route-separation.e2e-spec.ts` y `services/api/test/support/routes.ts` (`listRoutes(app)` con `DiscoveryService`, `MetadataScanner` y los metadatos `path` y `method` de Nest, más las marcas `CUSTOMER_ROUTE` y de `@Public()`).
   - Hace (D5): recorre todas las rutas y las clasifica en:
     - del personal: sin `@Public()` ni `CUSTOMER_ROUTE`;
     - de clienta;
     - públicas.
-  - Pruebas: SA «Customer session on staff routes» (cada ruta del personal con solo la cookie de una clienta da 401, sin efectos: la e2e cuenta filas de las tablas tocadas antes y después), SA «Staff token on customer routes» y SA «Both credentials together». Una prueba falla si la lista de rutas del personal queda vacía o si una ruta no cae en ninguno de los tres grupos.
+  - Pruebas: SA «Customer session on staff routes» (cada ruta del personal con solo la cookie de una clienta da 401 con `missing_credentials`: el guard global responde antes de que corra el controlador, y eso prueba que no se ejecuta nada), SA «Staff token on customer routes» y SA «Both credentials together». Una prueba falla si la lista de rutas del personal queda vacía o si una ruta no cae en ninguno de los tres grupos.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/accounts/route-separation.e2e-spec.ts`; 2) el cierre.
-  - Depende de: 7.2, 7.4, 7.5 y 7.6.
+  - Depende de: 7.2, 7.4, 7.6 y 7.7.
 
 ## 8. Pedidos de la cuenta (`orders`)
 
@@ -451,9 +458,9 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 - [ ] 8.8 [infrastructure] Flujo completo de la API.
   - Archivos: crea `services/api/test/accounts/customer-journey.e2e-spec.ts`.
-  - Pruebas: con stock ingresado, una persona hace un pedido sin sesión y se registra; reclama ese pedido; hace otro pedido con sesión; `GET /customer/orders` trae los dos, del más nuevo al más viejo, sin teléfono ni nombres. Después cierra sesión y la lista responde 401. Corre de nuevo la e2e de 7.7, que ahora incluye las rutas de `orders`.
+  - Pruebas: con stock ingresado, una persona hace un pedido sin sesión y se registra; reclama ese pedido; hace otro pedido con sesión; `GET /customer/orders` trae los dos, del más nuevo al más viejo, sin teléfono ni nombres. Después cierra sesión y la lista responde 401. Corre de nuevo la e2e de 7.8, que ahora incluye las rutas de `orders`.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/accounts/customer-journey.e2e-spec.ts test/accounts/route-separation.e2e-spec.ts`; 2) el cierre.
-  - Depende de: 7.7 y 8.7.
+  - Depende de: 7.8 y 8.7.
 
 ## 9. Tienda: piezas puras
 
@@ -610,7 +617,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Depende de: 11.1.
 
 - [ ] 11.3 [admin] Flujo de Playwright de «Cuentas».
-  - Archivos: crea `apps/admin/e2e/cuentas.spec.ts`; modifica `apps/admin/playwright.config.ts` (agrega `cuentas\.spec\.ts` a `testMatch` de `escritorio`, `iphone` y `movil-360`) y `apps/admin/e2e/support/session.ts` (ayuda `createCustomerAccount(api, phone)` con `POST /customer/auth/signup` de la API de flujos).
+  - Archivos: crea `apps/admin/e2e/cuentas.spec.ts`; modifica `apps/admin/playwright.config.ts` (agrega `cuentas\.spec\.ts` a `testMatch` de `escritorio`, `iphone` y `movil-360`), `apps/admin/e2e/support/start-api.mjs` (agrega `CUSTOMER_SIGNUP_LIMIT: '1000'` a su `env`, porque los tres proyectos corren contra una sola API desde `127.0.0.1`) y `apps/admin/e2e/support/session.ts` (ayuda `createCustomerAccount(api, phone)` con `POST /customer/auth/signup` de la API de flujos).
   - Pruebas:
     - ACA «Link for a customer» (sesión de Atención);
     - ACA «Number without a password account»;
@@ -620,7 +627,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
     Cada prueba usa un teléfono distinto.
   - Verifica: 1) `pnpm test:flows` con la base levantada; 2) el cierre.
-  - Depende de: 7.5 y 11.2.
+  - Depende de: 7.6 y 11.2.
 
 ## 12. Documentación y cierre
 
