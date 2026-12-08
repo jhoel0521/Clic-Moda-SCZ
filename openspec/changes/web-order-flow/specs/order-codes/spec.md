@@ -7,7 +7,7 @@ Dar a cada pedido un código corto que una persona puede dictar, escribir y busc
 ## ADDED Requirements
 
 ### Requirement: Every order has a readable code from its number
-Cada pedido SHALL tener un código que sale de su número, sin guardarlo aparte: series de 9999 pedidos, cada una con una letra (`A-0001` a `A-9999`, luego `B-0001`). Las letras MUST ser las 24 del alfabeto sin `I` ni `O`; después de `Z` sigue `AA`, luego `AB`, hasta `ZZ`. La posición MUST escribirse con 4 dígitos.
+Cada pedido SHALL tener un código que sale de su número, sin guardarlo aparte: series de 9999 pedidos, cada una con una letra (`A-0001` a `A-9999`, luego `B-0001`). Las letras MUST ser las 24 del alfabeto sin `I` ni `O`; después de `Z` sigue `AA`, luego `AB`, hasta `ZZ`, y después de `ZZ-9999` sigue `AAA-0001`. La posición MUST escribirse con 4 dígitos.
 
 #### Scenario: First orders of the first series
 - **WHEN** se forma el código de los números 1, 12 y 9999
@@ -24,6 +24,10 @@ Cada pedido SHALL tener un código que sale de su número, sin guardarlo aparte:
 #### Scenario: After Z comes AA
 - **WHEN** se forma el código de los números 239976, 239977 y 249976
 - **THEN** los códigos son `Z-9999`, `AA-0001` y `AB-0001`
+
+#### Scenario: After ZZ comes three letters
+- **WHEN** se forma el código de los números 5999400 y 5999401
+- **THEN** los códigos son `ZZ-9999` y `AAA-0001`, y `AAA-0001` no se lee como código
 
 #### Scenario: A gap in the numbers
 - **WHEN** la base salta del número 41 al 43
@@ -45,7 +49,7 @@ El sistema SHALL leer un código sin importar mayúsculas, espacios ni el guion,
 - **THEN** ninguno es un código
 
 ### Requirement: Every order response carries the code
-Toda respuesta de un pedido SHALL llevar su código en `code`: las del personal (crear, consultar, listar, confirmar el pago y cancelar) junto al `number`, y las públicas (crear desde la tienda y la vista pública) en lugar del `number`.
+Toda respuesta de un pedido SHALL llevar su código en `code`: las del personal (crear, consultar, cada pedido de la lista, confirmar el pago y cancelar) junto al `number`, y las públicas (crear desde la tienda y la vista pública) en lugar del `number`.
 
 #### Scenario: Staff response
 - **WHEN** Atención consulta por `GET /orders/:id` el pedido con número 12

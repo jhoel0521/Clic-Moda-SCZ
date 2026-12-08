@@ -1,325 +1,435 @@
 # Design
 
+## Resumen
+
+- La clienta arma un carrito en la tienda, lo confirma con su nombre y su WhatsApp, y sus pares quedan apartados un tiempo (30 minutos por defecto).
+- La tienda le muestra el código de su pedido (`A-0012`) y un botón que abre WhatsApp con un mensaje listo para pagar.
+- En el panel, Atención ve los pedidos que esperan pago, los busca por código, teléfono, nombre o producto, y confirma el pago o cancela.
+- Despacho ve solo los pedidos pagados, con el nombre y el teléfono de la clienta para coordinar la entrega.
+- Para que nadie aparte todo el stock sin pagar, hay un tope global de pares apartados desde la web (200 por defecto) y un límite de pedidos por IP. El panel muestra cuántos pares están apartados sin pago.
+- Un pedido con el pago anotado todavía puede vencer. Es una excepción temporal a la regla del dueño: la cierra el plan `paid-order-hold`, y la tienda no se abre al público hasta aplicarlo.
+- No hay pasarela de pago ni canal de WhatsApp conectado: el pago se hace por el chat, como hoy.
+
 ## Context
 
-La motivación está en `proposal.md` y el comportamiento en los specs de este change. Este design dice cómo se construye y dónde va cada pieza.
+Hoy la API sabe apartar pares y confirmar un pago, pero la clienta no tiene cómo crear un pedido desde la tienda, el pedido no tiene un código que se pueda dictar y el panel no tiene dónde verlo ni buscarlo. Este plan arma el recorrido de venta completo sobre el camino de `POST /orders` que ya existe, sin una segunda forma de crear ni de apartar.
 
-Términos. La **línea de venta** son los pasos 1 a 6 de `proposal.md` (la clienta arma y confirma el pedido en la tienda, paga por WhatsApp y una persona confirma el pago en el panel). El **código** es el texto `A-0012` que sale del número del pedido (D1). La **posición** de un pedido es el número de 4 dígitos del código, sin la letra. La **vista pública** es la respuesta de `GET /public/orders/:id` y de `POST /public/orders` (D4). El **enlace secreto** es la dirección `/pedido/<id>` de la tienda, donde `<id>` es el uuid del pedido. Las **reglas de compra** son la respuesta de `GET /public/checkout-rules` (D5). Una **línea descrita** es una línea del pedido con el nombre del producto, su `slug`, la talla, el color y la foto principal (D7).
+Los encabezados `## Context`, `## Goals / Non-Goals`, `## Decisions`, `## Risks / Trade-offs`, `## Migration Plan` y `## Open Questions` son los del formato de OpenSpec y quedan en inglés; el resto del documento está en español.
 
-Estado verificado en el código el 2026-12-08 (rutas relativas a la raíz del repositorio):
+### Términos
 
-- **Pedidos.** `services/api/src/orders/application/use-cases/place-order.use-case.ts` valida (`validatePlaceOrder`, en `application/support/order-request.ts`), repite por clave (`findByIdempotencyKey` con `requestHashOf`, antes de leer precios), registra a la clienta (`CustomerDirectoryPort.register`), lee precios con `CatalogPricingPort.price` (una variante ausente o no publicada da 422 en `lines[i].variantId`), crea con `OrdersRepository.create` y espera con `SettleWaiterPort`. El tope se pasa con `pairLimit: command.source === 'AGENT' ? … : null`. `validatePlaceOrder` acepta `customer.name` nulo. Una variante repetida da 422 en `lines[i].variantId` de la segunda aparición.
-- **Valores y base.** `ORDER_SOURCES = ['AGENT', 'STAFF']` en `orders/domain/value-objects/order-values.ts`; `CK_orders_source` repite la lista en la migración `1794900000003-CreateOrders.ts`; `orders.source` es `varchar(5)`, así que `WEB` cabe. `orders.number` es `bigint GENERATED ALWAYS AS IDENTITY` con `UQ_orders_number` y puede tener huecos. La última migración es `1794900000003`.
-- **Resultados.** `OrderResult` y `toOrderResult` (`orders/application/dtos/order.dtos.ts`) no llevan nombres ni teléfono; las líneas llevan `variantId`, `sku`, `units`, `priceCents`, `status`, `reservationStatus`, `expiresAt` y `frozenUntil`. El controlador (`orders/infrastructure/http/orders.controller.ts`) suma el contacto con `GetOrderContactUseCase` y arma `OrderResponseDto = OrderResult & { contact }` en `orders.dto.ts`, donde viven también `createStatusCode` y `confirmStatusCode`. La prueba `order-results-whitelist.spec.ts` recorre los resultados buscando las claves `phone`, `name`, `customerName`, `customerPhone` y `recipientName`: ninguna descripción nueva puede usar la clave `name`.
-- **Rutas.** `POST /orders`, `GET /orders/:id`, `POST /orders/:id/confirm-payment` y `POST /orders/:id/cancel`, con `@Roles`. `GET /orders/:id` con Despacho pasa `onlyPaid`. No hay lista. `POST /public/carts` es la única ruta pública del contexto: `@Public()` de `@nestjs/authentication` y `CartIssueThrottlerGuard`.
-- **Límites por IP.** `services/api/src/shared/infrastructure/http/throttling.module.ts` registra los throttlers `login` y `cart-issue`; `LoginThrottlerGuard` y `CartIssueThrottlerGuard` sobrescriben `handleRequest` para contar solo el suyo y `getTracker` para la clave. `configureHttp` fija `trust proxy` desde `TRUST_PROXY` (por defecto `loopback`).
-- **Configuración del pedido.** `OrderSettings` (`orders/application/ports/order-settings.ts`) trae `maxPairsPerCustomer`, `settleWaitMs`, `settlePollMs`, `reservingTimeoutSeconds`, `cartMaxLines`, `cartMaxUnits` y `cartTtlSeconds`; no trae `RESERVATION_TTL_SECONDS`. `OrdersModule` la arma con `useFactory`.
-- **Precios del catálogo.** `SqlCatalogPricing` (`orders/infrastructure/persistence/sql-catalog-pricing.ts`) es SQL de solo lectura sobre `product_variants`, `products`, `categories` y `stock_levels`, usa `PUBLISHED` de `catalog/infrastructure/persistence/published.sql.ts` y descarta ids que no son uuid. `product_variants.sku` es `citext` con `UQ_product_variants_sku`. Las variantes no se borran: se desactivan.
-- **Catálogo público.** No expone ids de variante; por variante da `size`, `color`, `sku`, `price` y `availability`. Las fotos salen de `product_photos (product_id, position, media_id)`, sin clave foránea hacia `media_assets (id, alt, revision, published, …)`; el catálogo omite las imágenes que ya no existen o no están publicadas y la primera que queda es la principal (`catalog/application/support/to-public.ts`, `resolvePhotos`). Las direcciones públicas son `/m/<id>/thumb-<rev>.webp`, `/m/<id>/card-<rev>.webp` y `/m/<id>/link-<rev>.jpg`. `products.slug` existe (migración `1794700000001-AddProductSlug.ts`) pero `docs/database.dbml` no lo documenta.
-- **Lectura separada.** `PublicCatalogReader` es un puerto del dominio de `catalog` (`catalog/domain/public-catalog.reader.port.ts`) con su adaptador `SqlPublicCatalogReader`.
-- **Caché pública.** `sendCacheableJson` (`shared/infrastructure/http/cacheable-json.ts`) pone `ETag` fuerte y `Cache-Control: public, max-age=15`.
-- **Tienda.** `apps/shop` llama a la API solo desde su servidor (`src/lib/api-server.ts`, `catalog.ts` y `settings.ts`, con caché de 15 s). `src/lib/whatsapp.ts` (`whatsappLink`, `hasWhatsapp`), `src/lib/inquiry.ts` y `src/lib/format.ts` (`formatBs`, que da «Bs 280,00») ya existen. `src/middleware.ts` guarda el `ref` en una cookie de sesión y lo deja en `Astro.locals.ref`. La navegación sale de `src/lib/nav.ts` (`NAV_LINKS`: Inicio, Catálogo y Contacto) y `MobileBottomNav.astro` suma WhatsApp como cuarta pestaña. El detalle (`src/pages/p/[slug].astro`) pinta `InquiryCta.astro` en bloques `data-live` que `src/scripts/picker.ts` reemplaza al cambiar la talla. El pie (`StoreFooter.astro`) dice «No guardamos datos personales.» y `src/pages/footer.test.ts` lo comprueba. `robots.txt` sale de `buildRobots` (`src/lib/sitemap.ts`). Las pruebas son de vitest con `src/test/api-stub.ts`, que contesta por ruta; no hay Playwright.
-- **Protección de origen de Astro.** `astro.config.mjs` no tiene bloque `security`, así que vale el valor por defecto de Astro 7.4.8: `checkOrigin: true` y `allowedDomains: []`. La comprobación (`node_modules/astro/dist/core/app/origin-check.js`) deja pasar un `POST` de formulario con `Sec-Fetch-Site: same-origin` y rechaza con 403 uno con otro valor; sin esa cabecera compara `Origin` con `url.origin`. Con `allowedDomains` vacío, el adaptador de Node (`core/app/node.js`) arma la URL con `localhost:<puerto>` y no confía en `X-Forwarded-For`: `clientAddress` es la dirección del socket. Detrás del proxy de producción eso tiene dos efectos: un navegador que no manda `Sec-Fetch-Site` recibe 403 en todo formulario, y todas las clientas tendrían la IP del proxy. `allowedDomains` se fija al construir (va en el manifiesto) y acepta comodines.
-- **Panel.** El navegador habla solo con el panel: `src/lib/client-api.ts` y el proxy `src/pages/api/[...path].ts`, con la lista `ALLOWED` (`catalog/`, `inventory/`, `auth/me`), que reenvía `Idempotency-Key`. Los permisos están en `src/lib/session.ts` (`Permission = 'catalog:write' | 'stock:write'`, `can`). En `src/layouts/AdminLayout.astro`, `allLinks` arma el menú y `readOnly = !can(catalog:write) && !can(stock:write)` marca a Atención como de solo lectura en todo el panel. Las fotos se piden por `/api/public/media/<id>/<formato>-<rev>.<ext>` (`variantUrl` de `src/lib/media.ts`). Los componentes comunes están en `src/components/ui.tsx`. Playwright vive en `apps/admin/e2e` y cada spec nuevo se agrega a `testMatch` de cada proyecto en `playwright.config.ts`.
-- **Pruebas de la API.** `useTestDatabase` deja `ORDER_SETTLE_WAIT_MS=0` y apaga los trabajadores, así que crear responde 202 y la prueba avanza con `drainAll`. `startApp({ env })` sustituye la configuración. Todas las peticiones de supertest salen de la misma IP: una e2e que crea más de 20 pedidos web (el límite por defecto) sube `WEB_ORDER_LIMIT` con `startApp({ env })`. `test/orders/orders-sql.ts` tiene `insertCustomer` e `insertOrderVariant`. `test/docs/dbml.e2e-spec.ts` compara `docs/database.dbml` con la base para `stock_commands`, `stock_reservations`, `customers`, `orders`, `order_lines` y `carts`.
+- **Recorrido de venta:** los pasos 1 a 6 de la línea de venta del dueño. La clienta arma y confirma el pedido en la tienda, paga por WhatsApp y una persona confirma el pago en el panel.
+- **Línea del pedido:** cada producto del pedido, con su variante y sus pares.
+- **Pares:** lo que la clienta aparta. En la API el campo se llama `units`; en el texto se dice «pares».
+- **Pedido web:** el que crea la tienda, con origen `WEB`. **Pedido del personal:** el que crea una persona por `POST /orders`, con origen `STAFF`.
+- **Código:** el texto `A-0012` que sale del número del pedido (D1).
+- **Vista pública:** lo que responden `POST /public/orders` y `GET /public/orders/:id` (D5). Se arma por **lista blanca**: se copia campo por campo solo lo permitido.
+- **Enlace secreto:** la URL `/pedido/<id>` de la tienda, donde `<id>` es el uuid del pedido.
+- **Reglas de compra:** lo que responde `GET /public/checkout-rules` (D6).
+- **Línea descrita:** una línea del pedido con el nombre del producto, su `slug`, la talla, el color y la foto principal (D9).
+- **Tope de pares por teléfono:** como máximo 2 pares apartados a la vez por clienta (valor por defecto de `ORDER_MAX_PAIRS_PER_CUSTOMER`).
+- **Tope global de la web:** como máximo 200 pares apartados sin pago por pedidos web a la vez (valor por defecto de `WEB_HOLD_PAIRS_LIMIT`, D4).
+- **Proxy:** el Traefik de Coolify que recibe las peticiones de internet y las pasa a la tienda.
+- **Live:** una transmisión en vivo de venta, donde muchas clientas piden a la vez.
+
+### Estado verificado del código
+
+Comprobado el 2026-12-08. Las rutas van desde la raíz del repositorio.
+
+- **Crear un pedido.** `services/api/src/orders/application/use-cases/place-order.use-case.ts` valida (`validatePlaceOrder`, en `services/api/src/orders/application/support/order-request.ts`), repite por clave antes de leer precios, registra a la clienta (`CustomerDirectoryPort.register`), lee precios con `CatalogPricingPort.price` y crea con `OrdersRepository.create`. El tope se pasa como `pairLimit: command.source === 'AGENT' ? this.settings.maxPairsPerCustomer : null`. Una variante ausente o no publicada da 422 en `lines[i].variantId` con «La variante no existe o no está disponible»; una repetida da 422 en el mismo campo con «La variante está repetida».
+- **Guardar un pedido.** `TypeOrmOrdersRepository.create` (`services/api/src/orders/infrastructure/persistence/typeorm-orders.repository.ts`) hace todo en una transacción: busca la clave, revisa `guard.pairLimit`, consume el código de carrito e inserta. `CreateGuard` está en `services/api/src/orders/domain/orders.repository.port.ts`.
+- **Valores y base.** `ORDER_SOURCES = ['AGENT', 'STAFF'] as const` en `services/api/src/orders/domain/value-objects/order-values.ts`, que también tiene `ATTENTION_REASONS` (nueve motivos). `CK_orders_source` repite la lista en `services/api/src/shared/infrastructure/database/migrations/1794900000003-CreateOrders.ts`; `orders.source` es `varchar(5)`. `orders.number` es `bigint GENERATED ALWAYS AS IDENTITY` y puede tener huecos.
+- **Resultados.** `OrderResult` y `toOrderResult` (`services/api/src/orders/application/dtos/order.dtos.ts`) no llevan nombres ni teléfono; cada línea lleva `lineNo`, `variantId`, `sku`, `units`, `priceCents`, `status`, `reservationStatus`, `expiresAt` y `frozenUntil`. El controlador suma el contacto y arma `OrderResponseDto` en `services/api/src/orders/infrastructure/http/orders.dto.ts`, donde viven `createStatusCode(result: PlaceOrderResult)` (201 nuevo, 200 repetido, 202 en tránsito) y `confirmStatusCode`. `services/api/src/orders/application/use-cases/order-results-whitelist.spec.ts` busca en los resultados las claves `phone`, `name`, `customerName`, `customerPhone` y `recipientName`.
+- **Rutas.** `POST /orders`, `GET /orders/:id`, `POST /orders/:id/confirm-payment` y `POST /orders/:id/cancel` en `services/api/src/orders/infrastructure/http/orders.controller.ts`; ahí está `seesAllOrders(user)`, que pasa `onlyPaid` para Despacho. No hay lista. `POST /public/carts` es la única ruta pública del contexto. `isOrderId` está en `services/api/src/orders/application/use-cases/reconcile-order.use-case.ts` y `OrderReservationsPort.listByHolder` en `services/api/src/orders/application/ports/order-reservations.port.ts`.
+- **Límites por IP.** `services/api/src/shared/infrastructure/http/throttling.module.ts` registra `login` y `cart-issue` en una fábrica anónima dentro de `forRootAsync`. `CartIssueThrottlerGuard` sobrescribe `getTracker` y `handleRequest` para contar solo el suyo. `TRUST_PROXY` (por defecto `loopback`) fija `trust proxy` de Express.
+- **Configuración del pedido.** `OrderSettings` (`services/api/src/orders/application/ports/order-settings.ts`) no trae `RESERVATION_TTL_SECONDS`. Once pruebas unitarias y `services/api/test/orders/orders-wiring.e2e-spec.ts` arman un `OrderSettings` literal.
+- **Catálogo público.** No expone ids de variante; por variante da `size`, `color`, `sku`, `price` y `availability`. `product_variants.sku` es `citext` y único. Las variantes no se borran: se desactivan. La foto principal es la primera de `product_photos` cuya imagen existe y está publicada. La tienda ya sirve las fotos en `/m/<id>/<formato>-<rev>.<ext>` (`apps/shop/src/pages/m/` y `apps/shop/src/lib/media-proxy.ts`).
+- **Tienda.** `apps/shop` llama a la API solo desde su servidor, con caché de 15 s para el catálogo y los ajustes. Ya existen `whatsappLink` (`apps/shop/src/lib/whatsapp.ts`) y `formatBs` (`apps/shop/src/lib/format.ts`, recibe un decimal como `"280.00"` y da «Bs 280,00»). `apps/shop/src/middleware.ts` guarda el `ref` de la visita. El pie dice «No guardamos datos personales.». `robots.txt` sale de `buildRobots` (`apps/shop/src/lib/sitemap.ts`) y lo prueba `apps/shop/src/pages/discovery.test.ts`. Las pruebas son de vitest; la tienda no tiene Playwright. `apps/shop/eslint.config.mjs` declara `process` solo para `*.config.{js,mjs,ts}` y activa `no-undef` en los `.mjs`.
+- **Astro 7.4.8.** Sin bloque `security`, `allowedDomains` es `[]`. La protección de origen deja pasar un formulario con `Sec-Fetch-Site: same-origin`; sin esa cabecera, rechaza con 403 solo si llega un `Origin` distinto del de la URL. Con `allowedDomains` vacío, la URL se arma con `localhost` y detrás del proxy el `Origin` del sitio no coincide. Cuando el `Host` coincide con `allowedDomains`, `clientAddress` toma el valor de la **izquierda** de `X-Forwarded-For` (`apps/shop/node_modules/astro/dist/core/app/node.js`, líneas 61 y 107), que lo escribe la clienta.
+- **Panel.** El navegador habla solo con el panel por el proxy `apps/admin/src/pages/api/[...path].ts`, cuya regla `allowed` usa `ALLOWED`, `isSettings` e `isMedia`. Los permisos están en `apps/admin/src/lib/session.ts`. `apps/admin/src/layouts/AdminLayout.astro` arma el menú y la variable `readOnly`. No existen todavía el icono `receipt` (`apps/admin/src/lib/icons.ts`) ni un componente de diálogo de confirmación; `apps/admin/src/components/MovementSheet.tsx` usa `<dialog>`. Ningún archivo del panel sondea una lista con `visibilitychange`.
+- **Pruebas de la API.** `useTestDatabase` deja `ORDER_SETTLE_WAIT_MS=0` y apaga la cola de stock y el despachador de eventos, así que crear responde 202 y la prueba avanza con `drainAll`. Todas las peticiones de supertest salen de la misma IP.
 
 ## Goals / Non-Goals
 
 **Goals:**
-- Cada paso de la línea de venta es una acción del sistema con su ruta: crear el pedido, leerlo, buscarlo, confirmar el pago y cancelar. Un bot podrá hacer lo mismo que hoy hace una persona.
-- El pedido web reutiliza entero el camino de `POST /orders`: no hay una segunda forma de crear, reservar ni esperar.
-- Ningún dato personal sale por una ruta pública. La vista pública se arma por lista blanca.
+- Las rutas de crear, leer, buscar, confirmar el pago y cancelar quedan disponibles para que un bot las use después.
+- El pedido web reutiliza entero el camino de `POST /orders`: no hay una segunda forma de crear, apartar ni esperar.
+- Ningún dato personal sale por una ruta pública.
+- Nadie puede apartar sin pagar más pares de los que fija el tope global de la web.
 - La tienda y el panel funcionan en el teléfono; la tienda, también sin JavaScript.
 - La lista, la búsqueda y las descripciones hacen un número fijo de consultas por petición.
 
 **Non-Goals:**
 - Búsqueda sin acentos o por similitud; índices de texto.
-- Más de una instancia de la API (el límite por IP vive en memoria, como `login` y `cart-issue`).
-- Notificar al panel en vivo (se sondea cada 15 s).
+- Más de una instancia de la API (los límites por IP viven en memoria, como `login` y `cart-issue`).
+- Avisar al panel en vivo: la lista se vuelve a pedir cada 15 s.
 - Cambiar `cart-codes` o el flujo del agente.
+- Retener los pares de un pedido con el pago anotado (`paid-order-hold`).
+
+**Diferencias con la hoja de ruta anterior.** La hoja de ruta se reescribe en esta misma ronda, en otro encargo. Respecto de la versión anterior:
+- el pedido nace en la tienda cuando la clienta confirma, no cuando el agente lee un código de carrito; el chat sirve para pagar y `cart-codes` queda para el agente;
+- el carrito y el botón eran de `shop-storefront-v2` (bloque 3) y la lista de pedidos de `admin-orders-crm` (bloque 4); este plan los adelanta y el resto de esos planes sigue con su dueño;
+- `GET /public/checkout-rules` lleva también `maxLines` (D6).
+
+## Arquitectura propuesta
+
+Recorrido de un pedido web:
+
+1. La clienta elige talla y toca «Agregar al carrito». La tienda guarda la línea en su cookie `carrito` y la lleva a `/carrito`.
+2. Escribe su nombre y su WhatsApp, elige recojo y toca «Confirmar pedido». La tienda llama a `POST /public/orders` con una clave de idempotencia y la IP de la clienta. La API resuelve los SKU, revisa los topes, aparta los pares y responde con el pedido y su código. La tienda la lleva a `/pedido/<id>`.
+3. La clienta toca «Pagar por WhatsApp» y se abre el chat con `Pedido A-0012…`.
+4. Atención abre «Pedidos» en el panel y ve el pedido en la pestaña «Esperando pago», o lo busca por `a12`, por el teléfono o por «sandalia». Revisa el total y le pasa los datos para pagar por el chat.
+5. La clienta paga fuera del sistema.
+6. Atención toca «Confirmar pago». El pedido pasa a `PAID` y la página de la clienta dice «Pagado».
+
+Piezas nuevas, por proyecto:
+
+- **API:** el código del pedido (D1), el origen `WEB` (D2), el caso de uso del pedido web (D3), el tope global (D4), la vista pública (D5), las reglas de compra (D6), tres límites por IP (D7), las líneas descritas (D9), la lista del personal (D10) y las respuestas del personal con código y líneas (D11).
+- **Tienda:** la IP de la clienta (D8), el carrito, `/carrito`, `/pedido/<id>` y la comprobación detrás del proxy (D12).
+- **Panel:** la pantalla «Pedidos» con su detalle (D13).
 
 ## Decisions
 
 ### D1. El código sale del número
 
-`OrderCode` es un objeto de valor de `services/api/src/orders/domain/value-objects/order-code.vo.ts`, sin dependencias:
+`OrderCode` es un objeto de valor del dominio, sin dependencias. La serie avanza como las columnas de una hoja de cálculo: `A` a `Z` sin `I` ni `O` (24 letras), después `AA`, `AB`… hasta `ZZ`, y después tres letras. Cada serie tiene las posiciones `0001` a `9999`. Al leer se aceptan solo 1 o 2 letras y de 1 a 4 dígitos, sin importar mayúsculas, espacios, guion ni ceros a la izquierda: `a12` es `A-0012`. Toda respuesta de pedido lleva `code`.
 
-- `OrderCode.fromNumber(n)`: con `k = floor((n - 1) / 9999)` y `posición = ((n - 1) mod 9999) + 1`. El alfabeto es `ABCDEFGHJKLMNPQRSTUVWXYZ` (24 letras, sin `I` ni `O`). La serie `k` se escribe en numeración biyectiva de base 24: de 0 a 23 una letra, de 24 a 599 dos (`AA` es 24), de 600 en adelante tres. La posición va con 4 dígitos y un guion: `A-0001`. `n` menor que 1 lanza un error de dominio.
-- `OrderCode.parse(texto)`: recorta, pasa a mayúsculas y quita espacios y guiones; acepta `^([A-HJ-NP-Z]{1,2})(\d{1,4})$` con posición de 1 a 9999. Devuelve el código o `null`. `toNumber()` invierte la fórmula: `k * 9999 + posición`.
-- `toString()` da el texto con guion; `position` da la posición.
+Por qué: `number` ya es único, creciente y legible; el código es una función de él, sin migración, sin secuencia por letra y sin carreras.
 
-Por qué del número y no una columna: `number` ya es único, creciente y legible; el código es una función pura de él, sin migración, sin secuencia por letra y sin carreras. Alternativa descartada: una columna `code` con su propia secuencia, que obliga a migrar, a rellenar y a mantener dos identificadores en sincronía.
+Por qué solo 1 o 2 letras al leer: los SKU empiezan con 3 letras (`BOT-38`) y se leerían como un código. Dos letras cubren casi 6 millones de pedidos. Después de `ZZ-9999` el código sigue con tres letras y se busca como texto (lo dice el spec `order-codes`).
 
-Por qué solo 1 o 2 letras al leer: los SKU son `XXX-TALLA[-COL]` (`SkuGenerator`), con un prefijo de 3 letras; un SKU sin color como `BOT-38` se leería como el código `BOT-0038`. Con dos letras como máximo se cubren 600 series (5 999 400 pedidos) y un texto de tres letras siempre se busca como texto. El formato sigue con tres letras más allá de `ZZ-9999`; esos códigos no se pueden buscar por código (Risks).
+Alternativa descartada: una columna `code` con su propia secuencia, que obliga a migrar, a rellenar y a mantener dos identificadores. Alternativa descartada: lanzar un error después de `ZZ-9999`, que impediría crear y leer pedidos; tres letras siguen funcionando.
 
-`toOrderResult` suma `code: OrderCode.fromNumber(order.number).toString()`. Así lo llevan todas las respuestas del personal sin tocar los casos de uso.
+### D2. Origen `WEB` y tope de pares por teléfono
 
-### D2. Origen `WEB` y tope de pares
+- `ORDER_SOURCES` pasa a `['AGENT', 'STAFF', 'WEB']`. Una migración amplía `CK_orders_source`; su vuelta atrás se niega a correr si hay pedidos `WEB`.
+- El tope de pares por teléfono vale para todo origen salvo `STAFF`: `pairLimit: command.source === 'STAFF' ? null : this.settings.maxPairsPerCustomer`.
+- `createdBy` de un pedido web es nulo, como el del agente.
 
-- `ORDER_SOURCES` pasa a `['AGENT', 'STAFF', 'WEB']`. Se agrega `PAIR_CAPPED_SOURCES = ['AGENT', 'WEB']` y la función pura `isPairCapped(source)` en el mismo archivo. `PlaceOrderUseCase` usa `pairLimit: isPairCapped(command.source) ? … : null`.
-- La migración `services/api/src/shared/infrastructure/database/migrations/1795000000001-AddWebOrderSource.ts` reemplaza `CK_orders_source` por `CHECK ("source" IN ('AGENT','STAFF','WEB'))`. Su `down` cuenta los pedidos `WEB` y, si hay alguno, lanza un error que lo dice; si no, vuelve a la restricción anterior.
-- `createdBy` de un pedido `WEB` es nulo, como el del agente.
+Por qué un origen nuevo: la vista pública solo muestra pedidos `WEB`, y el tope global (D4) cuenta solo esos.
 
-### D3. El pedido de la tienda delega en el pedido de siempre
+Alternativa descartada: reutilizar `AGENT` para la tienda; mezclaría los pedidos del bot con los de la tienda en la vista pública y en el tope global. Alternativa descartada: una constante `PAIR_CAPPED_SOURCES` con su función `isPairCapped`; para una sola condición basta comparar con `STAFF`.
 
-`PlaceWebOrderUseCase` (aplicación, `orders/application/use-cases/place-web-order.use-case.ts`) recibe `PlaceWebOrderCommand` (`orders/application/dtos/web-order.dtos.ts`):
+### D3. El pedido web delega en el pedido del personal
 
-```ts
-interface PlaceWebOrderCommand {
-  readonly customer: { readonly phone: string; readonly name: string | null };
-  readonly lines: readonly { readonly sku: string; readonly units: number }[];
-  readonly deliveryMode: string;
-  readonly ref: string | null;
-  readonly idempotencyKey: string | null;
+`PlaceWebOrderUseCase` recibe `PlaceWebOrderCommand` (`customer { phone, name }`, `lines [{ sku, units }]`, `deliveryMode`, `ref`, `idempotencyKey`) y sigue cinco pasos, cada uno en una función privada:
+
+1. **Nombre.** Limpia el nombre: quita los caracteres de control y los de dirección del texto (los que invierten la escritura), junta los saltos de línea y los espacios seguidos en un espacio, y recorta. Vacío o de más de 80 caracteres da 422 en `customer.name` («Escribe tu nombre (hasta 80 caracteres)»). Va primero para que un pedido sin nombre no registre a nadie.
+2. **SKU.** Un SKU repetido, sin importar mayúsculas, da 422 en la segunda línea (`lines[i].sku`, «Ese producto está repetido»). Después resuelve los SKU con `CatalogPricingPort.variantIdsBySku`, que devuelve el id de **toda variante que exista**, activa o no, publicada o no. Un SKU que no existe da 422 en `lines[i].sku` («Ese producto ya no existe»).
+3. **Delegar.** Llama a `PlaceOrderUseCase.execute` con origen `WEB`, las líneas con su `variantId`, el nombre limpio como nombre de la clienta y como nombre de quien recibe, el `ref`, la clave y `createdBy` nulo.
+4. **Renombrar el campo.** Si el delegado lanza `FieldValidationError`, cada campo `lines[i].variantId` pasa a `lines[i].sku` con «Ese producto no está disponible». Como el paso 2 ya rechazó los repetidos, ese campo solo puede venir de una variante inactiva o no publicada. Los demás campos y los demás errores salen tal cual.
+5. **Vista pública.** Arma la vista del pedido (D5) y devuelve `{ order, replayed }`.
+
+Por qué se resuelve la existencia y no la publicación: `PlaceOrderUseCase` repite por clave antes de leer precios. Si el paso 2 rechazara un SKU no publicado, el reintento de un pedido ya creado cuyo producto se despublicó daría 422 en lugar del pedido original. Un SKU que existe siempre da la misma variante, así que la huella de la clave es la misma con cualquier mayúscula.
+
+Por qué ampliar `CatalogPricingPort`: la lectura es de las mismas tablas y con el mismo adaptador (`SqlCatalogPricing`); un puerto aparte duplicaría fake, contrato y cableado.
+
+Alternativa descartada: que `PlaceOrderCommand` acepte SKU; mezcla dos formas de nombrar la variante en el comando común y cambia la huella de los pedidos existentes. Alternativa descartada: distinguir «repetido» de «no disponible» por el texto del mensaje del delegado; se rompe si alguien cambia ese texto. Alternativa descartada: que el catálogo público exponga el id de cada variante para no resolver por SKU; el catálogo público no expone ids internos y cambiarlo abre sus specs (decisión del dueño, 2026-12-08).
+
+### D4. Tope global de pares apartados desde la web
+
+Regla nueva del dueño (2026-12-08). Como máximo `WEB_HOLD_PAIRS_LIMIT` pares (200 por defecto, entero de 1 a 10000) apartados sin pago por pedidos web a la vez. Cuentan los pares de los pedidos `WEB` en `RESERVING` y `RESERVED`.
+
+- `CreateGuard` suma `webHoldLimit: number | null`. `PlaceOrderUseCase` lo llena solo para el origen `WEB`.
+- `OrdersRepository.create` lo revisa dentro de su transacción, **después** de buscar la clave y antes de insertar: si los pares contados más los del pedido nuevo superan el tope, lanza `WebHoldLimitReachedError` (409 `WEB_HOLD_LIMIT_REACHED`) y no crea nada. Así un reintento con la misma clave devuelve su pedido aunque el tope esté lleno.
+- La tienda responde a ese 409 con «Hay muchos pedidos en este momento. Intenta en unos minutos o escríbenos por WhatsApp» y el enlace al chat de la tienda.
+- `OrderDeskReader.webHold()` cuenta los mismos pares y pedidos. `GET /orders` los entrega a Atención y Gerente, y el panel muestra «Apartados sin pago desde la web: X de N pares, en Y pedidos».
+
+Es un tope blando: la cuenta no bloquea a los demás pedidos, así que dos pedidos simultáneos pueden pasarlo por pocos pares (Risks).
+
+Por qué: el tope por teléfono no frena a quien inventa teléfonos, y el límite por IP no frena a quien cambia de IP. El tope global protege el stock sin depender de ninguno de los dos.
+
+Alternativa descartada: revisar el tope en `PlaceWebOrderUseCase` antes de delegar; rechazaría el reintento de un pedido ya creado. Alternativa descartada: un candado que serialice todos los pedidos web para que el tope sea exacto; frena las ventas de un Live por unos pocos pares. Alternativa descartada: un tope por SKU; obliga a una regla por producto que el dueño no pidió.
+
+### D5. Vista pública del pedido
+
+La vista pública lleva solo estas claves, copiadas una por una:
+
+```json
+{
+  "id": "3f6c…",
+  "code": "A-0012",
+  "status": "RESERVED",
+  "deliveryMode": "PICKUP",
+  "totalCents": 28000,
+  "expiresAt": "2026-12-08T19:40:00.000Z",
+  "createdAt": "2026-12-08T19:10:00.000Z",
+  "lines": [
+    {
+      "lineNo": 1, "productName": "Sandalia Mia", "slug": "sandalia-mia", "size": "37",
+      "color": "Beige", "sku": "SAN-37-BEI", "units": 1, "priceCents": 28000, "status": "ACTIVE",
+      "photo": { "alt": "Sandalia Mia beige", "thumb": "/m/<id>/thumb-3.webp", "card": "/m/<id>/card-3.webp" }
+    }
+  ]
 }
 ```
 
-Pasos, cada uno en una función privada:
+- `expiresAt` es el menor vencimiento de las reservas `ACTIVE` del pedido, o null.
+- `GetPublicOrderUseCase` lee el pedido; si el id no es uuid, no existe o no es `WEB`, responde 404 `ORDER_NOT_FOUND` **sin leer reservas ni descripciones**. Solo para un pedido web lee sus reservas y sus descripciones.
+- `GET /public/orders/:id` responde con `Cache-Control: no-store` y tiene su propio límite por IP (D7).
+- El controlador devuelve la vista tal cual; no hay una función aparte para la respuesta HTTP.
 
-1. **Nombre.** Recorta `customer.name`; nulo, vacío o de más de 80 caracteres lanza `FieldValidationError` en `customer.name` («Escribe tu nombre (hasta 80 caracteres)»). Va antes que todo para que un pedido sin nombre no registre a nadie.
-2. **SKU a variante.** Llama a `CatalogPricingPort.variantIdsBySku(skus)`, que devuelve un `Map` de SKU en minúsculas a id de variante para **toda variante que exista**, activa o no, publicada o no. Un SKU ausente da `FieldValidationError` con un problema por cada `lines[i].sku` («Ese producto ya no existe»). Ninguna llamada antes de este paso registra a la clienta.
-3. **Delegar.** Llama a `PlaceOrderUseCase.execute` con `source: 'WEB'`, `cartCode: null`, las líneas ya con `variantId`, `customer: { phone, name }` (el nombre recortado), `recipientName` igual a ese nombre, `ref`, la clave y `createdBy: null`.
-4. **Traducir errores de línea.** Si el delegado lanza `FieldValidationError`, cada campo `lines[i].variantId` pasa a `lines[i].sku`, con el mensaje «Ese producto no está disponible» o, si es repetido, «Ese producto está repetido». Los demás campos pasan iguales. Un error que no es `FieldValidationError` sale tal cual.
-5. **Vista pública.** Con el `OrderResult` del delegado arma la vista con `toPublicOrder` (D4) y devuelve `{ order: PublicOrderResult, replayed }`.
+Por qué el id es el enlace secreto: es un uuid v4 (122 bits al azar, imposible de adivinar) que ya existe y no se muestra en ningún otro lugar público. El código no sirve de enlace: es correlativo. Solo los pedidos web son públicos porque los demás nunca se entregaron a la clienta por un enlace. El enlace no se puede revocar (Risks).
 
-Por qué se resuelve la existencia y no la publicación: `PlaceOrderUseCase` repite por clave antes de leer precios. Si el paso 2 rechazara un SKU no publicado, el reintento de un pedido ya creado cuyo producto se despublicó daría 422 en lugar del pedido original. Resolviendo solo la existencia, la publicación la decide el delegado después de la repetición, como en `POST /orders`. Como un SKU existente siempre da la misma variante, la huella de idempotencia es la misma con cualquier mayúscula.
+Por qué la foto tiene otra forma que en el panel: la tienda sirve las fotos en `/m/…` y el panel en `/api/public/media/…`. La vista pública ya trae la URL de la tienda; el panel recibe el id y la revisión y arma la suya con `variantUrl`.
 
-Por qué ampliar `CatalogPricingPort` y no un puerto nuevo: la lectura es de las mismas tablas, del mismo contexto consumidor y con el mismo adaptador (`SqlCatalogPricing`, una consulta `WHERE lower(v.sku) = ANY($1)` sobre `citext`); un puerto aparte duplicaría fake, contrato y cableado. Alternativa descartada: que `PlaceOrderCommand` acepte SKU, que mezcla dos formas de nombrar la variante en el comando común y cambia la huella de los pedidos existentes.
+Alternativa descartada: un token aparte guardado en el pedido; obliga a una columna, a su índice y a guardarlo en la tienda igual que el id. Alternativa descartada: una sola forma de foto (`{ id, revision, alt }`) para los dos; la tienda tendría que conocer el formato de sus URL en dos lugares.
 
-`CatalogPricingPort` queda:
+### D6. Reglas de compra
 
-```ts
-interface CatalogPricingPort {
-  price(variantIds: string[]): Promise<Map<string, VariantPricing>>;
-  // SKU en minúsculas → id de la variante, para toda variante que exista (activa o no). Sin N+1.
-  variantIdsBySku(skus: string[]): Promise<Map<string, string>>;
-}
-```
+`GetCheckoutRulesUseCase` devuelve `{ maxPairs, maxLines, holdSeconds }` desde `OrderSettings`, que suma `holdSeconds` (de `RESERVATION_TTL_SECONDS`). `GET /public/checkout-rules` lo responde con la misma caché pública de 15 s que el catálogo.
 
-### D4. Vista pública del pedido
+`maxLines` va porque la tienda necesita `CART_MAX_LINES` para limitar el carrito y solo la API lo conoce. Los pares se limitan con `maxPairs`, el tope por teléfono, que en la web siempre manda porque además cuenta los pares que la clienta ya tiene apartados.
 
-- `PublicOrderResult` y `PublicOrderLineResult` (`orders/application/dtos/public-order.dtos.ts`) tienen exactamente las claves del spec `web-checkout` («The public order view carries no personal data»). `photo` es `{ alt, thumb, card } | null`, con las direcciones de la tienda (`/m/<id>/thumb-<rev>.webp` y `/m/<id>/card-<rev>.webp`); la función `publicPhoto(ref)` vive en `orders/application/support/public-photo.ts`, porque `orders` no importa código de `catalog` fuera de un adaptador.
-- `toPublicOrder(order: OrderResult, descriptions)` copia campo por campo (lista blanca), calcula `expiresAt` con `earliestActiveExpiry(order.lines)` (el menor `expiresAt` de las líneas con `reservationStatus` `ACTIVE`, o null) y describe cada línea. Una prueba compara las claves con la lista permitida, como hace el catálogo.
-- `GetPublicOrderUseCase` (aplicación) recibe `{ orderId }`: un id que no es uuid (`isOrderId`), que no existe o cuyo origen no es `WEB` lanza `OrderNotFoundError`; si no, lee las reservas con `OrderReservationsPort.listByHolder`, arma el `OrderResult` con `toOrderResult`, pide las descripciones y devuelve `toPublicOrder`. No escribe nada.
-- `PublicOrdersController` (`orders/infrastructure/http/public-orders.controller.ts`, ruta `public/orders`): `POST` con `@Public()`, `@UseGuards(WebOrderThrottlerGuard)`, el esquema de forma `createWebOrderSchema` y el código de `createStatusCode`; `GET :id` con `@Public()` y `Cache-Control: no-store`. El esquema solo valida tipos (`customer.phone` y `customer.name` texto o nulo, `lines` lista de `{ sku: string, units: number entero }`, `deliveryMode` texto, `ref` texto o nulo); todo lo demás es 422 del caso de uso, como en `POST /orders`.
+Por qué una ruta y no copiar los valores en la tienda: si el dueño cambia el tope o la duración, la tienda lo dice sin desplegarse otra vez.
 
-Por qué el id es el enlace secreto: es un uuid v4 (122 bits aleatorios) que ya existe y no se muestra en ningún otro lugar público; un token aparte obligaría a una columna, a su índice y a guardarlo en la tienda igual que el id. El código no sirve de enlace: es correlativo. Solo los pedidos `WEB` son públicos porque los demás nunca se entregaron a la clienta por un enlace.
+Alternativa descartada: un controlador que lea `OrderSettings` sin caso de uso; la API pasa siempre por un caso de uso (`services/api/ARCHITECTURE.md` §11). Alternativa descartada: sumar los tres valores a `GET /store-settings`; ese es el contexto `settings` y tendría que leer la configuración de `orders`.
 
-### D5. Reglas de compra
+### D7. Límites por IP de la API
 
-`OrderSettings` suma `holdSeconds` (de `RESERVATION_TTL_SECONDS`). `GetCheckoutRulesUseCase` (aplicación) devuelve `{ maxPairs: maxPairsPerCustomer, maxLines: cartMaxLines, holdSeconds }`. `PublicCheckoutRulesController` (`public/checkout-rules`, `@Public()`) responde con `sendCacheableJson`.
+Tres throttlers nuevos en `throttling.module.ts`. La fábrica de la lista se extrae a una función exportada `throttlerOptions(config)` para poder probarla.
 
-`maxLines` se suma a las reglas porque la tienda necesita `CART_MAX_LINES` para limitar el carrito sin repetir el valor, y la API es la única que lo conoce. Las unidades se limitan con `maxPairs`, que en la web siempre es el tope que manda (cuenta además los pares abiertos de la clienta). Si alguien configura `CART_MAX_UNITS` por debajo de `ORDER_MAX_PAIRS_PER_CUSTOMER`, la API responde 422 en `lines` y la tienda lo muestra (D10).
+| Throttler | Cuenta | Valor | Guard |
+|---|---|---|---|
+| `web-order` | `POST /public/orders` con IP de la clienta, por IP | `WEB_ORDER_LIMIT` (20) en `WEB_ORDER_WINDOW_SECONDS` (600) | `WebOrderThrottlerGuard` |
+| `web-order-no-ip` | `POST /public/orders` sin IP de la clienta, todas juntas | constante 200 en `WEB_ORDER_WINDOW_SECONDS` | `WebOrderThrottlerGuard` |
+| `web-order-read` | `GET /public/orders/:id` con IP de la clienta, por IP | constante 120 en 60 s | `PublicOrderReadThrottlerGuard` |
 
-### D6. Límite por IP de la web
+- **Con o sin IP.** La tienda manda `X-Forwarded-For` solo cuando conoce la IP de la clienta (D8), y la API la toma solo si llega de una dirección de `TRUST_PROXY`. Si la petición no trae `X-Forwarded-For`, el guard la cuenta en `web-order-no-ip` y escribe un aviso en el registro («Pedido web sin IP de la clienta: revisa el proxy y TRUST_PROXY»), sin datos de la clienta. Sin IP la lectura no se limita.
+- **Todo envío cuenta,** también los que terminan en 422 o 409: frena a quien prueba SKU o teléfonos.
+- **El límite por IP es solo para quien compra sin cuenta.** Es decisión del dueño (2026-12-08, `review/ronda-1/contexto_revisores.md`, «Reglas del dueño»). Hoy no hay cuentas de clienta, así que todo pedido web cuenta. `customer-accounts` le dará a la clienta con sesión un cupo por cuenta. Esta regla se escribe solo aquí; el resto del plan remite a D7.
 
-- `throttling.module.ts` suma `WEB_ORDER_THROTTLER_NAME = 'web-order'` con `ttl: WEB_ORDER_WINDOW_SECONDS * 1000` y `limit: WEB_ORDER_LIMIT`.
-- `WebOrderThrottlerGuard` (`orders/infrastructure/http/web-order-throttler.guard.ts`) copia la forma de `CartIssueThrottlerGuard`: `getTracker` da `web-order:<request.ip>` y `handleRequest` deja pasar todo throttler que no sea `web-order`. Cuenta toda petición a `POST /public/orders`, también las que terminan en 422 o 409: frena también a quien prueba SKU o teléfonos.
-- `request.ip` es la IP de la clienta solo si la petición llega desde una dirección de `TRUST_PROXY`. En producción la tienda llama a la API por la red interna, así que `TRUST_PROXY` debe incluir la dirección o la subred del contenedor de la tienda (Migration Plan). Las variables entran a `env.schema.ts` con `WEB_ORDER_LIMIT: z.coerce.number().int().min(1).max(1000).default(20)` y `WEB_ORDER_WINDOW_SECONDS: …min(1).max(86400).default(600)`.
-- **El límite es de la compra sin cuenta** (decisión del dueño, 2026-12-08: «el límite por IP solo aplica para las anónimas», y la tienda debe animar a crear una cuenta). Hoy no existen cuentas de clienta, solo del personal, así que toda petición a `POST /public/orders` es anónima y cuenta para el límite. Cuando existan (`customer-accounts`), el pedido de una clienta con sesión no cuenta para el límite por IP: ese change le da un cupo propio por cuenta en el mismo guard. Mientras tanto el valor por defecto se queda en 20, porque todas las clientas reales compran sin cuenta.
+Por qué sin IP no se rechaza: un proxy mal configurado no puede frenar todas las ventas, y el tope global (D4) ya protege el stock (decisión del dueño, 2026-12-08).
 
-### D7. Descripción de las líneas
+Alternativa descartada: rechazar el pedido sin IP con un mensaje; un error de configuración pararía la tienda. Alternativa descartada: contar los pedidos sin IP en el cupo de la IP de la tienda; 20 pedidos en 10 minutos frenarían toda la tienda. Alternativa descartada: frenar solo con el tope por teléfono, que no frena a quien inventa teléfonos. Alternativa descartada: hacer configurables los valores de `web-order-no-ip` y `web-order-read`; son redes de seguridad y no hace falta tocarlas.
 
-`LineDescriptionsPort` (aplicación, `orders/application/ports/line-descriptions.port.ts`):
+### D8. La IP de la clienta en la tienda
 
-```ts
-interface LineDescription {
-  variantId: string;
-  productName: string;
-  slug: string;
-  size: string;
-  color: string | null;
-  photo: { id: string; revision: number; alt: string } | null;
-}
-interface LineDescriptionsPort {
-  // Una sola consulta para todo el lote; un id desconocido no está en el mapa.
-  describe(variantIds: readonly string[]): Promise<Map<string, LineDescription>>;
-}
-export const LINE_DESCRIPTIONS = Symbol('LineDescriptionsPort');
-```
+- La tienda está detrás de un solo proxy, que agrega al final de `X-Forwarded-For` la IP desde la que recibió la petición. La tienda toma ese **último** valor. Sin la cabecera, toma la dirección del socket, que es el caso del desarrollo. Si no puede leer ninguna, la IP es nula.
+- La tienda manda a la API `X-Forwarded-For` con solo esa IP, al crear y al leer un pedido.
+- `astro.config.mjs` declara `security: { checkOrigin: true, allowedDomains }`. `allowedDomains` se arma al construir desde `SITE_URL`: con una URL válida, `[{ protocol: 'https', hostname }]`; sin `SITE_URL`, `[]`; con una inválida, la construcción falla. Nunca lleva `localhost`. El `Dockerfile` recibe `ARG SITE_URL` antes de `pnpm build`.
+- La tienda y la API no publican ningún puerto fuera del proxy (Migration Plan).
 
-- **Implementación:** `SqlLineDescriptions` (`orders/infrastructure/persistence/sql-line-descriptions.ts`), una sola consulta: `product_variants` con `products` y un `LEFT JOIN LATERAL` que toma de `product_photos` la de menor `position` cuya fila de `media_assets` existe con `published = true`. No filtra por activo: un pedido viejo de un producto desactivado sigue descrito. Descarta los ids que no son uuid.
-- **Fake:** `FakeLineDescriptions` (`orders/testing/fake-line-descriptions.ts`), con `seed(description)`.
-- **Contrato:** `lineDescriptionsContract(label, make)` (`orders/testing/line-descriptions.contract.ts`), contra el fake en `orders/testing/fakes.spec.ts` y contra Postgres en `services/api/test/orders/sql-line-descriptions.e2e-spec.ts`. `make()` devuelve `{ port, seed }`; en Postgres, `seed` inserta producto, variante, fotos e imágenes con SQL de prueba. Casos: describe varias variantes; foto de menor posición; la primera imagen borrada o no publicada cede a la siguiente; sin fotos da null; producto y variante inactivos se describen; id desconocido o mal formado no está.
-- **Uso:** `DescribeOrderLinesUseCase` (aplicación) recibe un `OrderResult` (o varios) y devuelve las líneas con su descripción; la usan el controlador del personal (D9), `PlaceWebOrderUseCase`, `GetPublicOrderUseCase` y `ListOrdersUseCase`. Si una variante no tiene descripción (no debería pasar: las variantes no se borran), la línea sale con `productName` igual a su SKU y el resto nulo.
+Por qué el último valor: el primero lo escribe la clienta y lo puede inventar. El último lo escribe el proxy.
 
-Por qué una lectura SQL propia y no `PublicCatalogReader` con `MediaReferencesPort`: el catálogo público lee por `slug`, solo lo publicado y en dos pasos; aquí se lee por id de variante, también lo inactivo, y en una consulta. Sigue el precedente de `SqlCatalogPricing`: SQL de solo lectura sobre tablas de otros contextos desde un adaptador de `orders`, sin importar su código.
+Por qué `allowedDomains`: sin él, detrás del proxy, el `Origin` del sitio no coincide con la URL que arma Astro, y un navegador que manda `Origin` sin `Sec-Fetch-Site` recibe 403 en todo formulario.
 
-### D8. Lista y búsqueda del personal
+Alternativa descartada: usar `Astro.clientAddress`; toma el primer valor, que la clienta puede inventar para agotar el cupo de otra persona o esquivar el suyo. Alternativa descartada: sumar `localhost` a `allowedDomains`; una petición con `Host: localhost` que llegara directo al contenedor se aceptaría. Alternativa descartada: leer `NODE_ENV` para decidir; no está comprobado que valga `production` cuando Astro carga su configuración al construir.
 
-**Clasificar la búsqueda (dominio).** `classifyDeskQuery(raw)` en `orders/domain/desk-query.ts`, función pura:
+### D9. Descripción de las líneas
 
-1. Recorta; vacío o de más de 60 caracteres lanza `InvalidDeskQueryError` (`ValidationError`, campo `q`).
-2. Si `OrderCode.parse` lo acepta: `{ kind: 'code', number }`.
-3. Si, sin espacios, guiones ni `+`, son solo dígitos: de 1 a 4, `{ kind: 'position', position }` (0 da una posición imposible y la lista queda vacía); de 5 o más, `{ kind: 'phone', digits }`.
-4. Si no: `{ kind: 'text', text }`.
+`LineDescriptionsPort.describe(variantIds)` devuelve, en una sola consulta para todo el lote, el nombre del producto, su `slug`, la talla, el color y la foto principal (`{ id, revision, alt } | null`) de cada variante. Un id desconocido o que no es uuid no está en el resultado. Describe también variantes y productos inactivos, porque un pedido viejo sigue mostrándose.
 
-**El puerto (dominio, como `PublicCatalogReader`).** `OrderDeskReader` en `orders/domain/order-desk.reader.port.ts`:
+`DescribeOrderLinesUseCase` junta las variantes de uno o varios pedidos, llama una sola vez al puerto y devuelve un mapa por variante. Una variante sin descripción sale con su SKU como nombre y el resto nulo. Lo usan las respuestas del personal (D11), el pedido web, la vista pública y la lista.
 
-```ts
-type DeskGroup = 'awaiting' | 'attention' | 'paid' | 'all';
-interface DeskFilter {
-  group: DeskGroup;
-  onlyPaid: boolean;
-  search: DeskSearch | null;
-  page: number;      // desde 1
-  pageSize: number;  // 20
-}
-interface DeskRow {
-  id: string; number: number; status: OrderStatus; source: OrderSource;
-  deliveryMode: DeliveryMode; totalCents: number; createdAt: Date;
-  expiresAt: Date | null; attentionReason: AttentionReason | null; paymentClaimedAt: Date | null;
-  customerPhone: string; customerName: string | null; recipientName: string | null;
-  lines: { lineNo: number; variantId: string; sku: string; units: number; priceCents: number; status: LineStatus }[];
-}
-interface OrderDeskReader {
-  list(filter: DeskFilter): Promise<{ rows: DeskRow[]; total: number }>;
-}
-export const ORDER_DESK_READER = Symbol('OrderDeskReader');
-```
+Por qué una lectura SQL propia: el catálogo público lee por `slug`, solo lo publicado y en dos pasos; aquí se lee por id de variante, también lo inactivo, y en una consulta. Sigue el precedente de `SqlCatalogPricing`: SQL de solo lectura sobre tablas de otros contextos desde un adaptador de `orders`.
 
-- **Implementación:** `SqlOrderDeskReader` (`orders/infrastructure/persistence/sql-order-desk.reader.ts`). Dos consultas fijas: una con `count(*) OVER ()` que filtra, ordena por `created_at DESC, number DESC` y pagina los ids; otra que trae esos pedidos con la clienta, sus líneas en `json_agg` y `expiresAt` como `min(sr.expires_at)` de las reservas vigentes (`order_lines.reservation_id`) en `ACTIVE`. Filtros: `awaiting` es `status IN ('RESERVING','RESERVED','CONFIRMING')`, `attention` es `attention_reason IS NOT NULL`, `paid` es `status = 'PAID'`, `all` no filtra; `onlyPaid` suma `status = 'PAID'`. Búsqueda: `code` por `number`; `position` por `((number - 1) % 9999) + 1`; `phone` por `customers.phone LIKE '%' || $digits || '%'`; `text` por `ILIKE … ESCAPE '\'` (con `\`, `%` y `_` escapados en la aplicación del adaptador) sobre `customers.name`, `orders.recipient_name` y, con `EXISTS`, `products.name` y `order_lines.sku` de sus líneas.
-- **Fake:** `InMemoryOrderDeskReader` (`orders/testing/in-memory-order-desk.reader.ts`), con `seed(row, productNames)`; aplica los mismos filtros en memoria.
-- **Contrato:** `orderDeskReaderContract(label, make)` (`orders/testing/order-desk.reader.contract.ts`), partido en `groupCases`, `searchCases` y `pageCases`, contra el fake en un `*.spec.ts` y contra Postgres en `services/api/test/orders/sql-order-desk.reader.e2e-spec.ts`. `make()` devuelve `{ reader, seed }`; en Postgres `seed` inserta clienta, producto, variante, pedido, líneas y reservas con SQL de prueba. Primero van los casos que siembran y leen un pedido; después grupos, búsqueda y páginas.
+Por qué un puerto aparte de la lista (D10): la descripción la usan cuatro lecturas y la lista solo una. Si la lista trajera las líneas ya descritas, el SQL de la foto principal viviría en dos adaptadores.
 
-**El caso de uso (aplicación).** `ListOrdersUseCase` recibe `ListOrdersQuery { group: string | null; q: string | null; page: string | null; onlyPaid: boolean }`. Valida `group` (nulo es `awaiting`, o `all` si hay `q`) y `page` (entero de 1 o más) con `FieldValidationError`; clasifica `q`; llama al lector; describe las líneas de toda la página con una sola llamada a `LineDescriptionsPort`; y devuelve `ListOrdersResult { items, total, page, pageSize }`. Cada ítem lleva `code` y el contacto. Es el resultado de una ruta del personal: el requisito «Use case results carry no personal data» habla de crear, confirmar, cancelar y consultar, y la lista lleva el contacto a propósito, como la respuesta HTTP de `GET /orders/:id`.
+Alternativa descartada: `PublicCatalogReader` con `MediaReferencesPort`; no lee lo inactivo y hace dos consultas. Alternativa descartada: un solo puerto con `list` y `describe`; mezcla una búsqueda de pedidos con una lectura del catálogo, y cada fake tendría que simular las dos.
 
-**La ruta.** `GET /orders` en `OrdersController`, con `@Roles('ATENCION', 'GERENTE', 'DESPACHO')`; `onlyPaid` sale de `seesAllOrders(user)`, como en `GET /orders/:id`. El esquema de la consulta (`listOrdersQuerySchema`) solo valida que sean textos.
+### D10. Lista y búsqueda del personal
 
-Por qué dos consultas y no una vista materializada ni un índice de texto: el negocio vende menos de 5 mil Bs al mes; una búsqueda secuencial sobre miles de pedidos es rápida y la e2e de consultas fijas asegura que no crezca con la página. Se revisa si la lista pasa de 300 ms en el p95 (Risks).
+`GET /orders` responde `{ items, total, page, pageSize, webHold }`, 20 por página, del más nuevo al más viejo.
 
-### D9. Respuestas del personal con código y líneas descritas
+- **Grupos.** `awaiting` son los pedidos `RESERVING`, `RESERVED` y `CONFIRMING`; `attention` los que tienen motivo de atención, en cualquier estado; `paid` los `PAID`; `all` no filtra. Sin `group` y sin `q` el grupo es `awaiting`; sin `group` y con `q`, `all`.
+- **Despacho.** Recibe solo pedidos `PAID`, pida el grupo que pida: con `onlyPaid`, el grupo se ignora y el único filtro de estado es `PAID`. `webHold` es null para Despacho.
+- **Búsqueda.** `q` de 1 a 60 caracteres tras recortar. Hay tres formas: un **código** (lo que `OrderCode` acepta) trae ese pedido; **5 o más dígitos** (sin espacios, guiones ni `+`) traen los pedidos cuyo teléfono los contiene; **cualquier otro texto**, también un número de 1 a 4 dígitos, se busca sin distinguir mayúsculas en el nombre de la clienta, el de quien recibe, el nombre del producto y el SKU de sus líneas. `%` y `_` se buscan como texto.
+- **Cada ítem** lleva `id`, `number`, `code`, `status`, `source`, `totalCents`, `deliveryMode`, `createdAt`, `expiresAt`, `attentionReason`, `paymentClaimedAt`, `contact` (`{ phone, name, recipientName }`) y sus líneas descritas. Es el resultado de una ruta del personal: lleva el contacto a propósito, como `GET /orders/:id`.
+- **`webHold`** es `{ pairs, orders, limit }` (D4).
 
-`OrderResponseDto` pasa a `OrderResult & { contact; lines: DescribedLine[] }`, donde `DescribedLine` es la línea de siempre más `productName`, `slug`, `size`, `color` y `photo` (`{ id, revision } | null`). El controlador llama a `DescribeOrderLinesUseCase` después del caso de uso, igual que llama a `GetOrderContactUseCase`; `toOrderResponse(order, contact, descriptions)` los une. Así los cuatro casos de uso existentes no cambian y sus resultados siguen sin datos personales. El panel arma la dirección de la foto con su `variantUrl` (`/api/public/media/<id>/thumb-<rev>.webp`), por eso la respuesta del personal lleva id y revisión y no la dirección de la tienda.
+`OrderDeskReader` es un puerto de lectura del dominio, como `PublicCatalogReader`. Su adaptador hace dos consultas fijas (los ids de la página con el total, y esos pedidos con su clienta y sus líneas), más una para `webHold`. `ListOrdersUseCase` valida, clasifica la búsqueda, llama al lector y describe todas las líneas de la página con una sola llamada.
 
-### D10. Tienda
+Por qué dos consultas y no una vista materializada ni un índice de texto: el volumen de pedidos de la tienda es de miles, no de millones; una búsqueda secuencial alcanza, y la prueba de consultas fijas asegura que el número de consultas no crece con la página.
 
-**Piezas puras (`apps/shop/src/lib/`), cada una con su prueba:**
+Alternativa descartada: buscar un número de 1 a 4 dígitos como la posición en todas las series (`12` trae `A-0012` y `B-0012`); `a12` ya encuentra el código y la búsqueda por posición sumaba una rama a cada pieza (decisión del dueño, 2026-12-08). Alternativa descartada: ordenar «Esperando pago» por el que vence antes; Atención trabaja desde el chat, donde la clienta da su código o su nombre, y cada fila ya dice cuánto le queda. Alternativa descartada: no dar el contacto a Despacho; lo necesita para coordinar la entrega (decisión del dueño, 2026-12-08).
 
-- `cart.ts`: `CART_COOKIE = 'carrito'`; `readCart(raw)` valida con una función propia (lista de hasta 50 objetos con `slug` y `sku` de texto y `units` entero de 1 a 50) y da `[]` ante cualquier otra cosa; `writeCart(lines)`; `addLine`, `setUnits` y `removeLine` devuelven `{ lines, outcome }` con `outcome` `added`, `over-pairs`, `over-lines` o `unchanged`, según las reglas.
-- `checkout-rules.ts`: lee `GET /public/checkout-rules` con la misma caché de 15 s y el mismo comportamiento ante fallos que `settings.ts`, pero sin valores por defecto: si nunca se pudo leer, devuelve `null` y agregar no cambia el carrito.
-- `phone.ts`: `toE164Bo(raw)` quita espacios, guiones y paréntesis; `^(\+?591)?([67]\d{7})$` da `+591…`; otra cosa da `null`.
-- `client-ip.ts`: `clientIp(read: () => string): string | null`, que devuelve `null` si `read` lanza o da un texto vacío.
-- `orders.ts`: `placeWebOrder(body, key, clientIp: string | null)` (`POST /public/orders` con `Idempotency-Key` y, solo si la IP no es `null`, `X-Forwarded-For`; tiempo máximo de 8 s, que cubre la espera de 5 s de la API) y `getPublicOrder(id)` (sin caché). Devuelven una unión `{ ok: true, status, order } | { ok: false, status, body }` o lanzan `OrdersUnavailableError` si la API no responde.
-- `order-message.ts`: `orderMessage(order)` arma el texto del spec: `Pedido A-0012`, una línea por línea del pedido (`<producto>, talla <talla>[, <color en minúsculas>][ (<n> pares)]`), `Total: <formatBs>` y `Quiero pagar.`.
-- `order-status.ts`: el texto de cada estado y su paso siguiente (spec `shop-checkout`), y `holdUntil(expiresAt)` con `Intl.DateTimeFormat('es-BO', { timeZone: 'America/La_Paz', hour: '2-digit', minute: '2-digit' })`.
+### D11. Respuestas del personal con código y líneas descritas
 
-**Páginas.**
+`OrderResponseDto` pasa a `OrderResult & { contact; lines: DescribedLine[] }`. Cada línea descrita suma `productName`, `slug`, `size`, `color` y `photo` (`{ id, revision } | null`). El controlador llama a `DescribeOrderLinesUseCase` después del caso de uso, igual que hoy llama a `GetOrderContactUseCase`. Así `PlaceOrderUseCase`, `GetOrderUseCase`, `ConfirmPaymentUseCase` y `CancelOrderUseCase` no cambian y sus resultados siguen sin datos personales.
 
-- `src/pages/carrito.astro` atiende `GET` y `POST`. En `POST` lee `accion` (`agregar`, `cambiar`, `quitar`, `confirmar`). Las tres primeras cambian la cookie y responden `Astro.redirect('/carrito', 303)` con un aviso de un solo uso en la cookie `carrito_aviso` (`httpOnly`, 60 s). `confirmar` normaliza el teléfono, llama a `placeWebOrder(body, key, Astro.locals.clientIp)` con la clave del campo oculto `clave`, y con 201, 200 o 202 guarda `ultimo_pedido` (`httpOnly`, `sameSite=lax`, 7 días), vacía el carrito si el estado es `RESERVED` o `RESERVING` y redirige con 303 a `/pedido/<id>`. Ante un error vuelve a pintar la página con lo escrito, el mensaje y la misma clave; con 409 `ORDER_IDEMPOTENCY_CONFLICT`, con una clave nueva. Un `GET` crea la clave con `crypto.randomUUID()`. La página pinta cada línea con `catalog.product(slug)` (caché de 15 s) y la variante por SKU; una línea cuyo producto o SKU ya no está se quita de la cookie con un aviso.
-- `src/pages/pedido/[id].astro`: lee `getPublicOrder`; 404 con enlace al catálogo; si no, pinta código, líneas, total, modalidad, estado y la acción. Responde con `X-Robots-Tag: noindex`, `<meta name="robots" content="noindex">`, `Cache-Control: no-store` y `Referrer-Policy: no-referrer`. Los bloques que cambian con el estado van en `data-live`.
-- `src/scripts/order-live.ts`: con la pestaña visible, cada 10 s pide la misma página y reemplaza los bloques `data-live` como `picker.ts`; se detiene en `PAID`, `CANCELLED`, `REJECTED` y `EXPIRED`. Sin JavaScript, el enlace «Actualizar estado» apunta a la misma página.
+`createStatusCode` pasa a recibir `{ order: { status }, replayed }`, para servir al pedido del personal y al pedido web.
 
-**Componentes.** `AddToCartForm.astro` (formulario `POST /carrito` con `accion=agregar`, `slug`, `sku`; en los bloques `data-live` del detalle y de la barra fija, así `picker.ts` lo actualiza al cambiar la talla), `CartLine.astro`, `CheckoutForm.astro`, `OrderLines.astro`, `OrderStatusBlock.astro`, `PayCta.astro` y `CartNavLink.astro`. `InquiryCta.astro` gana una variante secundaria (enlace con borde) para «Consultar por WhatsApp».
+Alternativa descartada: describir las líneas dentro de cada caso de uso; cambiaría los cuatro y sus pruebas para algo que solo necesita la respuesta HTTP.
 
-**Navegación.** `src/middleware.ts` deja `locals.cartCount` (`cartPairs(readCart(<cookie>))`) y `locals.clientIp` (`clientIp(() => context.clientAddress)`); `src/env.d.ts` declara los dos como obligatorios (`cartCount: number`, `clientIp: string | null`). `NAV_LINKS` suma `{ label: 'Carrito', href: '/carrito', icon: 'bag' }` entre Catálogo y Contacto; la barra inferior queda con 5 pestañas (Inicio, Catálogo, Carrito, Contacto y WhatsApp), de 72 px a 360 px. El número va en una insignia y el nombre accesible es «Carrito, N pares».
+### D12. Tienda
 
-**`robots.txt`.** `buildRobots` suma `Disallow: /carrito` y `Disallow: /pedido/`.
+#### Carrito
 
-**Pie.** La línea pasa a «Tu nombre y tu WhatsApp solo se usan para tu pedido.».
+- La cookie `carrito` guarda solo la lista de líneas `{ slug, sku, units }`, hasta 50, con `httpOnly`, `sameSite=lax`, `secure` en `https` y 7 días. Una cookie ilegible o de otra forma es un carrito vacío.
+- Agregar, cambiar y quitar son formularios `POST /carrito` que funcionan sin JavaScript y responden 303 a `/carrito`. El aviso de lo que pasó viaja en la cookie `carrito_aviso` (`httpOnly`, `sameSite=lax`, `secure` en `https`, 60 s), que se borra al leerla.
+- Los límites salen de las reglas de compra: `maxPairs` pares y `maxLines` líneas. Si las reglas no se pueden leer, agregar no cambia el carrito.
+- `/carrito` pinta cada línea con el catálogo de ahora (precio y disponibilidad), quita con un aviso las que ya no están publicadas y responde con `noindex` y `Cache-Control: no-store`.
 
-**Origen y IP detrás del proxy.** `astro.config.mjs` declara `security: { checkOrigin: true, allowedDomains }`, con `allowedDomains` armado al construir desde `SITE_URL` (`[{ protocol: 'https', hostname: <host de SITE_URL> }]`) más `localhost` para el desarrollo. El `Dockerfile` de la tienda recibe `ARG SITE_URL` antes de `pnpm build`. Con eso, detrás del proxy, `url.origin` es el del sitio, el `Origin` del navegador coincide y `clientAddress` toma el primer valor de `X-Forwarded-For`. Astro solo confía en `X-Forwarded-For` cuando el `Host` (o `X-Forwarded-Host`) de la petición coincide con `allowedDomains`; sin `allowedDomains`, el adaptador de Node usa `localhost` como host. La tienda manda ese valor a la API. Alternativa descartada: leer `X-Forwarded-For` a mano en la tienda, que repetiría la validación de Astro y confiaría en cualquier cabecera.
+Alternativa descartada: guardar el carrito en la API; obliga a una tabla y a una sesión anónima para algo que cabe en una cookie. Alternativa descartada: agregar con `fetch` desde JavaScript; la tienda debe funcionar sin JavaScript.
 
-**Pruebas de páginas.** El contenedor de pruebas de Astro (`experimental_AstroContainer`) de la versión instalada, comprobado ejecutándolo: no corre `src/middleware.ts`; deja `clientAddress` vacío, así que leer `Astro.clientAddress` lanza `StaticClientAddressNotAvailable`; `renderToResponse` no pone las cabeceras `Set-Cookie` (las cookies escritas se leen con `App.getSetCookieFromResponse(response)` de `astro/app`); y `checkOrigin` no se aplica dentro del contenedor. Por eso las pruebas pasan `locals` con `testLocals(over)` de `apps/shop/src/test/locals.ts` (devuelve `{ ref: null, cartCount: 0, clientIp: null, ...over }`) y leen las cookies con `setCookies(response)` de `apps/shop/src/test/cookies.ts`. El cableado del middleware y el comportamiento detrás del proxy se comprueban contra el servidor construido con `pnpm --dir apps/shop check:proxy` (`apps/shop/scripts/check-proxy.mjs`): una API de mentira con `node:http`, el servidor de la tienda apuntando a ella y tres comprobaciones (insignia del carrito, envío aceptado detrás del proxy con `X-Forwarded-For` reenviado, envío de otro sitio rechazado).
+#### Confirmar
 
-**UX.** Toda pantalla nueva sigue `.ux/config.yaml` y `.ux/standard/` (tokens, marca y usuarios), se escribe con la skill `modern-web-guidance` y se revisa con `ux-check`. El detalle conserva una sola acción principal. `/carrito` y `/pedido/<id>` tienen una acción principal cada una («Confirmar pedido» y «Pagar por WhatsApp»).
+`/carrito` pide nombre, WhatsApp y modalidad. Normaliza el teléfono a E.164 y llama a `POST /public/orders` con la clave del campo oculto `clave` (creada al pintar el formulario) y la IP de la clienta. Lo que pasa según la respuesta:
 
-### D11. Panel
+| Respuesta de la API | Cookie `ultimo_pedido` | Carrito | Clave | La clienta ve |
+|---|---|---|---|---|
+| 201 o 200 con el pedido `RESERVED` | se guarda | se vacía | — | 303 a `/pedido/<id>` |
+| 202 con el pedido `RESERVING` | se guarda | se vacía | — | 303 a `/pedido/<id>` |
+| 201 o 200 con el pedido `REJECTED` | se guarda | se conserva | — | 303 a `/pedido/<id>`, que dice que no se pudo apartar |
+| 422 | no | se conserva | la misma | `/carrito` con el error junto al campo o la línea |
+| 409 `PAIR_LIMIT_EXCEEDED` | no | se conserva | la misma | el mensaje del tope por teléfono |
+| 409 `WEB_HOLD_LIMIT_REACHED` | no | se conserva | la misma | «Hay muchos pedidos en este momento…» con el enlace al chat |
+| 409 `ORDER_IDEMPOTENCY_CONFLICT` | no | se conserva | nueva | `/carrito` pide revisar y confirmar otra vez |
+| 429 | no | se conserva | la misma | «Hiciste varios pedidos seguidos…» |
+| otro 4xx o 5xx, o sin respuesta | no | se conserva | la misma | un mensaje y «Reintentar» |
 
-- `src/lib/session.ts`: `Permission` suma `'orders:write'` (`GERENTE`, `ATENCION`) y `'orders:read'` (los tres roles). `AdminLayout.astro`: `allLinks` suma `{ href: '/pedidos', label: 'Pedidos', icon: 'receipt' }` para los tres roles, y `readOnly` pasa a `!can(catalog:write) && !can(stock:write) && !can(orders:write)`.
-- Proxy: `isMedia` y `allowed` pasan de `src/pages/api/[...path].ts` a `src/lib/proxy-paths.ts`, con su prueba; `allowed` acepta `orders` exacto y `orders/…` (no `orders-algo`).
-- `src/lib/orders.ts`: tipos de la respuesta, `GROUPS` (`esperando` → `awaiting`, `atencion` → `attention`, `pagados` → `paid`, `todos` → `all`), los textos de cada estado y de cada motivo de atención (por ejemplo `PAYMENT_TO_CONFIRM` «Pago anotado: falta confirmarlo», `EXPIRED_WITH_PAYMENT` «Venció con el pago anotado», `LATE_PAYMENT_NO_STOCK` «El pago quedó anotado, pero ya no hay stock de ese par»), `lineText`, `timeLeft(expiresAt, now)`, `chatLink(phone, name, code)` y `photoUrl(photo)` con `variantUrl`. Funciones puras con prueba.
-- `src/pages/pedidos.astro` con la isla `OrdersBoard.tsx`: pestañas, buscador (`<form role="search">`), lista, paginación y detalle en una hoja (`OrderDetail.tsx`) que se abre con `?pedido=<id>` en la URL. `ConfirmDialog` usa `<dialog>` modal. El sondeo de la lista sigue el patrón de `src/lib/stock.ts`, con `visibilitychange`. «Confirmar pago» y «Cancelar pedido» aparecen solo en `RESERVING`, `RESERVED` y `EXPIRED`; la petición única se asegura desactivando el botón mientras se envía, porque las rutas de confirmar y cancelar no leen `Idempotency-Key`. Confirmar un `EXPIRED` es el pago tardío: con el par libre el pedido vuelve `RESERVED` con `PAYMENT_TO_CONFIRM` y se confirma otra vez; sin stock sigue `EXPIRED` con `LATE_PAYMENT_NO_STOCK`. Confirmar: 200 pinta el pedido; 202 consulta `GET /orders/:id` cada 2 s, hasta 30 s, mientras esté `RESERVING` o `CONFIRMING` y, si se agota, dice «Sigue confirmando; revisa en un momento»; 409 explica el motivo.
-- Despacho: la isla recibe los permisos del servidor; sin `orders:write` muestra solo «Pagados» y oculta las acciones. La API filtra igual (D8), así que esconder las pestañas no es la seguridad.
+Con la misma clave, un doble toque o un reintento crean un solo pedido.
 
-### D12. Datos y configuración
+`ultimo_pedido` guarda el id del último pedido de ese navegador (`httpOnly`, `sameSite=lax`, `secure` en `https`, 7 días). Se queda porque `/carrito` vacío ofrece «Ver tu pedido» con ella: la clienta que cerró la pestaña vuelve a su pedido desde la tienda sin buscar el enlace en su historial. `customer-accounts` la usa además para reclamar ese pedido.
+
+Alternativa descartada: no guardar el último pedido y confiar en el chat; una clienta mayor que cierra la pestaña no sabe volver a su pedido.
+
+#### Página del pedido
+
+- `/pedido/<id>` muestra el código en grande, las líneas con foto, el total, la modalidad, «Apartado hasta las HH:MM» en la hora de Bolivia y el estado en palabras. En `RESERVED` la acción principal es «Pagar por WhatsApp», que abre el chat de la tienda con el mensaje: `Pedido A-0012`, una línea por cada línea del pedido, `Total: Bs 280,00` y `Quiero pagar.`.
+- Los precios llegan en centavos; la tienda los pasa a decimal antes de `formatBs`.
+- Responde con `noindex`, `Cache-Control: no-store` y `Referrer-Policy: no-referrer`; sus enlaces externos llevan `rel="noreferrer"`.
+- Con JavaScript y la pestaña visible, la página se vuelve a pedir cada 10 s mientras el pedido esté `RESERVING`, `RESERVED` o `CONFIRMING`, y deja de pedirse con `PAID`, `CANCELLED`, `REJECTED` o `EXPIRED`. Sin JavaScript, el enlace «Actualizar estado» la vuelve a pedir.
+
+Por qué el refresco: con un 202 la clienta llega a un pedido `RESERVING`, sin botón de pago; el refresco se lo muestra apenas queda apartado, y le muestra «Pagado» cuando Atención confirma. Alternativa descartada: solo el enlace «Actualizar estado»; muchas clientas mayores no lo tocarían y creerían que el pedido no avanzó.
+
+#### Detalle del producto, navegación, pie y `robots.txt`
+
+- En el detalle, «Agregar al carrito» es la acción principal; «Consultar por WhatsApp» queda como enlace secundario. Sin talla, la acción principal es «Elige tu talla» y el enlace de consulta no se muestra. Con todo agotado, la acción principal es «Preguntar cuándo vuelve».
+- La cabecera y la barra inferior suman «Carrito» con su insignia; el nombre accesible es «Carrito, 1 par» o «Carrito, N pares». La barra inferior queda con 5 pestañas; en una pantalla de 360 px cada una mide 72 px de ancho.
+- El pie dice «Usamos tu nombre y tu WhatsApp para atender tu pedido». Solo promete lo que se cumple: el plazo de borrado de los datos llega con `privacy-retention`.
+- `robots.txt` excluye `/carrito` y `/pedido/`.
+
+#### Comprobación detrás del proxy
+
+Las pruebas de páginas usan el contenedor de pruebas de Astro, que no corre el middleware ni la protección de origen. Por eso las pruebas pasan los `locals` a mano (`testLocals`) y leen las cookies de la respuesta con `setCookies`. Lo que el contenedor no cubre lo prueba `pnpm --dir apps/shop check:proxy` contra el servidor construido, con una API de mentira:
+
+1. el middleware está cableado (la insignia del carrito);
+2. un envío con el `Host` del sitio y sin `Sec-Fetch-Site` se acepta, y con `X-Forwarded-For: 198.51.100.9, 203.0.113.7` la API recibe `203.0.113.7`;
+3. un envío de otro sitio responde 403, no llega a la API y no cambia la cookie del carrito.
+
+Que el contenedor no corre el middleware ni pone `Set-Cookie` es un supuesto que no está comprobado en el repositorio. Lo confirma la tarea que crea `testLocals` y `setCookies`; si no se cumple, esa tarea se detiene.
+
+Por qué se mantiene: es la única prueba automática de la IP, del origen y de las cookies detrás del proxy, y `customer-accounts` le suma comprobaciones (decisión del dueño, 2026-12-08). Alternativa descartada: comprobarlo a mano al desplegar (paso 5 del Migration Plan); un error del cableado aparecería recién en producción.
+
+#### UX
+
+Toda pantalla nueva sigue `.ux/config.yaml` y `.ux/standard/`, se escribe con la skill `modern-web-guidance` y se revisa con `ux-check`. Cada vista tiene una sola acción principal: «Agregar al carrito» en el detalle, «Confirmar pedido» en `/carrito` y «Pagar por WhatsApp» en `/pedido/<id>`.
+
+### D13. Panel
+
+- **Permisos.** `Permission` suma `orders:write` (Gerente y Atención). «Pedidos» aparece en el menú para los tres roles. `readOnly` de `AdminLayout.astro` pasa a ser verdadero solo si el rol no tiene `catalog:write`, `stock:write` ni `orders:write`.
+- **Proxy.** `ALLOWED`, `isSettings`, `isMedia` y `allowed` pasan a `apps/admin/src/lib/proxy-paths.ts`, con su prueba; `allowed` acepta `orders` exacto y `orders/…`, no `orders-algo`.
+- **Lista.** `/pedidos` con la isla `OrdersBoard.tsx`: pestañas en `?grupo=`, búsqueda en `?q=`, paginación, la línea «Apartados sin pago desde la web: X de N pares, en Y pedidos» para Atención y Gerente, y el detalle en una hoja que se abre con `?pedido=<id>`. Al buscar sin elegir pestaña, el panel no manda `group` y marca «Todos» (Despacho sigue en «Pagados»).
+- **Refresco.** La isla pide la lista cada 15 s solo si `document.visibilityState` es `visible`. Al ocultarse la pestaña deja de pedir; al volver a verse pide una vez y retoma. Anuncia los pedidos nuevos en una región `aria-live`.
+- **Confirmar pago y cancelar.** Aparecen solo en `RESERVING`, `RESERVED` y `EXPIRED`, con un diálogo `<dialog>` nuevo (`ConfirmDialog.tsx`) que muestra el código y el total. El botón se desactiva mientras se envía, porque esas rutas no leen `Idempotency-Key`. Con 200 pinta el pedido. Con 202 muestra «Confirmando…», vuelve a leer el pedido cada 2 s mientras esté `RESERVING` o `CONFIRMING` y, si a los 30 s sigue así, dice «Sigue confirmando; revisa en un momento». Con 409 vuelve a leer el pedido y explica que ya no admite esa acción.
+- **Pago tardío.** Confirmar un pedido `EXPIRED` vuelve a apartar el par si sigue libre: el pedido vuelve a `RESERVED` con «Pago anotado: falta confirmarlo» y la persona de Atención vuelve a tocar «Confirmar pago». Sin stock, sigue `EXPIRED` con «El pago quedó anotado, pero ya no hay stock de ese par».
+- **Aviso destacado.** Un pedido `EXPIRED` con el pago anotado (`paymentClaimedAt` no nulo) lleva en la fila y en el detalle el aviso: «Venció con el pago anotado. Toca “Confirmar pago”: si el par sigue libre, vuelve a apartarse. Si no hay stock, ofrece otro par o devuelve el dinero y cancela el pedido».
+- **Abrir chat.** Abre `wa.me` al teléfono de la clienta con «Hola <nombre>, te escribimos por tu pedido <código>», con el texto pasado por `encodeURIComponent`. El nombre es el de la clienta, o el de quien recibe si falta; sin ninguno, «Hola, te escribimos por tu pedido <código>». Junto al botón: «Escríbele solo si ella te escribió primero».
+- **Motivos de atención.** Los nueve de `ATTENTION_REASONS` llevan su texto en `apps/admin/src/lib/orders.ts`: `PAYMENT_TO_CONFIRM` «Pago anotado: falta confirmarlo»; `LATE_PAYMENT_NO_STOCK` «El pago quedó anotado, pero ya no hay stock de ese par»; `SALE_NOT_APPLIED` «La venta no se pudo aplicar al stock»; `STOCK_PROCESSING_FAILED` «El stock no pudo procesar el pedido»; `RESERVING_TIMEOUT` «No se pudo apartar a tiempo»; `EXPIRED_WITH_PAYMENT` «Venció con el pago anotado»; `SALE_AFTER_CLOSE` «Se vendió después de cerrar el pedido»; `CANCELLED_WITH_PAYMENT` «Se canceló con el pago anotado»; `PAYMENT_ON_CLOSED_ORDER` «Pago anotado en un pedido cerrado».
+- **Despacho.** Ve solo «Pagados», con el nombre, el teléfono y «Abrir chat». No ve «Confirmar pago» ni «Cancelar pedido». La API filtra igual (D10): esconder las pestañas no es la seguridad.
+- El icono `receipt` del menú es nuevo en `apps/admin/src/lib/icons.ts`.
+
+Por qué sondear: el panel no tiene canal de eventos y 15 s alcanzan para el ritmo de un chat. Alternativa descartada: eventos del servidor (SSE); obliga a un canal nuevo en la API y en el proxy del panel.
+
+Por qué mover la regla del proxy: el archivo de la ruta importa el cliente de la API y el entorno del servidor; un módulo puro se prueba sin eso. Alternativa descartada: probar `allowed` en su archivo actual o solo con Playwright. Alternativa descartada: un permiso `orders:read`; los tres roles lo tendrían y no restringiría nada.
+
+### D14. Datos, configuración y registros
 
 - Migración `1795000000001-AddWebOrderSource` (D2). Sin tablas nuevas.
-- Variables nuevas de la API: `WEB_ORDER_LIMIT` y `WEB_ORDER_WINDOW_SECONDS`, en `env.schema.ts`, `env.schema.spec.ts`, `test/config.e2e-spec.ts` y `services/api/.env.example`, que además explica que `TRUST_PROXY` debe incluir la red de la tienda en producción.
-- `docs/database.dbml`: la nota de `orders.source` suma `WEB`; la de `orders.number` dice que de él sale el código `A-0001`; `products` suma `slug`.
+- Variables nuevas de la API, en `env.schema.ts`, sus pruebas y `services/api/.env.example`: `WEB_ORDER_LIMIT` (1 a 1000, 20), `WEB_ORDER_WINDOW_SECONDS` (1 a 86400, 600) y `WEB_HOLD_PAIRS_LIMIT` (1 a 10000, 200). `.env.example` explica que `TRUST_PROXY` debe ser la dirección o la subred del contenedor de la tienda en producción.
+- `docs/database.dbml`: la nota de `orders.source` suma `WEB`; la de `orders.number` dice que de él sale el código; `products` suma `slug`.
+- **Registros.** Ningún registro que agrega este plan escribe el nombre, el teléfono, el id de un pedido ni la ruta `/pedido/<id>`. El aviso de «sin IP» (D7) no lleva datos de la clienta.
 
-### Ubicación de cada pieza
+## Risks / Trade-offs
 
-| Pieza | Capa | Archivo |
-|---|---|---|
-| `OrderCode` | domain | `orders/domain/value-objects/order-code.vo.ts` |
-| `ORDER_SOURCES` con `WEB`, `PAIR_CAPPED_SOURCES`, `isPairCapped` | domain | `orders/domain/value-objects/order-values.ts` |
-| `classifyDeskQuery`, `DeskSearch`, `InvalidDeskQueryError` | domain | `orders/domain/desk-query.ts`, `orders/domain/errors/order.errors.ts` |
-| `OrderDeskReader` (puerto de lectura) | domain | `orders/domain/order-desk.reader.port.ts` |
-| `LineDescriptionsPort` | application | `orders/application/ports/line-descriptions.port.ts` |
-| `CatalogPricingPort.variantIdsBySku` | application | `orders/application/ports/catalog-pricing.port.ts` |
-| `OrderSettings.holdSeconds` | application | `orders/application/ports/order-settings.ts` |
-| `PlaceWebOrderCommand`, `PublicOrderResult`, `ListOrdersQuery`, `ListOrdersResult`, `CheckoutRulesResult` | application | `orders/application/dtos/web-order.dtos.ts`, `public-order.dtos.ts`, `desk.dtos.ts` |
-| `toOrderResult` con `code` | application | `orders/application/dtos/order.dtos.ts` |
-| `toPublicOrder`, `earliestActiveExpiry`, `publicPhoto` | application | `orders/application/support/public-order.ts`, `public-photo.ts` |
-| `PlaceWebOrderUseCase`, `GetPublicOrderUseCase`, `GetCheckoutRulesUseCase`, `ListOrdersUseCase`, `DescribeOrderLinesUseCase` | application | `orders/application/use-cases/*.use-case.ts` |
-| `SqlCatalogPricing.variantIdsBySku` | infrastructure | `orders/infrastructure/persistence/sql-catalog-pricing.ts` |
-| `SqlLineDescriptions` | infrastructure | `orders/infrastructure/persistence/sql-line-descriptions.ts` |
-| `SqlOrderDeskReader` | infrastructure | `orders/infrastructure/persistence/sql-order-desk.reader.ts` |
-| `PublicOrdersController`, `PublicCheckoutRulesController`, `createWebOrderSchema`, `toPublicOrderResponse` | infrastructure | `orders/infrastructure/http/public-orders.controller.ts`, `public-checkout-rules.controller.ts`, `web-orders.dto.ts` |
-| `GET /orders`, `listOrdersQuerySchema`, `toOrderResponse` con líneas descritas | infrastructure | `orders/infrastructure/http/orders.controller.ts`, `orders.dto.ts` |
-| `WebOrderThrottlerGuard` | infrastructure | `orders/infrastructure/http/web-order-throttler.guard.ts` |
-| Throttler `web-order`, variables nuevas | shared | `shared/infrastructure/http/throttling.module.ts`, `shared/infrastructure/config/env.schema.ts` |
-| Migración del origen | shared | `shared/infrastructure/database/migrations/1795000000001-AddWebOrderSource.ts` |
-| Fakes y contratos | testing | `orders/testing/` |
-| Cableado | infrastructure | `orders/orders.module.ts` |
+- **[Pedido con el pago anotado que vence]** Es una excepción explícita y temporal a la regla del dueño («un pedido pagado no vence nunca y su par no se vuelve a vender»). Si Atención anota el pago y la venta no llega a aplicarse al stock antes de que venza la reserva, el pedido pasa a `EXPIRED` y el par puede venderse a otra clienta. Mitigación en este plan: el aviso destacado y su procedimiento en «Pedidos» (D13), y la página de la clienta le pide escribir con su código si ya pagó. La cierra `paid-order-hold`, que va justo después de este plan; la tienda no se abre al público hasta que esté aplicado (Migration Plan).
+- **[La persona tarda más que la reserva en cobrar]** La reserva vence mientras se cobra. Alargarla al tomar el pedido queda en `admin-orders-crm`; hoy el pago tardío vuelve a apartar si el par sigue libre.
+- **[Tope global blando]** Dos pedidos a la vez pueden pasar el tope de la web por unos pocos pares, porque la cuenta no bloquea a los demás. Se acepta: el tope frena el abuso, no una venta exacta.
+- **[Tope global lleno en un Live]** Con 200 pares apartados sin pago, las clientas nuevas leen «Hay muchos pedidos…» hasta que alguien pague o venza su reserva. Mitigación: el panel muestra el volumen, y el dueño sube `WEB_HOLD_PAIRS_LIMIT` sin tocar código.
+- **[Teléfono ajeno]** El número no está verificado. Cualquiera puede apartar 2 pares con el número de otra persona y dejarla sin cupo hasta que venzan. Mitigación: el mensaje del tope no dice de quién son los pares; Atención escribe solo cuando la clienta inició el chat (lo recuerda el panel); el tope global limita el daño. No hay cupo por hora.
+- **[El 409 del tope delata números]** Quien prueba números puede saber cuáles tienen 2 pares apartados. Lo frena el límite por IP, y el mensaje no dice nada más.
+- **[IP inventada]** El primer valor de `X-Forwarded-For` lo escribe la clienta; la tienda toma el último, que pone el proxy (D8). Si algún día se pone otro proxy delante (una CDN), el último valor sería el de ese proxy y la regla de D8 tiene que cambiar.
+- **[Clientas que comparten IP]** Las redes móviles entregan la misma IP pública a muchas clientas; en un Live, varias pueden chocar con el límite y leer «Hiciste varios pedidos seguidos». Mitigación: el dueño sube `WEB_ORDER_LIMIT` sin tocar código.
+- **[El proxy no reenvía la IP o el dominio]** Si la tienda se construye sin `SITE_URL`, los formularios con `Origin` reciben 403. Si la tienda no conoce la IP, todos los pedidos cuentan en el cupo «sin IP» y el registro lo avisa en cada envío. Mitigación: `check:proxy` y el paso 5 del Migration Plan.
+- **[`TRUST_PROXY` de la API no incluye la tienda]** La API cuenta la IP de la tienda para todas. Mitigación: `.env.example` lo explica y `configureHttp` ya avisa si llega `X-Forwarded-For` de un origen no confiable.
+- **[El enlace secreto se comparte o se filtra]** Quien tenga el enlace ve lo que se pidió, nunca quién lo pidió, y no se puede revocar. La página no se indexa ni manda `Referer`. El enlace queda en los registros de acceso del proxy si están encendidos. Adivinar un id es imposible (122 bits al azar) y la lectura tiene su límite por IP.
+- **[El código deja ver el volumen de ventas]** El código es correlativo: quien recibe `A-0040` y después `A-0090` sabe cuántos pedidos hubo entre medio. Se acepta: el dueño pidió ese formato.
+- **[Pago tardío que vuelve a «Pagar»]** Si un pedido vencido vuelve a `RESERVED` por un pago tardío, la página de la clienta muestra otra vez «Pagar por WhatsApp», porque la vista pública no expone el motivo de atención. Se acepta: Atención ya está en el chat con ella.
+- **[Datos personales sin plazo de borrado]** Se guardan el nombre y el teléfono de quien nunca pagó. El pie no promete un plazo. El borrado llega con `privacy-retention`.
+- **[Una sola instancia]** Los límites por IP viven en memoria: se reinician al reiniciar la API y no se comparten entre instancias. Hay un solo proceso de API y uno de tienda.
+- **[Búsqueda sin índices]** El texto se busca recorriendo la tabla. Si Atención nota la búsqueda lenta, se agrega un índice de texto en un plan aparte.
+- **[El carrito se vacía en un pedido que termina sin stock]** Con 202 el carrito se vacía; si el pedido termina `REJECTED`, la clienta lo ve en su página y vuelve a armarlo desde el catálogo. Pasa solo si la cola tarda más de 5 s.
+- **[Descripciones de líneas]** Leen tablas de `catalog` y `media` desde `orders`. Si esas tablas cambian de forma, la descripción falla; lo detecta su prueba de contrato contra Postgres.
 
-Todas las rutas son relativas a `services/api/src/`.
+## Migration Plan
 
-### Pruebas de contrato por puerto
+1. Desplegar la API: la migración `1795000000001` amplía `CK_orders_source` y no toca filas.
+2. Fijar en la API `WEB_ORDER_LIMIT`, `WEB_ORDER_WINDOW_SECONDS` y `WEB_HOLD_PAIRS_LIMIT` (o dejar sus valores por defecto). `TRUST_PROXY` lleva solo la dirección o la subred del contenedor de la tienda. La API no tiene dominio público: solo la tienda y el panel la alcanzan por la red interna.
+3. Construir la tienda con `SITE_URL` como argumento de construcción y desplegarla. La tienda no publica ningún puerto fuera del proxy. El proxy entrega a la tienda el `Host` del sitio, `X-Forwarded-Proto` y `X-Forwarded-For`. El registro de accesos del proxy queda apagado; si se enciende, guarda las URL `/pedido/<id>`.
+4. Desplegar el panel.
+5. **Criterio de aceptación**, en producción y antes de anunciar la tienda: un pedido desde un teléfono, su código en el panel, confirmar el pago y «Pagado» en la página de la clienta; dos pedidos desde dos redes distintas no comparten el límite; y el registro de la API no muestra el aviso de «sin IP».
+6. **La tienda no se abre al público hasta que `paid-order-hold` esté aplicado.** Hasta entonces solo la prueban el equipo y clientas de confianza.
+
+Vuelta atrás: el panel y la tienda vuelven a su versión anterior sin efecto en los datos. La API anterior no conoce `WEB`: la vuelta atrás de la migración se niega a correr si hay pedidos `WEB`. Si ya los hay, se vuelve atrás solo la tienda (deja de crear pedidos) y la API se queda.
+
+## Open Questions
+
+Ninguna. Las preguntas de la revisión de la ronda 1 las respondió el dueño el 2026-12-08.
+
+## Para los changes siguientes
+
+- **`paid-order-hold`** (justo después de este plan): un pedido con el pago anotado retiene su par y no vence; si la venta no llega a aplicarse, avisa a una persona. Cierra la excepción de Risks.
+- **`customer-accounts`:** las cuentas de clienta. La cuenta no se enlaza a la clienta por su teléfono, porque el número no está verificado. Guarda los pedidos hechos con la sesión abierta y reclama el de `ultimo_pedido`. El pedido con sesión no cuenta para el límite por IP (D7). Trae la página de privacidad. Hereda abiertos estos riesgos: el teléfono ajeno, la IP que depende de un solo proxy y los datos personales sin plazo de borrado.
+- **`privacy-retention`:** el plazo y el borrado del nombre y el teléfono de quien nunca pagó.
+- **Despacho y entrega (paso 7):** estados de despacho y entrega sobre los pedidos `PAID`, dirección de entrega y pantalla de Despacho. La pestaña «Pagados» es su entrada.
+- **`admin-orders-crm`:** «en cobro» (alargar la reserva al tomar el pedido), tablero de casos y pantalla de clientas; reutiliza `OrderDeskReader`.
+- **`sales-agent`:** las herramientas del bot llaman a los mismos casos de uso: `ListOrdersUseCase` para buscar, `ConfirmPaymentUseCase` y `CancelOrderUseCase`. El origen `AGENT` ya tiene el tope por teléfono.
+
+## Anexo A. Ubicación de cada pieza
+
+| Pieza | Capa | Archivo | Crea o modifica |
+|---|---|---|---|
+| `OrderCode` | domain | `services/api/src/orders/domain/value-objects/order-code.vo.ts` | crea |
+| `InvalidOrderNumberError`, `InvalidDeskQueryError`, `WebHoldLimitReachedError` | domain | `services/api/src/orders/domain/errors/order.errors.ts` | modifica |
+| `ORDER_SOURCES` con `WEB` | domain | `services/api/src/orders/domain/value-objects/order-values.ts` | modifica |
+| `CreateGuard.webHoldLimit` | domain | `services/api/src/orders/domain/orders.repository.port.ts` | modifica |
+| `classifyDeskQuery`, `DeskSearch` | domain | `services/api/src/orders/domain/desk-query.ts` | crea |
+| `OrderDeskReader` | domain | `services/api/src/orders/domain/order-desk.reader.port.ts` | crea |
+| `LineDescriptionsPort` | application | `services/api/src/orders/application/ports/line-descriptions.port.ts` | crea |
+| `CatalogPricingPort.variantIdsBySku` | application | `services/api/src/orders/application/ports/catalog-pricing.port.ts` | modifica |
+| `OrderSettings.holdSeconds`, `OrderSettings.webHoldPairsLimit` | application | `services/api/src/orders/application/ports/order-settings.ts` | modifica |
+| `PlaceWebOrderCommand`, `CheckoutRulesResult` | application | `services/api/src/orders/application/dtos/web-order.dtos.ts` | crea |
+| `PublicOrderResult` | application | `services/api/src/orders/application/dtos/public-order.dtos.ts` | crea |
+| `ListOrdersQuery`, `ListOrdersResult` | application | `services/api/src/orders/application/dtos/desk.dtos.ts` | crea |
+| `OrderResult.code`, `DescribedLine` | application | `services/api/src/orders/application/dtos/order.dtos.ts` | modifica |
+| `toPublicOrder`, `earliestActiveExpiry`, `publicPhoto` | application | `services/api/src/orders/application/support/public-order.ts`, `public-photo.ts` | crea |
+| `PlaceWebOrderUseCase`, `GetPublicOrderUseCase`, `GetCheckoutRulesUseCase`, `ListOrdersUseCase`, `DescribeOrderLinesUseCase` | application | `services/api/src/orders/application/use-cases/*.use-case.ts` | crea |
+| `PlaceOrderUseCase` (tope por teléfono y tope global) | application | `services/api/src/orders/application/use-cases/place-order.use-case.ts` | modifica |
+| `TypeOrmOrdersRepository` (tope global) | infrastructure | `services/api/src/orders/infrastructure/persistence/typeorm-orders.repository.ts` | modifica |
+| `SqlCatalogPricing.variantIdsBySku` | infrastructure | `services/api/src/orders/infrastructure/persistence/sql-catalog-pricing.ts` | modifica |
+| `SqlLineDescriptions` | infrastructure | `services/api/src/orders/infrastructure/persistence/sql-line-descriptions.ts` | crea |
+| `SqlOrderDeskReader` | infrastructure | `services/api/src/orders/infrastructure/persistence/sql-order-desk.reader.ts` | crea |
+| `PublicOrdersController`, `createWebOrderSchema`, `toPlaceWebOrderCommand` | infrastructure | `services/api/src/orders/infrastructure/http/public-orders.controller.ts`, `web-orders.dto.ts` | crea |
+| `PublicCheckoutRulesController` | infrastructure | `services/api/src/orders/infrastructure/http/public-checkout-rules.controller.ts` | crea |
+| `GET /orders`, `listOrdersQuerySchema`, `toOrderResponse`, `createStatusCode` | infrastructure | `services/api/src/orders/infrastructure/http/orders.controller.ts`, `orders.dto.ts` | modifica |
+| `WebOrderThrottlerGuard`, `PublicOrderReadThrottlerGuard` | infrastructure | `services/api/src/orders/infrastructure/http/web-order-throttler.guard.ts`, `public-order-read-throttler.guard.ts` | crea |
+| Throttlers nuevos y `throttlerOptions` | shared | `services/api/src/shared/infrastructure/http/throttling.module.ts` | modifica |
+| Variables nuevas | shared | `services/api/src/shared/infrastructure/config/env.schema.ts` | modifica |
+| Migración del origen | shared | `services/api/src/shared/infrastructure/database/migrations/1795000000001-AddWebOrderSource.ts` | crea |
+| Fakes y contratos | testing | `services/api/src/orders/testing/` | crea y modifica |
+| Cableado | infrastructure | `services/api/src/orders/orders.module.ts` | modifica |
+
+La tienda y el panel listan sus archivos en cada tarea de `tasks.md`.
+
+## Anexo B. Pruebas de contrato por puerto
 
 | Puerto | Implementación | Fake | Contrato |
 |---|---|---|---|
 | `LineDescriptionsPort` (nuevo) | `SqlLineDescriptions` | `FakeLineDescriptions` | `lineDescriptionsContract` |
 | `OrderDeskReader` (nuevo) | `SqlOrderDeskReader` | `InMemoryOrderDeskReader` | `orderDeskReaderContract` |
-| `CatalogPricingPort` (ampliado) | `SqlCatalogPricing` | `FakeCatalogPricing` | `catalogPricingContract`, con casos nuevos de `variantIdsBySku` |
+| `CatalogPricingPort` (ampliado) | `SqlCatalogPricing` | `FakeCatalogPricing` | `catalogPricingContract`, con casos de `variantIdsBySku` |
+| `OrdersRepository` (ampliado) | `TypeOrmOrdersRepository` | `InMemoryOrdersRepository` | el contrato de `orders-repository.contract.ts`, con casos del tope global |
 
 Cada contrato corre contra el fake en un `*.spec.ts` y contra Postgres en un `services/api/test/orders/*.e2e-spec.ts`.
-
-### Recorrido de un pedido por la línea
-
-1. La clienta elige talla y toca «Agregar al carrito»: `POST /carrito` (tienda), cookie actualizada, 303 a `/carrito`.
-2. Escribe nombre y WhatsApp, elige recojo y toca «Confirmar pedido»: la tienda llama a `POST /public/orders` con la clave y su IP; `PlaceWebOrderUseCase` resuelve los SKU y delega; la API responde 201 con el pedido `RESERVED` y `code`; la tienda redirige a `/pedido/<id>`.
-3. Toca «Pagar por WhatsApp»: se abre `wa.me` con `Pedido A-0012…`.
-4. Atención abre «Pedidos», ve el pedido arriba de «Esperando pago» (o lo busca por `a12`, por el teléfono o por «sandalia»), revisa el total y le manda los datos para pagar por el chat.
-5. La clienta paga fuera del sistema.
-6. Atención toca «Confirmar pago»: `POST /orders/:id/confirm-payment`, 200 o 202 y sondeo hasta `PAID`. La página de la clienta pasa a «Pagado» en su siguiente lectura.
-
-## Risks / Trade-offs
-
-- **[El proxy no reenvía el dominio o la tienda se construye sin `SITE_URL`]** → Todas las clientas comparten la IP del proxy y el límite de 20 pedidos en 10 minutos vale para toda la tienda, que un Live agota; y un navegador sin `Sec-Fetch-Site` recibe 403. Mitigación: `allowedDomains` desde `SITE_URL` al construir, `check:proxy` contra el servidor construido y la lista de pasos de Migration Plan.
-- **[Clientas que comparten IP]** → Las redes móviles entregan la misma IP pública a muchas clientas; en un Live, varias pueden chocar con el límite y leer «Hiciste varios pedidos seguidos». Mitigación: el límite es de 20 por defecto, igual que el de los códigos de carrito, y se sube con `WEB_ORDER_LIMIT` sin tocar código; el tope de pares por teléfono sigue frenando el abuso. Cuando existan las cuentas de clienta, quien compre con su cuenta queda fuera del límite.
-- **[`X-Forwarded-For` falsificado]** → Una clienta puede mandar su propio `X-Forwarded-For`; si el proxy lo conserva a la izquierda, elige la IP con la que cuenta el límite. El freno de fondo es el tope de pares por teléfono, que no depende de la IP. Se acepta para este volumen.
-- **[`TRUST_PROXY` de la API no incluye la tienda]** → La API cuenta la IP de la tienda para todas. Mitigación: `.env.example` lo explica y `configureHttp` ya avisa una vez si llega `X-Forwarded-For` de un origen no confiable.
-- **[Pedidos basura sin cuenta]** → Alguien puede apartar 2 pares por teléfono inventado hasta que venzan. Mitigación: límite por IP, tope por teléfono y vencimiento de 30 minutos; la reputación por teléfono queda fuera.
-- **[El enlace secreto se comparte]** → Quien tenga el enlace ve lo que se pidió, nunca quién lo pidió. La página no se indexa ni manda `Referer`.
-- **[Códigos de tres letras]** → Después de `ZZ-9999` (casi 6 millones de pedidos) los códigos no se buscan por código; se buscan por teléfono, nombre o producto. Fuera de alcance real.
-- **[Búsqueda sin índices]** → `ILIKE` con `%…%` recorre la tabla. Con el volumen del negocio es instantáneo; si el p95 de `GET /orders` pasa de 300 ms se agrega `pg_trgm`.
-- **[Pedido pagado que vence]** → El hueco de `orders-reservations` sigue: si la venta no llega a aplicarse, el pedido pasa a `EXPIRED` y la clienta ve «Venció el apartado»; la página le pide escribir con su código si ya pagó. Se corrige en un change posterior.
-- **[La persona tarda más de 30 minutos en cobrar]** → La reserva vence mientras se cobra. Alargarla al tomar el pedido queda en `admin-orders-crm`; hoy el pago tardío vuelve a apartar si el par sigue libre.
-- **[El carrito se vacía en un pedido en tránsito que termina rechazado]** → Con 202 el carrito se vacía; si el pedido termina `REJECTED`, la clienta lo ve en su página y vuelve a armarlo desde el catálogo. Pasa solo si la cola tarda más de 5 s.
-- **[Descripciones de líneas]** → Leen tablas de `catalog` y `media` desde `orders`. Es lectura, como `SqlCatalogPricing`, y la cubre su contrato contra Postgres.
-
-## Migration Plan
-
-1. Desplegar la API: la migración `1795000000001` amplía `CK_orders_source`; no toca filas.
-2. Fijar en la API `WEB_ORDER_LIMIT` y `WEB_ORDER_WINDOW_SECONDS` (o dejar sus valores por defecto) y agregar a `TRUST_PROXY` la red interna desde la que llama la tienda.
-3. Construir la tienda con `SITE_URL` como argumento de construcción y desplegarla. El proxy tiene que entregar a la tienda el `Host` del sitio, `X-Forwarded-Proto` y `X-Forwarded-For`; se comprueba con el paso 5.
-4. Desplegar el panel.
-5. Comprobar en producción: un pedido desde un teléfono, su código en el panel, confirmar pago y `PAID` en la página de la clienta; y que dos pedidos desde dos redes distintas no comparten el límite.
-
-Vuelta atrás: el panel y la tienda vuelven a su versión anterior sin efecto en datos. La API anterior no conoce `WEB`: el `down` de la migración se niega a correr si hay pedidos `WEB`. Si ya los hay, se vuelve atrás solo la tienda (deja de crear pedidos) y la API se queda.
-
-## Para los changes siguientes
-
-- Despacho y entrega (paso 7): estados de despacho y entrega sobre los pedidos `PAID`, dirección y pantalla de Despacho, en un change posterior. La pestaña «Pagados» es su entrada.
-- `admin-orders-crm`: «en cobro» (alargar la reserva al tomar el pedido), tablero de casos y pantalla de clientas; reutiliza `OrderDeskReader`.
-- `sales-agent`: las herramientas del bot llaman a los mismos casos de uso: `ListOrdersUseCase` para buscar, `ConfirmPaymentUseCase` y `CancelOrderUseCase`. El origen `AGENT` ya tiene el tope.
-- Cuentas de clienta: llegan en `customer-accounts`, que se aplica después de este change. La cuenta no se enlaza a la clienta por su teléfono, porque el número no está verificado; guarda los pedidos hechos con la sesión abierta y el último pedido de ese navegador. El pedido con sesión no cuenta para el límite por IP, y `/carrito` y `/pedido/<id>` invitan a crearla sin exigirla.
-- Pedido pagado que retiene su par: si la venta no llega a aplicarse, el pedido conserva sus pares y avisa a una persona, en un change posterior.
-
-## Diferencias con el roadmap
-
-- El roadmap describe que el pedido nace cuando el agente lee el código del carrito. Con este change nace en la tienda, cuando la clienta confirma, y el chat de WhatsApp sirve para pagar. `cart-codes` queda para el agente y esta línea no lo usa.
-- El carrito y el botón de la tienda eran de `shop-storefront-v2` (bloque 3) y la lista de pedidos de `admin-orders-crm` (bloque 4); este change los adelanta. El resto de esos changes sigue con su dueño.
-- `GET /public/checkout-rules` lleva también `maxLines` (D5).

@@ -43,37 +43,64 @@ El formulario SHALL llevar una clave de idempotencia creada al pintarlo y MUST r
 - **WHEN** la API no respondió a tiempo, la tienda vuelve a pintar el formulario y la clienta confirma otra vez
 - **THEN** la tienda manda la misma clave y recibe el pedido ya creado, si lo hubo
 
+#### Scenario: Key used with another cart
+- **WHEN** la API responde 409 `ORDER_IDEMPOTENCY_CONFLICT`
+- **THEN** `/carrito` pide revisar el pedido y confirmar otra vez, con una clave nueva, y conserva lo escrito
+
 ### Requirement: The client IP reaches the API
-La tienda SHALL mandar a la API la IP de la clienta en `X-Forwarded-For` al crear el pedido, tomada de la petición que recibió y no de un valor del formulario, para que el límite por IP cuente a cada clienta y no a la tienda.
+La tienda SHALL mandar a la API la IP de la clienta en `X-Forwarded-For` al crear y al leer un pedido. La IP MUST ser el último valor de `X-Forwarded-For` que recibió la tienda, el que pone el proxy, y no el primero ni un valor del formulario. Si la tienda no conoce la IP, MUST NOT mandar la cabecera.
 
 #### Scenario: Two customers behind the store server
 - **WHEN** dos clientas con IP distintas confirman pedidos
 - **THEN** la API recibe en `X-Forwarded-For` la IP de cada una
 
+#### Scenario: Invented IP
+- **WHEN** la tienda recibe una confirmación con `X-Forwarded-For: 198.51.100.9, 203.0.113.7`
+- **THEN** la API recibe `X-Forwarded-For: 203.0.113.7`
+
+#### Scenario: Unknown IP
+- **WHEN** la tienda no puede leer la IP de la clienta
+- **THEN** manda el pedido sin `X-Forwarded-For`
+
 ### Requirement: After confirming she lands on her order
-Con el pedido creado (201, 200 o 202), la tienda SHALL redirigir con 303 a `/pedido/<id>` y recordar ese pedido en una cookie `httpOnly` de 7 días. El carrito MUST vaciarse solo si el pedido quedó `RESERVED` o sigue `RESERVING`; si quedó `REJECTED`, el carrito se conserva.
+Con el pedido creado (201, 200 o 202), la tienda SHALL redirigir con 303 a `/pedido/<id>` y recordar ese pedido en la cookie `ultimo_pedido`, `httpOnly` y de 7 días. El carrito MUST vaciarse solo si el pedido quedó `RESERVED` o sigue `RESERVING`; si quedó `REJECTED`, el carrito se conserva.
 
 #### Scenario: Reserved order
 - **WHEN** el pedido se crea `RESERVED`
 - **THEN** la clienta llega a `/pedido/<id>` y el carrito queda vacío
 
 #### Scenario: Order without stock
-- **WHEN** el pedido se crea `REJECTED` porque otra clienta apartó el último par
-- **THEN** la clienta llega a `/pedido/<id>`, que dice que no hubo stock, y el carrito conserva sus líneas
+- **WHEN** con la cola de stock y el despachador de eventos encendidos, el pedido se crea `REJECTED` porque otra clienta apartó el último par
+- **THEN** la clienta llega a `/pedido/<id>`, que dice que no se pudieron apartar sus pares, y el carrito conserva sus líneas
 
 ### Requirement: Confirmation errors keep what she typed
-Si la API rechaza el pedido, `/carrito` SHALL volver a pintarse con lo escrito y el mensaje junto al campo o la línea: 422 de `customer.*` en su campo y de `lines[i].*` en su línea; 409 `PAIR_LIMIT_EXCEEDED` explica el tope por número; 429 pide intentar en unos minutos; sin respuesta ofrece reintentar.
+Si la API rechaza el pedido, `/carrito` SHALL volver a pintarse con lo escrito, el carrito y la misma clave. Un 422 de `customer.*` MUST mostrarse junto a su campo y uno de `lines[i].*` junto a su línea. Otro 4xx, un 5xx o la falta de respuesta MUST mostrarse en palabras con «Reintentar».
+
+#### Scenario: Error on a line
+- **WHEN** la API responde 422 en `lines[0].sku`
+- **THEN** el mensaje aparece junto a la primera línea y el formulario conserva el nombre y el número
+
+#### Scenario: API down
+- **WHEN** la API no responde
+- **THEN** `/carrito` dice que no se pudo confirmar, ofrece «Reintentar» y conserva lo escrito
+
+### Requirement: Limits are explained without naming anyone
+Los rechazos por un límite SHALL explicarse sin decir de quién son los pares apartados: 409 `PAIR_LIMIT_EXCEEDED` con el tope por número; 409 `WEB_HOLD_LIMIT_REACHED` con «Hay muchos pedidos en este momento. Intenta en unos minutos o escríbenos por WhatsApp» y el enlace al chat de la tienda (a Contacto si no hay número); 429 con «Hiciste varios pedidos seguidos. Intenta de nuevo en unos minutos».
 
 #### Scenario: Pair cap reached
-- **WHEN** la clienta ya tiene 2 pares apartados con su número y confirma otro
-- **THEN** `/carrito` dice «Con este número puedes tener hasta 2 pares apartados a la vez. Paga o espera a que venzan los que ya tienes para pedir más» y conserva nombre, número y carrito
+- **WHEN** el número que escribió la clienta ya tiene 2 pares apartados y confirma otro
+- **THEN** `/carrito` dice «Este número ya tiene el máximo de 2 pares apartados a la vez. Intenta más tarde o escríbenos por WhatsApp» y conserva nombre, número y carrito
+
+#### Scenario: Shop busy
+- **WHEN** la API responde 409 `WEB_HOLD_LIMIT_REACHED`
+- **THEN** `/carrito` dice «Hay muchos pedidos en este momento. Intenta en unos minutos o escríbenos por WhatsApp», enlaza al chat de la tienda y conserva lo escrito
 
 #### Scenario: Too many orders from the same place
 - **WHEN** la API responde 429
 - **THEN** `/carrito` dice «Hiciste varios pedidos seguidos. Intenta de nuevo en unos minutos» y conserva lo escrito
 
 ### Requirement: The order page shows what she ordered
-`/pedido/<id>` SHALL mostrar en grande el código del pedido, cada línea con foto, nombre, talla, color, unidades y precio, el total en formato «Bs 280,00», la modalidad y, si está apartado, hasta qué hora en la hora de Bolivia. Un id que la API no reconoce MUST responder 404 con un enlace al catálogo.
+`/pedido/<id>` SHALL mostrar en grande el código del pedido, cada línea con foto, nombre, talla, color, unidades y precio, el total en formato «Bs 280,00», la modalidad y, si está apartado, hasta qué hora en la hora de Bolivia, con reloj de 24 horas. Un id que la API no reconoce MUST responder 404 con un enlace al catálogo.
 
 #### Scenario: Reserved order page
 - **WHEN** la clienta abre el pedido `A-0012` apartado hasta las 15:40 de Bolivia
@@ -84,7 +111,7 @@ Si la API rechaza el pedido, `/carrito` SHALL volver a pintarse con lo escrito y
 - **THEN** recibe 404 con un enlace al catálogo
 
 ### Requirement: The order page explains each state
-La página SHALL nombrar el estado con texto, no solo con color: `RESERVING` «Estamos apartando tus pares», `RESERVED` «Apartado», `CONFIRMING` «Pago recibido, lo estamos confirmando», `PAID` «Pagado», `EXPIRED` «Venció el apartado», `REJECTED` «Sin stock» y `CANCELLED` «Cancelado», cada uno con su paso siguiente.
+La página SHALL nombrar el estado con texto, no solo con color: `RESERVING` «Estamos apartando tus pares», `RESERVED` «Apartado», `CONFIRMING` «Pago recibido, lo estamos confirmando», `PAID` «Pagado», `EXPIRED` «Venció el apartado», `REJECTED` «No pudimos apartar tus pares» y `CANCELLED` «Cancelado», cada uno con su paso siguiente.
 
 #### Scenario: Paid order
 - **WHEN** el pedido está `PAID`
@@ -96,10 +123,10 @@ La página SHALL nombrar el estado con texto, no solo con color: `RESERVING` «E
 
 #### Scenario: Rejected order
 - **WHEN** el pedido está `REJECTED`
-- **THEN** la página dice «Sin stock», que no se le cobró nada y enlaza al catálogo
+- **THEN** la página dice «No pudimos apartar tus pares», que no se le cobró nada y enlaza al catálogo
 
 ### Requirement: Paying starts a WhatsApp chat with the order
-En un pedido `RESERVED`, la acción principal SHALL ser «Pagar por WhatsApp», que abre el chat del número de la configuración con un mensaje que la clienta puede editar: `Pedido <código>`, una línea por par pedido en palabras, `Total: <total>` y `Quiero pagar.`. Precio y pares MUST leerse siempre del sistema. Sin número válido, la página da el código y enlaza a Contacto.
+En un pedido `RESERVED`, la acción principal SHALL ser «Pagar por WhatsApp», que abre el chat del número de la configuración con un mensaje que la clienta puede editar: `Pedido <código>`, una línea por cada línea del pedido en palabras, `Total: <total>` y `Quiero pagar.`. Precio y pares MUST leerse siempre del sistema. Sin número válido, la página da el código y enlaza a Contacto.
 
 #### Scenario: Message for one pair
 - **WHEN** el pedido `A-0012` tiene 1 par de «Sandalia Mia», talla 37, beige, y totaliza 280 Bs
@@ -114,11 +141,15 @@ En un pedido `RESERVED`, la acción principal SHALL ser «Pagar por WhatsApp», 
 - **THEN** no aparece el botón y la página dice «Escríbenos con tu código A-0012» con un enlace a Contacto
 
 ### Requirement: The order page refreshes itself
-Con JavaScript y la pestaña visible, la página SHALL volver a leer el pedido cada 10 s mientras esté `RESERVING`, `RESERVED` o `CONFIRMING`, y reemplazar sus bloques sin recargar ni mover el foco; MUST detenerse en un estado estable distinto de `RESERVED`. Sin JavaScript, MUST ofrecer el enlace «Actualizar estado».
+Con JavaScript y la pestaña visible, la página SHALL volver a leer el pedido cada 10 s mientras esté `RESERVING`, `RESERVED` o `CONFIRMING`, y reemplazar sus bloques sin recargar ni mover el foco. MUST dejar de leerlo cuando esté `PAID`, `CANCELLED`, `REJECTED` o `EXPIRED`, y con la pestaña oculta. Sin JavaScript, MUST ofrecer el enlace «Actualizar estado».
 
 #### Scenario: Reserving becomes reserved
 - **WHEN** la clienta llega con el pedido `RESERVING` y a los pocos segundos queda `RESERVED`
 - **THEN** la página muestra «Apartado» y el botón «Pagar por WhatsApp» sin recargar
+
+#### Scenario: Refresh stops on a final state
+- **WHEN** la página lee el pedido y está `PAID`
+- **THEN** muestra «Pagado» y no vuelve a leerlo
 
 #### Scenario: Without JavaScript
 - **WHEN** la clienta no tiene JavaScript

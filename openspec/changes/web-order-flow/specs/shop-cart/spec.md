@@ -70,18 +70,22 @@ El carrito SHALL limitar el total de unidades a `maxPairs` y la cantidad de lín
 - **THEN** la línea dice «Agotada», ofrece «Quitar» y el botón de confirmar explica que hay que quitarla
 
 ### Requirement: An empty cart guides back
-Un carrito vacío SHALL decirlo y enlazar al catálogo. Si la clienta ya hizo un pedido desde ese navegador, `/carrito` MUST enlazar también a su último pedido.
+Un carrito vacío SHALL decirlo y enlazar al catálogo. Si la clienta ya hizo un pedido desde ese navegador (cookie `ultimo_pedido`), `/carrito` MUST enlazar también a su último pedido.
 
 #### Scenario: Empty after ordering
 - **WHEN** la clienta confirmó un pedido y vuelve a `/carrito`
 - **THEN** ve el carrito vacío, un enlace al catálogo y otro a «Ver tu pedido»
 
 ### Requirement: The cart is always reachable
-La cabecera y la barra inferior del teléfono SHALL enlazar a `/carrito` con el texto «Carrito» y la cantidad de pares, que también MUST estar en su nombre accesible. `/carrito` MUST llevar `noindex` y `Cache-Control: no-store`.
+La cabecera y la barra inferior del teléfono SHALL enlazar a `/carrito` con el texto «Carrito» y la cantidad de pares, que también MUST estar en su nombre accesible, en singular con 1 par. `/carrito` MUST llevar `noindex` y `Cache-Control: no-store`.
 
 #### Scenario: Count in the navigation
 - **WHEN** el carrito tiene 2 pares
 - **THEN** la cabecera y la barra inferior muestran «Carrito» con un 2, y su nombre accesible es «Carrito, 2 pares»
+
+#### Scenario: One pair in the navigation
+- **WHEN** el carrito tiene 1 par
+- **THEN** el nombre accesible del enlace es «Carrito, 1 par»
 
 #### Scenario: Not indexed
 - **WHEN** un rastreador pide `/carrito`

@@ -7,7 +7,7 @@ Dar al personal una lista de pedidos por grupos y una búsqueda que encuentra un
 ## ADDED Requirements
 
 ### Requirement: Staff list orders by group
-`GET /orders` SHALL listar pedidos por `group`: `awaiting` (`RESERVING`, `RESERVED` y `CONFIRMING`; es el grupo si no llega ninguno), `attention` (con motivo de atención), `paid` y `all`. MUST ordenar del más nuevo al más viejo, dar 20 por `page` (desde 1) y el `total` del filtro. Un `group` desconocido o una `page` que no es un entero de 1 o más MUST responder 422 en ese campo.
+`GET /orders` SHALL responder `{ items, total, page, pageSize, webHold }` con los pedidos del `group` pedido: `awaiting` (`RESERVING`, `RESERVED` y `CONFIRMING`), `attention` (con motivo de atención), `paid` y `all`. Sin `group` y sin `q`, el grupo es `awaiting`. MUST ordenar del más nuevo al más viejo y dar 20 por `page` (desde 1). Un `group` desconocido o una `page` que no es un entero de 1 o más MUST responder 422 en ese campo.
 
 #### Scenario: Default group
 - **WHEN** Atención pide `GET /orders` sin parámetros y existen pedidos `RESERVED`, `CONFIRMING`, `PAID` y `EXPIRED`
@@ -26,11 +26,15 @@ Dar al personal una lista de pedidos por grupos y una búsqueda que encuentra un
 - **THEN** recibe 422 en `group`
 
 ### Requirement: Dispatch only lists paid orders
-Atención y Gerente SHALL ver todos los grupos. Despacho MUST recibir solo pedidos `PAID`, pida el grupo que pida y también al buscar. Sin sesión la lista MUST responder 401.
+Atención y Gerente SHALL ver todos los grupos. Despacho MUST recibir solo pedidos `PAID`: para Despacho el grupo pedido se ignora y el único filtro de estado es `PAID`, también al buscar. Sin sesión la lista MUST responder 401.
 
 #### Scenario: Dispatch asks for awaiting orders
 - **WHEN** Despacho pide `group=awaiting` y existen pedidos `RESERVED` y `PAID`
 - **THEN** recibe solo los `PAID`
+
+#### Scenario: Dispatch asks for the attention group
+- **WHEN** Despacho pide `group=attention` y existen un pedido `PAID` sin motivo de atención y uno `EXPIRED` con motivo
+- **THEN** recibe solo el `PAID`
 
 #### Scenario: Dispatch searches
 - **WHEN** Despacho busca el código de un pedido `RESERVED`
@@ -40,20 +44,16 @@ Atención y Gerente SHALL ver todos los grupos. Despacho MUST recibir solo pedid
 - **WHEN** alguien pide `GET /orders` sin sesión
 - **THEN** recibe 401
 
-### Requirement: Search by code or by position
-Con `q` de 1 a 60 caracteres tras recortar, la lista SHALL buscar. Si `q` es un código, MUST traer ese pedido. Si, sin espacios, guiones ni `+`, son solo dígitos y son de 1 a 4, MUST traer los pedidos cuya posición en su serie es ese número, en cualquier serie. Un `q` vacío tras recortar o de más de 60 caracteres MUST responder 422 en `q`.
+### Requirement: Search by code
+Con `q` de 1 a 60 caracteres tras recortar, la lista SHALL buscar. Si `q` es un código, MUST traer ese pedido. Un número de 1 a 4 dígitos no es un código: MUST buscarse como texto. Un `q` vacío tras recortar o de más de 60 caracteres MUST responder 422 en `q`.
 
 #### Scenario: Code written loosely
 - **WHEN** Atención busca `a12`
 - **THEN** recibe el pedido `A-0012` y ningún otro
 
-#### Scenario: Position in any series
-- **WHEN** existen `A-0012` y `B-0012` y Atención busca `12`
-- **THEN** recibe los dos, el más nuevo primero
-
-#### Scenario: Position zero
-- **WHEN** Atención busca `0000`
-- **THEN** recibe una lista vacía
+#### Scenario: Short number is text
+- **WHEN** existe el pedido `A-0038` de un producto sin «38» en el nombre ni en el SKU, y otro con una línea de SKU `BOT-38`, y Atención busca `38`
+- **THEN** recibe solo el pedido con la línea `BOT-38`
 
 #### Scenario: Query too long
 - **WHEN** Atención busca un texto de 61 caracteres
@@ -71,7 +71,7 @@ Si `q`, sin espacios, guiones ni `+`, son solo dígitos y son 5 o más, la búsq
 - **THEN** recibe los pedidos de esa clienta
 
 ### Requirement: Search by names, product or SKU
-Si `q` no es un código ni solo dígitos, la búsqueda SHALL traer los pedidos en los que el texto aparece, sin distinguir mayúsculas, en el nombre de la clienta, el nombre de quien recibe, el nombre del producto de alguna línea o su SKU. `%` y `_` MUST buscarse como texto, no como comodines.
+Si `q` no es un código ni 5 o más dígitos, la búsqueda SHALL traer los pedidos en los que el texto aparece, sin distinguir mayúsculas, en el nombre de la clienta, el nombre de quien recibe, el nombre del producto de alguna línea o su SKU. `%` y `_` MUST buscarse como texto, no como comodines.
 
 #### Scenario: The customer only remembers the product
 - **WHEN** una clienta dice «hice un pedido de una sandalia» y Atención busca `SANDALIA`
@@ -101,11 +101,22 @@ Con `q` y sin `group`, la búsqueda SHALL recorrer todos los pedidos que el rol 
 - **THEN** recibe una lista vacía
 
 ### Requirement: Each listed order shows what a person needs
-Cada pedido de la lista SHALL llevar `id`, `code`, `status`, `source`, `totalCents`, `deliveryMode`, `createdAt`, `expiresAt` (el menor vencimiento de sus reservas `ACTIVE`, o null), `attentionReason`, `paymentClaimedAt`, el contacto (teléfono y nombre de la clienta y nombre de quien recibe) y sus líneas descritas con unidades y precio.
+Cada ítem de `items` SHALL llevar `id`, `number`, `code`, `status`, `source`, `totalCents`, `deliveryMode`, `createdAt`, `expiresAt` (el menor vencimiento de sus reservas `ACTIVE`, o null), `attentionReason`, `paymentClaimedAt`, `contact` (`phone` y `name` de la clienta y `recipientName`) y sus líneas descritas con unidades y precio.
 
 #### Scenario: Row of a reserved web order
 - **WHEN** Atención lista un pedido `WEB` `RESERVED` de 1 par de «Sandalia Mia», talla 37, beige, de 280 Bs, de la clienta «Ana»
-- **THEN** la fila trae su `code`, `RESERVED`, `WEB`, `totalCents` 28000, el teléfono, «Ana», el vencimiento de su reserva y una línea con «Sandalia Mia», 37, beige, 1 unidad y su foto
+- **THEN** el ítem trae su `number`, su `code`, `RESERVED`, `WEB`, `totalCents` 28000, `contact` con el teléfono y «Ana», el vencimiento de su reserva y una línea con «Sandalia Mia», 37, beige, 1 unidad y su foto
+
+### Requirement: The list carries the web hold for staff who operate
+Para Atención y Gerente, `webHold` SHALL ser `{ pairs, orders, limit }`: los pares y los pedidos `WEB` en `RESERVING` o `RESERVED`, y el tope global de la web. Para Despacho MUST ser null.
+
+#### Scenario: Web hold in the list
+- **WHEN** hay dos pedidos `WEB` `RESERVED` de 1 y 2 pares, uno `WEB` `PAID` de 1 par y uno `STAFF` `RESERVED` de 2 pares, con el tope en 200, y Atención pide la lista
+- **THEN** `webHold` es `{ "pairs": 3, "orders": 2, "limit": 200 }`
+
+#### Scenario: Dispatch does not get the web hold
+- **WHEN** Despacho pide la lista
+- **THEN** `webHold` es null
 
 ### Requirement: Order lines are described
 La descripción de una línea SHALL traer, por su variante, el nombre del producto, su `slug`, la talla, el color y la foto principal: la de menor posición cuya imagen existe y está publicada, con su id y su revisión, o null. MUST describir también variantes y productos inactivos, porque un pedido viejo sigue mostrándose.
@@ -130,8 +141,8 @@ La lista y la descripción de sus líneas MUST leerse con una cantidad fija de c
 - **THEN** las dos hacen la misma cantidad de consultas
 
 ### Requirement: Every new or extended port has a contract test
-Cada puerto nuevo o ampliado por este change SHALL tener una prueba de contrato que MUST correr contra su fake y contra su implementación sobre Postgres: la lectura de la lista y la búsqueda, la descripción de las líneas y la lectura de precios del catálogo ampliada con la resolución de SKU.
+Cada puerto nuevo o ampliado por este change SHALL tener una prueba de contrato que MUST correr contra su fake y contra su implementación sobre Postgres: la lectura de la lista y la búsqueda, la descripción de las líneas, la lectura de precios ampliada con la resolución de SKU y el repositorio de pedidos ampliado con el tope global de la web.
 
 #### Scenario: Contract suites run on both sides
 - **WHEN** se corren las pruebas unitarias y las e2e de la API
-- **THEN** cada una de esas tres suites pasa contra el fake y contra Postgres
+- **THEN** cada una de esas cuatro suites pasa contra el fake y contra Postgres
