@@ -8,8 +8,10 @@ context: |
   # Proyecto
   Clic Moda SCZ: tienda de calzado de Santa Cruz (Bolivia). Nacio como proyecto universitario; el
   desarrollador es ahora socio del negocio. El negocio vende solo en Lives de TikTok e Instagram y
-  cierra por WhatsApp, muchas veces con una llamada. Objetivo: la tienda con carrito, el agente de
-  ventas por WhatsApp y el CRM propio que describe openspec/ROADMAP.md. Se empieza solo con zapatos.
+  cierra por WhatsApp, muchas veces con una llamada. Objetivo: la tienda donde la clienta confirma su
+  pedido y paga por WhatsApp, el panel donde el equipo lo busca y confirma el pago, cuentas de clienta
+  opcionales y, despues, el agente de ventas y el CRM propio, en el orden de openspec/ROADMAP.md.
+  Se empieza solo con zapatos.
   Modelo de venta (hechos del negocio):
   - Se vende en vivo (Live) en TikTok/Instagram y todo se cierra por WhatsApp: delivery o recojo en
     el almacen (que tambien hace de showroom: estantes con cajas de zapatos).
