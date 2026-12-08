@@ -7,11 +7,15 @@ Que el equipo ayude desde el panel a una clienta que olvidó su contraseña, cre
 ## ADDED Requirements
 
 ### Requirement: The Accounts screen creates a password link
-La pantalla «Cuentas» (`/cuentas`) SHALL tener un campo de WhatsApp y una acción principal, «Crear enlace». Con el enlace creado MUST mostrar el nombre de la cuenta, el vencimiento y la dirección, con «Copiar» y «Enviar por WhatsApp», que abre `wa.me` al número de la cuenta con el enlace en el mensaje.
+La pantalla «Cuentas» (`/cuentas`) SHALL tener un campo de WhatsApp y una acción principal, «Crear enlace». Con el enlace creado MUST mostrar el nombre de la cuenta, el vencimiento y la dirección, con «Copiar» y «Enviar por WhatsApp», que abre `wa.me` al número de la cuenta con el enlace en el mensaje, y MUST decir «Mándalo solo al WhatsApp de la cuenta. Quien tenga el enlace puede entrar».
 
 #### Scenario: Link for a customer
 - **WHEN** Atención escribe `7123 4567` y toca «Crear enlace»
 - **THEN** ve el nombre, «Vence a las HH:MM», la dirección y los botones «Copiar» y «Enviar por WhatsApp»
+
+#### Scenario: Who gets the link
+- **WHEN** Atención crea un enlace
+- **THEN** el texto «Mándalo solo al WhatsApp de la cuenta. Quien tenga el enlace puede entrar» está junto a los botones
 
 #### Scenario: Send by WhatsApp
 - **WHEN** Atención toca «Enviar por WhatsApp»

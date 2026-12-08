@@ -81,7 +81,7 @@ No hay canal de WhatsApp para mandar un código. Por eso:
 ### D3. La configuración raíz del paquete en un módulo de composición
 
 `AuthenticationModule.forRootAsync` sale de `identity.module.ts` y pasa a `src/authentication/authentication-root.module.ts`, un módulo de composición al lado de `app.module.ts` y sin dominio.
-- Su fábrica junta `buildStaffAuthenticationOptions` (hoy `buildAuthenticationOptions`, renombrado, en `identity/infrastructure/external/`) y `buildCustomerAuthenticationOptions` (nuevo, en `accounts/infrastructure/external/`). La fábrica inyecta `CLOCK` y se lo pasa a `buildCustomerAuthenticationOptions(settings, clock)`.
+- Su fábrica junta `buildStaffAuthenticationOptions` (hoy `buildAuthenticationOptions`, renombrado, en `identity/infrastructure/external/`) y `buildCustomerAuthenticationOptions` (nuevo, en `accounts/infrastructure/external/`). La fábrica inyecta `CLOCK` y se lo pasa a `buildCustomerAuthenticationOptions(settings, clock)`. `ClockModule` no es global, así que la llamada lleva `imports: [ClockModule]` e `inject: [ConfigService, CLOCK]` (`forRootAsync` acepta `imports`, del `ConfigurableModuleBuilder` de Nest).
 - `allowInMemoryStorage: false` sigue en la raíz.
 - Solo este módulo y `app.module.ts` importan de los dos contextos. `accounts` no importa nada interno de `identity`, salvo el decorador `@Roles` en su única ruta del personal, como ya hace `orders`. `identity` no importa nada de `accounts`.
 - Cada contexto registra sus almacenes desde su propio módulo: `identity` registra `refreshTokens` y `accounts` registra `sessions` y `oidcStates`. El paquete suma las fuentes por contrato y comprueba la falta de almacenes al iniciar, después de los dos registros.
@@ -312,7 +312,7 @@ La dirección de regreso que se registra en Google es `<SHOP_PUBLIC_URL>/cuenta/
   - Cada llamada recibe `{ session, oidc, clientIp }`, manda `cookie` y `X-Forwarded-For` (solo si hay IP) y devuelve `{ status, body, cookies }` con `getSetCookie()`.
   - Lanza `AccountUnavailableError` si la API no responde.
   - `accountOptions()` guarda la respuesta 15 s.
-- `cart-merge.ts`: `mergeCarts(saved, cookie, rules)` aplica `addLine` línea por línea (mismo SKU: gana la cantidad mayor) y devuelve `{ lines, dropped }`.
+- `cart-merge.ts`: `mergeCarts(saved, cookie, rules)` aplica `addLine` línea por línea (mismo SKU: gana la cantidad mayor) y devuelve `{ lines, dropped }`. `rules` es `{ maxPairs, maxLines } | null`: con `null` (`checkout-rules.ts` nunca pudo leer las reglas) junta con los límites de forma del carrito, 50 líneas y 50 unidades por línea, sin tope de pares; no se pierde nada, y `/carrito` y la API aplican las reglas reales después.
 - `finish-sign-in.ts`: `finishSignIn(ctx)`. Corre en orden, cada paso en su propio `try`:
   1. guardar la cookie `cuenta`;
   2. juntar el carrito (`GET` y `PUT /customer/cart`, y la cookie copia);
@@ -380,6 +380,7 @@ Todas responden `Cache-Control: private, no-store` y `noindex`, y `nueva-clave` 
 - **`src/lib/phone.ts`.** Copia `toE164Bo` de la tienda con su prueba. Los proyectos no comparten código.
 - **`src/pages/cuentas.astro`.** Sin el permiso, redirige al inicio. Lleva la isla `ResetLinkForm.tsx`:
   - campo «WhatsApp de la clienta», «Crear enlace», el resultado en una región `aria-live="polite"`, «Copiar» (portapapeles) y «Enviar por WhatsApp» (`wa.me` con el número sin `+` y un mensaje de dos líneas, con la dirección sola en la última y nada después, para que WhatsApp no sume un signo al enlace: «Hola <nombre>, con este enlace creas tu contraseña nueva. Vence a las HH:MM.» y en la línea siguiente `<url>`);
+  - junto a «Copiar» y «Enviar por WhatsApp», el aviso «Mándalo solo al WhatsApp de la cuenta. Quien tenga el enlace puede entrar»;
   - un 404 va junto al campo.
 
 ### Ubicación de cada pieza
@@ -441,6 +442,9 @@ En cada contrato contra Postgres van primero los casos que siembran y leen.
 - **[Paquete 0.1.x]** → Su forma puede cambiar entre versiones menores. Mitigación: la versión queda fija en el lockfile; los almacenes pasan la suite oficial con concurrencia; la separación del personal y Google tienen e2e propias que fallan ante un cambio de comportamiento. Una subida del paquete corre esas e2e antes de entrar.
 - **[`POST /public/orders` deja `@Public()`]** → Ahora el guard corre en esa ruta. Una caída del almacén de sesiones daría 500 a un pedido con cookie. Mitigación: la tienda manda la cookie solo si la tiene; sin cookie el proveedor no lee el almacén; una e2e comprueba que sin cookie y con una cookie desconocida el pedido se crea igual.
 - **[El token del enlace viaja en la dirección]** → Va en la consulta (`?t=`), así que queda en el historial del navegador y en los registros del proxy. Mitigación: un solo uso, 60 minutos, `Referrer-Policy: no-referrer`, `no-store`, y el `GET` no lo gasta. Alternativa descartada: llevarlo en el fragmento (`#`), que exige JavaScript.
+- **[Juntar el carrito falla al entrar]** → Si la API no responde al leer o guardar el carrito en ese paso, las líneas que estaban solo en la cookie se reemplazan por el carrito de la cuenta en el siguiente `/carrito`. Aceptado: la API acaba de responder la entrada, el fallo queda en el registro y la clienta puede agregar el par otra vez. Alternativa descartada: juntar en cada visita a `/carrito`, que haría reaparecer en un navegador lo que ella quitó en otro.
+- **[Enlace mandado a quien no es la dueña]** → Con «Copiar», alguien del equipo puede pegar el enlace en el chat de quien lo pide desde otro número, y quien lo recibe entra a la cuenta. Mitigación: «Enviar por WhatsApp» abre siempre el chat del número de la cuenta, la pantalla lo avisa junto a «Copiar», el enlace vale 60 minutos y una sola vez, y `created_by` deja quién lo creó.
+- **[Entrada bloqueada por intentos ajenos]** → El límite de entrada cuenta por número: 10 intentos fallidos de un tercero dejan a la dueña sin entrar con contraseña durante la ventana. Aceptado, igual que la entrada del personal (por correo): la ventana es de 10 minutos, el límite se cambia sin tocar código, Google sigue disponible si lo conectó y comprar no exige cuenta.
 - **[Cookies de la API sin `Secure`]** → Solo viajan entre servidores por la red interna. El navegador recibe las de la tienda, con `Secure` en `https`, que `check:proxy` comprueba.
 - **[El detalle varía con sesión]** → Con la cookie de sesión, el detalle responde `Cache-Control: private, no-store` y no se guarda en una caché compartida. Sin cookie, la respuesta es la de siempre.
 - **[`orders` con una clave foránea a `customer_accounts`]** → Es una dependencia de esquema entre contextos, como la de `orders.customer_id`. Borrar una cuenta, cuando exista, deja sus pedidos sin cuenta (`ON DELETE SET NULL`).

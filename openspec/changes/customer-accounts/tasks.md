@@ -214,7 +214,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 - [ ] 4.3 [infrastructure] `AccountsModule` con sesión de clienta.
   - Archivos: crea `services/api/src/accounts/accounts.module.ts`, `services/api/src/accounts/infrastructure/external/customer-authentication.options.ts`, su `*.spec.ts` y `services/api/src/accounts/infrastructure/http/customer-session-auth.provider.ts`; modifica `services/api/src/authentication/authentication-root.module.ts` (junta las opciones) y `services/api/src/app.module.ts`.
   - Hace (D3, D4, D5):
-    - `buildCustomerAuthenticationOptions(settings, clock)` devuelve solo el bloque `session`, con `now: () => clock.now().getTime()`; la fábrica del módulo raíz inyecta `CLOCK` y se lo pasa (el bloque `oidc` llega después, en la tarea de Google, junto con su resolvedor).
+    - `buildCustomerAuthenticationOptions(settings, clock)` devuelve solo el bloque `session`, con `now: () => clock.now().getTime()`; la fábrica del módulo raíz inyecta `CLOCK` y se lo pasa (`forRootAsync` lleva `imports: [ClockModule]` e `inject: [ConfigService, CLOCK]`, porque `ClockModule` no es global) (el bloque `oidc` llega después, en la tarea de Google, junto con su resolvedor).
     - El módulo enlaza los repositorios de 2.3, 2.5, 2.7 y 2.9 y los puertos de 3.1 y 3.2, registra los almacenes de 3.3 con `registerSource({ sessions, oidcStates })` y provee `CustomerSessionAuth` (`order: 1`).
   - Pruebas:
     - Las opciones: `cookieName` `clic_customer_sid`, `secure: false`, `sameSite` `lax`, las duraciones con `CUSTOMER_SESSION_DAYS` 30 y 7, y `session.now()` devuelve la hora del reloj recibido (un `FakeClock` adelantado cambia el valor).
@@ -485,7 +485,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 - [ ] 9.3 [shop] Juntar carritos y teléfono local.
   - Archivos: crea `apps/shop/src/lib/cart-merge.ts` y `apps/shop/src/lib/cart-merge.test.ts`; modifica `apps/shop/src/lib/phone.ts` (`localBoPhone`) y `apps/shop/src/lib/phone.test.ts`.
   - Hace (D14): `mergeCarts(saved, cookie, rules)` y `localBoPhone`.
-  - Pruebas: SC «Same SKU in both»; SC «Over the limit» (`dropped` trae la línea); dos carritos vacíos dan vacío; `localBoPhone('+59171234567')` da `7123 4567` y `+5491112345678` queda igual.
+  - Pruebas: SC «Same SKU in both»; SC «Over the limit» (`dropped` trae la línea); con `rules` `null` junta las dos listas hasta 50 líneas y `dropped` solo trae lo que pasa de 50; dos carritos vacíos dan vacío; `localBoPhone('+59171234567')` da `7123 4567` y `+5491112345678` queda igual.
   - Verifica: 1) `pnpm --dir apps/shop test src/lib/cart-merge.test.ts src/lib/phone.test.ts`; 2) el cierre.
   - Depende de: ninguna.
 
@@ -537,7 +537,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Archivos: crea `apps/shop/src/pages/cuenta/index.astro`, `apps/shop/src/pages/cuenta/datos.astro`, `apps/shop/src/pages/cuenta/salir.astro` y `apps/shop/src/pages/account-home.test.ts`.
   - Hace (D14): las tres páginas. Un 401 de la API borra `cuenta` y lleva a entrar.
   - Pruebas:
-    - SAP «Account without a session» y SAP «Sign out from the account» (borra `cuenta` y la cookie del carrito; 303 a `/`);
+    - SAP «Account without a session» y SAP «Sign out from the account» (borra `cuenta` y la cookie del carrito; 303 a `/`) y SC «Shared phone» (tras salir, `cartCount` es 0 y la cookie del carrito no está; la segunda mitad, que al entrar recupera su carrito, la cubre el paso de juntar de 9.4 con la cookie vacía);
     - SAP «Password changed», un 422 de `phone` junto al campo y «Conectar Google» solo si Google está activo y la cuenta no lo tiene;
     - una cookie que la API rechaza con 401 lleva a `/cuenta/entrar`.
   - Verifica: 1) `pnpm --dir apps/shop test src/pages/account-home.test.ts`; 2) el cierre.
@@ -611,7 +611,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 - [ ] 11.2 [admin] Pantalla «Cuentas».
   - Archivos: crea `apps/admin/src/pages/cuentas.astro`, `apps/admin/src/components/ResetLinkForm.tsx`, `apps/admin/src/lib/reset-link.ts` (mensaje y `wa.me`) y `apps/admin/src/lib/reset-link.test.ts`.
   - Hace (D15): la pantalla y la isla. Usa `modern-web-guidance` (portapapeles y región viva).
-  - Pruebas: ACA «Send by WhatsApp» (el mensaje de D15 y la dirección de `wa.me`; la dirección del enlace es la última línea del mensaje y nada la sigue) y la hora «HH:MM» en la zona de Bolivia.
+  - Pruebas: ACA «Send by WhatsApp» (el mensaje de D15 y la dirección de `wa.me`; la dirección del enlace es la última línea del mensaje y nada la sigue), ACA «Who gets the link» y la hora «HH:MM» en la zona de Bolivia.
   - Verifica: 1) `pnpm --dir apps/admin test src/lib/reset-link.test.ts`; 2) `ux-check` sobre los archivos nuevos, sin bloqueantes; 3) el cierre.
   - Depende de: 11.1.
 
