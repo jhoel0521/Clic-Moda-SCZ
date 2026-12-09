@@ -396,7 +396,7 @@ Coexistencia quiere decir que el mismo número queda a la vez en la app WhatsApp
 
 En las dos, Meta cobra los mensajes que envía el agente. Según la documentación de precios de Meta consultada el 2026-12-01, desde el 2026-10-01 son gratis los primeros 1.000 mensajes de servicio al mes por número y después se cobran; para que sigan saliendo hace falta un método de pago en Meta. La tarifa por mensaje para Bolivia no está verificada y es un pedido externo.
 
-Después del último mensaje de la clienta, el negocio puede escribirle con libertad durante 24 horas. Pasado ese plazo necesita una plantilla aprobada por Meta. Los avisos que el sistema envía fuera de ese plazo usan plantillas y se preparan en el piloto.
+Después del último mensaje de la clienta, el negocio puede escribirle con libertad durante 24 horas. Pasado ese plazo necesita una plantilla aprobada por Meta. Los avisos que el sistema envía fuera de ese plazo usan plantillas y se preparan en el piloto. El plan se apoya en eso: la clienta es quien empieza el chat (dueño, 2026-12-09).
 
 ## Alternativas descartadas
 
@@ -436,6 +436,7 @@ Después del último mensaje de la clienta, el negocio puede escribirle con libe
 - 2026-12-08: el equipo son 3 personas, no áreas. Despacho también ve el teléfono de la clienta y abre el chat.
 - 2026-12-08: una política de privacidad clara y básica.
 - 2026-12-08: un tope global de pares apartados sin pago desde la web, configurable, con su volumen visible en el panel.
+- 2026-12-09: no se fijó un máximo de gasto mensual para WhatsApp. Lo que se quiere es el CRM. El chip para un número nuevo no se compró. Se aprovecha que la clienta es quien empieza el chat.
 
 ### Adoptadas por defecto
 
@@ -458,8 +459,7 @@ Valen mientras el dueño no las cambie.
 
 | Decisión | Opciones | Valor inicial | Quién y cuándo |
 |---|---|---|---|
-| Anotar lo que se decidió en la reunión del 2026-12-06 (conexión de WhatsApp, costo mensual máximo) | — | Nada anotado | Dueño, antes de proponer los changes de la etapa 4 |
-| Conexión de WhatsApp y, si se elige B, si el equipo responde desde el panel | A (coexistencia) o B (número nuevo) | Ninguno; se construye contra el simulador. Con B, el equipo responde desde el panel | Socios, antes de la etapa 4, si la reunión no lo decidió |
+| Conexión de WhatsApp y, si se elige B, si el equipo responde desde el panel | A (coexistencia) o B (número nuevo) | Ninguno; se construye contra el simulador. Con B, el equipo responde desde el panel | Socios, antes de la etapa 4. Al 2026-12-09 no se compró el chip de la opción B |
 | Qué datos de pago se pasan por WhatsApp | Transferencia, QR u otro medio, con el comprobante por el chat | Transferencia o QR con comprobante por chat | Socios, antes de abrir la tienda al público |
 | Duración de la reserva | La que fijen los socios | 30 minutos | Socios, antes de abrir la tienda al público |
 | Qué congela una reserva y tope del congelamiento | Solo una persona; una persona y prórroga por adjunto; cualquier adjunto | Una persona, prórroga única de 30 minutos por adjunto, tope de 24 horas | Socios, antes de `admin-orders-crm` |
@@ -506,7 +506,7 @@ Valen mientras el dueño no las cambie.
 | Bloque 4. Lista de pedidos | Etapa 1 (`web-order-flow`) |
 | Bloque 4. Tablero, clientas, textos del agente, cola de aprobación y evaluación | Etapa 4 (`admin-orders-crm`, `sales-agent`) |
 | Bloque 5. Ensayo de la demo | Sale: la reunión pasó |
-| La reunión del 2026-12-06: guion, demo mínima y orden de recorte | Pasó; salen del documento. Lo que se decidió no está anotado: está en «Decisiones abiertas» |
+| La reunión del 2026-12-06: guion, demo mínima y orden de recorte | Pasó; salen del documento. Lo que el dueño contó de ella el 2026-12-09 está en «Decisiones cerradas» |
 | Piloto, paso 1 (`production-deploy`) | Etapa 2, sin el adaptador real del canal, que pasa a la etapa 4 |
 | `paid-order-hold`, antes en el piloto | Etapa 1, justo después de `web-order-flow` |
 | Piloto, paso 2, y puerta para lanzar | Etapa 4, «Piloto y lanzamiento del agente» |
