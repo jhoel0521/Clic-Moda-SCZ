@@ -630,7 +630,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 - [ ] 13.2 [documentación] Avance en `openspec/ROADMAP.md`.
   - Archivos: modifica `openspec/ROADMAP.md`.
   - Hace: marca `customer-accounts` como aplicado en «Etapa 1. La línea de venta con personas», con la fecha, igual que `web-order-flow` marca su avance. No cambia nada más.
-  - Verifica: 1) `openspec validate "customer-accounts" --strict` sin errores (no `--all`: hoy falla por un requisito de 532 caracteres del spec vigente `warehouse-admin`, ajeno a este plan); 2) el cierre.
+  - Verifica: 1) `openspec validate --all --strict` sin errores; 2) el cierre.
   - Depende de: 13.1.
 
 - [ ] 13.3 [documentación] Comprobación completa.

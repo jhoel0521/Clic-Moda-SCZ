@@ -98,7 +98,7 @@ Del dueño son el modelo (el correo identifica la cuenta, se entra con correo y 
 | C86 | Nit | aplicado | T «Capas» y «El cierre» | El prefijo del commit sale de la etiqueta; 4.1 usa `refactor(identity)`. |
 | C87 | Nit | aplicado | T 1.2, 1.3, 4.3, 7.1, 7.2, 7.7 | Prueba de `down`, prueba de `throttling`, sin paréntesis, claves de los throttlers, «7.2» y códigos de cada ruta. |
 | C88 | Nit | aplicado | T 11.1, 11.2, 11.5, 11.11 | Barra inferior «igual que antes»; `google: true` y origen probados; dos formularios en `datos`. |
-| C89 | Nit | aplicado | T «Orden de los grupos», 1.1, 13.1 a 13.3 | Sin e2e lenta de la migración aparte; `lint` en 13.1; dependencias de 13.2 y su verificación con `openspec validate "customer-accounts" --strict` (`--all` falla por `warehouse-admin`, ajeno); «Archivos» y «Hace» en todas; `git status --short`; `.env.example` en 1.1; casillas al juntar árboles; 7.4 y 11.8 más chicas. |
+| C89 | Nit | aplicado | T «Orden de los grupos», 1.1, 13.1 a 13.3 | Sin e2e lenta de la migración aparte; `lint` en 13.1; dependencias de 13.2 y su verificación con `openspec validate --all --strict`; «Archivos» y «Hace» en todas; `git status --short`; `.env.example` en 1.1; casillas al juntar árboles; 7.4 y 11.8 más chicas. |
 
 ## Para los changes siguientes
 

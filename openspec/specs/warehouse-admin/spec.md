@@ -28,7 +28,7 @@ El panel SHALL permitir al Gerente crear, editar y borrar (si no tienen producto
 - **THEN** el formulario conserva los datos y muestra el error junto al campo SKU
 
 ### Requirement: The inventory screen shows each model as a color-by-size matrix
-El panel SHALL unir productos y almacén en una sola pantalla de Inventario: un resumen (modelos, pares, variantes agotadas y con stock bajo), una lista paginada de modelos con búsqueda por modelo o SKU y filtros por categoría y stock, y, al abrir un modelo, una matriz con los colores en filas y las tallas en columnas donde cada celda muestra el disponible de esa variante. El estado de una celda (agotada, stock bajo o inactiva) MUST informarse también en su nombre accesible y en una leyenda visible, sin depender solo del color.
+El panel SHALL unir productos y almacén en una sola pantalla de Inventario y, al abrir un modelo, mostrar una matriz con los colores en filas y las tallas en columnas donde cada celda muestra el disponible de esa variante. El estado de una celda (agotada, stock bajo o inactiva) MUST informarse también en su nombre accesible y en una leyenda visible, sin depender solo del color.
 
 #### Scenario: Open a model
 - **WHEN** el personal abre un modelo con 2 colores y 5 tallas
@@ -37,6 +37,9 @@ El panel SHALL unir productos y almacén en una sola pantalla de Inventario: un 
 #### Scenario: Alerts are not color only
 - **WHEN** una variante está agotada
 - **THEN** su celda se marca en rojo y su nombre accesible incluye "agotada"
+
+### Requirement: The inventory screen summarizes and lists the models
+La pantalla de Inventario SHALL mostrar un resumen (modelos, pares, variantes agotadas y con stock bajo) y una lista paginada de modelos con búsqueda por modelo o SKU y filtros por categoría y stock.
 
 #### Scenario: Filter by sold-out
 - **WHEN** el personal filtra por "con variantes agotadas"

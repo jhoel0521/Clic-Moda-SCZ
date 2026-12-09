@@ -524,7 +524,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 - [ ] 11.4 [documentación] Avance en la hoja de ruta.
   - Archivos: modifica `openspec/ROADMAP.md`.
   - Hace: marca `web-order-flow` como aplicado en la tabla de avance de la hoja de ruta, con la fecha del día en formato `AAAA-MM-DD`. No cambia nada más.
-  - Verifica: 1) `openspec validate "web-order-flow" --strict` sin errores (no `--all`: hoy falla por un requisito de 532 caracteres del spec vigente `warehouse-admin`, ajeno a este plan); 2) el cierre de la tarea.
+  - Verifica: 1) `openspec validate --all --strict` sin errores; 2) el cierre de la tarea.
   - Depende de: 10.6.
 
 - [ ] 11.5 Verificación completa.
