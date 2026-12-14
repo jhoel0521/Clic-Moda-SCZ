@@ -352,7 +352,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir apps/shop test src/lib/checkout-rules.test.ts src/lib/orders.test.ts`; 2) el cierre de la tarea.
   - Depende de: ninguna.
 
-- [ ] 8.4 [shop] La IP de la clienta.
+- [x] 8.4 [shop] La IP de la clienta.
   - Archivos: crea `apps/shop/src/lib/client-ip.ts` y `apps/shop/src/lib/client-ip.test.ts`.
   - Hace (D8): `clientIp(forwardedFor: string | null, socket: () => string): string | null`. Con `forwardedFor` no vacío, devuelve el último valor no vacío de la lista separada por comas, recortado. Sin cabecera, devuelve `socket()`; si `socket` lanza o da `''`, devuelve `null`.
   - Pruebas: `'198.51.100.9, 203.0.113.7'` da `203.0.113.7` (parte de lógica de SK «Invented IP»); `'203.0.113.7'` da `203.0.113.7`; sin cabecera da lo que da `socket`; sin cabecera y con `socket` que lanza, o que da `''`, da `null`.
