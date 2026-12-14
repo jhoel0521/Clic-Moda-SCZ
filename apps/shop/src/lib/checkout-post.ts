@@ -1,5 +1,6 @@
 import { CART_COOKIE, type CartLine } from './cart';
 import { cartOptions } from './cart-actions';
+import type { CheckoutRules } from './checkout-rules';
 import {
   OrdersUnavailableError,
   placeWebOrder,
@@ -53,6 +54,7 @@ export interface CheckoutContext {
   lines: CartLine[];
   ref: string | null;
   clientIp: string | null;
+  rules: CheckoutRules | null;
 }
 
 const KEY_FORMAT = /^[A-Za-z0-9-]{8,64}$/;
@@ -87,8 +89,72 @@ function accept(reply: Extract<OrderReply, { ok: true }>, ctx: CheckoutContext):
   return { kind: 'redirect', id };
 }
 
-function rejected(draft: Draft, banner: Banner): Confirmation {
-  return { kind: 'repaint', draft: { ...draft, errors: { lines: {}, banner } } };
+const banner = (text: string, retry = false, chat = false): Banner => ({ text, retry, chat });
+
+function repaint(draft: Draft, errors: Partial<DraftErrors>): Confirmation {
+  return { kind: 'repaint', draft: { ...draft, errors: { lines: {}, ...errors } } };
+}
+
+interface Issue {
+  field?: string;
+  message?: string;
+}
+
+// Cada problema de `customer.*` va a su campo y cada `lines[i].*` a su línea; el resto, al aviso general.
+function fromIssues(draft: Draft, issues: Issue[]): Confirmation {
+  const errors: DraftErrors = { lines: {} };
+  for (const { field = '', message = GENERIC_ERROR } of issues) {
+    const index = /^lines\[(\d+)\]/.exec(field)?.[1];
+    if (field === 'customer.name') errors.name = message;
+    else if (field === 'customer.phone') errors.phone = message;
+    else if (index !== undefined) errors.lines[Number(index)] = message;
+    else errors.banner = banner(message, true);
+  }
+  return repaint(draft, errors);
+}
+
+const PAIR_CAP = (rules: CheckoutRules | null): string =>
+  `Este número ya tiene el máximo de ${rules ? `${rules.maxPairs} pares` : 'pares'} apartados a la vez. Intenta más tarde o escríbenos por WhatsApp`;
+
+function conflict(draft: Draft, code: string, rules: CheckoutRules | null): Confirmation {
+  if (code === 'PAIR_LIMIT_EXCEEDED')
+    return repaint(draft, { banner: banner(PAIR_CAP(rules), false, true) });
+  if (code === 'WEB_HOLD_LIMIT_REACHED') {
+    const text =
+      'Hay muchos pedidos en este momento. Intenta en unos minutos o escríbenos por WhatsApp';
+    return repaint(draft, { banner: banner(text, false, true) });
+  }
+  if (code === 'ORDER_IDEMPOTENCY_CONFLICT') {
+    const text = 'Tu carrito cambió. Revisa tu pedido y confirma otra vez';
+    return {
+      kind: 'repaint',
+      draft: { ...draft, clave: crypto.randomUUID(), errors: { lines: {}, banner: banner(text) } },
+    };
+  }
+  return repaint(draft, { banner: banner(GENERIC_ERROR, true) });
+}
+
+interface ErrorBody {
+  error?: string;
+  issues?: Issue[];
+}
+
+// Qué ve la clienta según lo que respondió la API (D12, tabla de «Confirmar»). La clave solo cambia con el conflicto.
+export function explain(
+  reply: OrderReply | null,
+  draft: Draft,
+  rules: CheckoutRules | null
+): Confirmation {
+  if (!reply || reply.ok) return repaint(draft, { banner: banner(GENERIC_ERROR, true) });
+  const body = (reply.body ?? {}) as ErrorBody;
+  if (reply.status === 422 && body.issues?.length) return fromIssues(draft, body.issues);
+  if (reply.status === 409) return conflict(draft, body.error ?? '', rules);
+  if (reply.status === 429) {
+    return repaint(draft, {
+      banner: banner('Hiciste varios pedidos seguidos. Intenta de nuevo en unos minutos'),
+    });
+  }
+  return repaint(draft, { banner: banner(GENERIC_ERROR, true) });
 }
 
 function bodyFor(draft: Draft, ctx: CheckoutContext): WebOrderBody {
@@ -115,5 +181,5 @@ export async function confirmOrder(form: FormData, ctx: CheckoutContext): Promis
   if (errors) return { kind: 'repaint', draft: { ...draft, errors } };
   const reply = await send(draft, ctx);
   if (reply?.ok) return accept(reply, ctx);
-  return rejected(draft, { text: GENERIC_ERROR, retry: true, chat: false });
+  return explain(reply, draft, ctx.rules);
 }

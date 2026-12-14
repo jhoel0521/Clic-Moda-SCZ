@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PublicOrder } from '../lib/orders';
 import { RULES, SANDALIA, cartAfter, get, line, post, type Sent } from '../test/cart-harness';
+import { withWhatsapp, type ApiWorld } from '../test/api-stub';
 import { cookieNamed } from '../test/cookies';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -125,3 +126,115 @@ describe('confirmar', confirmCases);
 describe('el formulario', formCases);
 describe('resultado del pedido', outcomeCases);
 describe('IP de la clienta', ipCases);
+
+const fail = (placeOrder: ApiWorld['placeOrder'], world: ApiWorld = {}) =>
+  post(FORM, [line()], { ...WORLD, placeOrder, ...world });
+const rejection = (status: number, error: string, issues?: unknown) => ({
+  status,
+  body: { statusCode: status, error, message: error, issues },
+});
+const html = async (sent: Sent): Promise<string> => sent.response.text();
+
+function fieldErrorCases(): void {
+  it('SK Error on a line: el mensaje junto a la línea y el formulario conserva lo escrito', async () => {
+    const issue = { field: 'lines[0].sku', message: 'Ese producto ya no existe' };
+    const page = await html(await fail(rejection(422, 'FIELD_VALIDATION', [issue])));
+    expect(page).toContain('Ese producto ya no existe');
+    expect(page).toContain('value="Ana"');
+    expect(page).toContain('value="7123 4567"');
+    expect(page).toContain('value="clave-0000-1111"');
+  });
+
+  it('un 422 de customer.* va junto a su campo', async () => {
+    const issue = { field: 'customer.name', message: 'El nombre es muy largo' };
+    const page = await html(await fail(rejection(422, 'FIELD_VALIDATION', [issue])));
+    expect(page).toContain('id="nombre-error"');
+    expect(page).toContain('El nombre es muy largo');
+  });
+}
+
+function downCases(): void {
+  it('SK API down: dice que no se pudo confirmar, ofrece Reintentar y conserva lo escrito', async () => {
+    const sent = await fail(new Error('caída'));
+    const page = await html(sent);
+    expect(page).toContain('No pudimos confirmar tu pedido');
+    expect(page).toContain('Reintentar');
+    expect(page).toContain('value="Ana"');
+    expect(cookieNamed(sent.cookies, 'ultimo_pedido')).toBeUndefined();
+  });
+
+  it('otro 4xx o un 5xx también dan «No pudimos confirmar tu pedido» con Reintentar', async () => {
+    for (const status of [400, 500]) {
+      const page = await html(await fail(rejection(status, 'X')));
+      expect(page).toContain('No pudimos confirmar tu pedido');
+      expect(page).toContain('Reintentar');
+    }
+  });
+}
+
+function limitCases(): void {
+  it('SK Pair cap reached: el tope por número con maxPairs y lo escrito', async () => {
+    const page = await html(await fail(rejection(409, 'PAIR_LIMIT_EXCEEDED')));
+    expect(page).toContain(
+      'Este número ya tiene el máximo de 2 pares apartados a la vez. Intenta más tarde o escríbenos por WhatsApp'
+    );
+    expect(page).toContain('value="Ana"');
+    expect(page).toContain('value="clave-0000-1111"');
+  });
+
+  it('SK Shop busy: el mensaje, el enlace al chat y lo escrito', async () => {
+    const page = await html(
+      await fail(rejection(409, 'WEB_HOLD_LIMIT_REACHED'), { settings: withWhatsapp() })
+    );
+    expect(page).toContain(
+      'Hay muchos pedidos en este momento. Intenta en unos minutos o escríbenos por WhatsApp'
+    );
+    expect(page).toContain('href="https://wa.me/59171234567"');
+    expect(page).toContain('value="Ana"');
+  });
+}
+
+function chatCases(): void {
+  it('sin número de WhatsApp el enlace va a Contacto', async () => {
+    const page = await html(await fail(rejection(409, 'WEB_HOLD_LIMIT_REACHED')));
+    expect(page).toContain('href="/contacto"');
+  });
+
+  it('SK Too many orders from the same place: 429', async () => {
+    const page = await html(await fail(rejection(429, 'THROTTLED')));
+    expect(page).toContain('Hiciste varios pedidos seguidos. Intenta de nuevo en unos minutos');
+    expect(page).toContain('value="Ana"');
+  });
+}
+
+function keyCases(): void {
+  it('SK Key used with another cart: pide revisar y confirma con una clave nueva', async () => {
+    const page = await html(await fail(rejection(409, 'ORDER_IDEMPOTENCY_CONFLICT')));
+    expect(page).toContain('Tu carrito cambió. Revisa tu pedido y confirma otra vez');
+    expect(page).not.toContain('value="clave-0000-1111"');
+    expect(page).toContain('name="clave"');
+    expect(page).toContain('value="Ana"');
+  });
+
+  it('SK Retry after the API did not answer: el formulario trae la misma clave y se reenvía', async () => {
+    const failed = await html(await fail(new Error('caída')));
+    expect(failed).toContain('value="clave-0000-1111"');
+    const retry = await confirm('RESERVED');
+    expect(placed(retry)[0]?.headers['idempotency-key']).toBe('clave-0000-1111');
+  });
+
+  it('SK Double tap: dos envíos con la misma clave llevan al mismo pedido', async () => {
+    const [first, second] = [await confirm('RESERVED'), await confirm('RESERVED')];
+    expect(placed(first)[0]?.headers['idempotency-key']).toBe('clave-0000-1111');
+    expect(placed(second)[0]?.headers['idempotency-key']).toBe('clave-0000-1111');
+    expect(first.response.headers.get('location')).toBe(second.response.headers.get('location'));
+    const form = await html(await get([line()], WORLD));
+    expect(form).toContain('data-submit-once');
+  });
+}
+
+describe('errores de campos', fieldErrorCases);
+describe('la API no responde', downCases);
+describe('límites', limitCases);
+describe('enlace al chat', chatCases);
+describe('una sola clave', keyCases);

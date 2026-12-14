@@ -11,6 +11,8 @@ import {
 } from '../lib/cart-actions';
 import { CART_COOKIE, readCart, writeCart } from '../lib/cart';
 import { resolveCart, totalDecimal } from '../lib/cart-view';
+import { getSettings } from '../lib/settings';
+import { hasWhatsapp, whatsappLink } from '../lib/whatsapp';
 import { checkoutRules } from '../lib/checkout-rules';
 import { confirmOrder, readDraft, type Draft } from '../lib/checkout-post';
 import { formatBs } from '../lib/format';
@@ -25,7 +27,14 @@ if (Astro.request.method === 'POST') {
   if (form.get('accion') === 'confirmar') {
     const lines = readCart(Astro.cookies.get(CART_COOKIE)?.value);
     const { ref, clientIp } = Astro.locals;
-    const result = await confirmOrder(form, { jar: Astro.cookies, secure, lines, ref, clientIp });
+    const result = await confirmOrder(form, {
+      jar: Astro.cookies,
+      secure,
+      lines,
+      ref,
+      clientIp,
+      rules,
+    });
     if (result.kind === 'redirect') return Astro.redirect(`/pedido/${result.id}`, 303);
     draft = result.draft;
   }
@@ -58,6 +67,8 @@ if (gone.length > 0) {
 const blocked = view.some((item) => item.state === 'out' || item.state === 'error');
 const shown = view.filter((item) => item.state !== 'gone');
 const newDraft: Draft = readDraft(new FormData());
+const { contact } = await getSettings();
+const chatHref = hasWhatsapp(contact.whatsapp) ? whatsappLink(contact.whatsapp) : '/contacto';
 const lastOrder = Astro.cookies.get('ultimo_pedido')?.value;
 const button =
   'inline-flex min-h-12 items-center justify-center rounded-xl bg-brand px-5 font-semibold text-on-brand';
@@ -112,13 +123,17 @@ const button =
     <section class="mt-6 flex flex-col gap-4">
       <ul class="flex flex-col gap-3">
         {shown.map((item) => (
-          <CartLine view={item} maxPairs={rules?.maxPairs ?? null} />
+          <CartLine
+            view={item}
+            maxPairs={rules?.maxPairs ?? null}
+            error={(draft ?? newDraft).errors.lines[view.indexOf(item)]}
+          />
         ))}
       </ul>
       <p class="text-xl">
         Total: <strong>{formatBs(totalDecimal(shown))}</strong>
       </p>
-      <CheckoutForm rules={rules} draft={draft ?? newDraft} blocked={blocked} />
+      <CheckoutForm rules={rules} draft={draft ?? newDraft} blocked={blocked} chatHref={chatHref} />
     </section>
   )}
 </StoreLayout>

@@ -7,9 +7,11 @@ interface Props {
   draft: Draft;
   /** Hay líneas agotadas o ilegibles: hay que quitarlas antes de confirmar. */
   blocked: boolean;
+  /** Enlace al chat de la tienda, o a Contacto si no hay número. */
+  chatHref: string;
 }
 
-const { rules, draft, blocked } = Astro.props;
+const { rules, draft, blocked, chatHref } = Astro.props;
 const { errors } = draft;
 const minutes = rules ? Math.round(rules.holdSeconds / 60) : null;
 const field = 'min-h-12 w-full rounded-xl border border-neutral-500 bg-white px-3 text-base';
@@ -34,9 +36,18 @@ const MODES = [
       : 'Al confirmar, tus pares quedan apartados. El pago se hace por WhatsApp.'}
   </p>
   {errors.banner && (
-    <p role="alert" class="rounded-xl border border-danger p-3 text-sm font-semibold text-danger">
+    <div role="alert" class="rounded-xl border border-danger p-3 text-sm font-semibold text-danger">
       {errors.banner.text}
-    </p>
+      {errors.banner.chat && (
+        <a
+          href={chatHref}
+          rel="noreferrer"
+          class="mt-2 block min-h-12 py-3 text-brand-dark underline"
+        >
+          {chatHref === '/contacto' ? 'Ver cómo contactarnos' : 'Escribirnos por WhatsApp'}
+        </a>
+      )}
+    </div>
   )}
   <input type="hidden" name="accion" value="confirmar" />
   <input type="hidden" name="clave" value={draft.clave} />
@@ -118,10 +129,16 @@ const MODES = [
   )}
   <button
     type="submit"
+    data-submit-once
     disabled={blocked}
     aria-describedby={blocked ? 'confirmar-bloqueado' : undefined}
     class="min-h-12 rounded-xl bg-brand px-5 font-semibold text-on-brand disabled:opacity-60"
   >
-    Confirmar pedido
+    {errors.banner?.retry ? 'Reintentar' : 'Confirmar pedido'}
   </button>
+  <p data-submit-status role="status" class="text-sm text-muted"></p>
 </form>
+<script>
+  import { initSubmitOnce } from '../scripts/submit-once';
+  initSubmitOnce();
+</script>
