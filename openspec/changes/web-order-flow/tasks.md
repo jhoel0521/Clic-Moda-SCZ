@@ -288,7 +288,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/public-orders-api.e2e-spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/orders-wiring.e2e-spec.ts`; 3) el cierre de la tarea.
   - Depende de: 2.4, 5.4 y 6.4.
 
-- [ ] 6.6 [infrastructure] Pedido web: 201 directo, código, origen, `ref` y tope global por HTTP.
+- [x] 6.6 [infrastructure] Pedido web: 201 directo, código, origen, `ref` y tope global por HTTP.
   - Archivos: crea `services/api/test/orders/public-orders-extra.e2e-spec.ts`.
   - Hace: arranca dos aplicaciones de prueba: una con la cola y el despachador encendidos (`startApp({ env: { ORDER_SETTLE_WAIT_MS: '5000', STOCK_QUEUE_WORKER: 'on', EVENT_DISPATCHER: 'on', WEB_ORDER_LIMIT: '1000' } })`) y otra con `startApp({ env: { WEB_HOLD_PAIRS_LIMIT: '4', WEB_ORDER_LIMIT: '1000' } })`.
   - Pruebas: WC «Web order reserved» y WC «Web order without stock» (201 directo); OL «Web order has no creator» (en la base: origen `WEB` y `created_by` nulo); OC «Public response» (con `SELECT setval(pg_get_serial_sequence('orders','number'), 9999)` antes de crear: `code` `B-0001` y sin clave `number`); SPI «Reference reaches the web order» (parte de API: con `ref` `live-nov` en el cuerpo, el pedido guarda `ref` `live-nov`); WC «Global limit reached», WC «Other orders do not count» y WC «Retry while the limit is full» por HTTP (409 `WEB_HOLD_LIMIT_REACHED` y 200 al repetir).
