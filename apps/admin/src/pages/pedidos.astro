@@ -1,0 +1,12 @@
+---
+import OrdersBoard from '../components/OrdersBoard';
+import AdminLayout from '../layouts/AdminLayout.astro';
+import { can } from '../lib/session';
+
+const canOperate = can(Astro.locals.session, 'orders:write');
+const subtitle = canOperate ? 'Pedidos de la tienda y de los chats' : 'Pedidos pagados para coordinar la entrega';
+---
+
+<AdminLayout title="Pedidos" subtitle={subtitle}>
+  <OrdersBoard client:load canOperate={canOperate} initialSearch={Astro.url.search} />
+</AdminLayout>
