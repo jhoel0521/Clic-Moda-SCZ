@@ -22,10 +22,11 @@ const unitsText = (units: number): string => `${units} ${units === 1 ? 'par' : '
       )}
       <div class="flex min-w-0 flex-1 flex-col gap-1">
         <h2 class="text-base font-bold wrap-anywhere">{line.productName}</h2>
-        <p class="text-sm text-muted">
-          Talla {line.size}
-          {line.color && `, ${line.color}`}
-        </p>
+        {(line.size || line.color) && (
+          <p class="text-sm text-muted">
+            {[line.size && `Talla ${line.size}`, line.color].filter(Boolean).join(', ')}
+          </p>
+        )}
         <p class="text-sm">
           {unitsText(line.units)} × {formatBs(centsToDecimal(line.priceCents))}
         </p>

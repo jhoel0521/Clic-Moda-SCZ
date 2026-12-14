@@ -5,7 +5,7 @@ export interface MessageOrder {
   totalCents: number;
   lines: readonly {
     productName: string;
-    size: string;
+    size: string | null;
     color: string | null;
     units: number;
   }[];
@@ -21,7 +21,8 @@ export function centsToDecimal(cents: number): string {
 function lineText(line: MessageOrder['lines'][number]): string {
   const color = line.color ? `, ${line.color.toLowerCase()}` : '';
   const units = line.units > 1 ? ` (${line.units} pares)` : '';
-  return `${line.productName}, talla ${line.size}${color}${units}`;
+  const size = line.size ? `, talla ${line.size}` : '';
+  return `${line.productName}${size}${color}${units}`;
 }
 
 // Mensaje que la clienta envía por WhatsApp para pagar: precio y pares salen siempre del pedido.

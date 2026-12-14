@@ -22,6 +22,13 @@ describe('orderMessage', () => {
     expect(text).toContain('Total: Bs 699,80');
   });
 
+  it('una línea sin talla omite «, talla …»', () => {
+    const line = { productName: 'MIA-37-BEI', size: null, color: null, units: 1 };
+    expect(orderMessage(order([line])).split('\n')[1]).toBe('MIA-37-BEI');
+    const withColor = { ...line, color: 'Beige', units: 2 };
+    expect(orderMessage(order([withColor])).split('\n')[1]).toBe('MIA-37-BEI, beige (2 pares)');
+  });
+
   it('una línea por cada línea del pedido', () => {
     const lines = orderMessage(order([SANDALIA, BOTA])).split('\n');
     expect(lines).toHaveLength(5);

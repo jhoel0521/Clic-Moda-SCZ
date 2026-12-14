@@ -5,8 +5,8 @@ import type { OrderStatus } from './order-status';
 export interface PublicOrderLine {
   lineNo: number;
   productName: string;
-  slug: string;
-  size: string;
+  slug: string | null;
+  size: string | null;
   color: string | null;
   sku: string;
   units: number;

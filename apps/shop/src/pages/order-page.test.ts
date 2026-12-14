@@ -130,6 +130,24 @@ function readCases(): void {
     const read = api.find((request) => request.pathname === `/public/orders/${ID}`);
     expect(read?.headers['x-forwarded-for']).toBe('203.0.113.7');
   });
+}
+
+function nullLineCases(): void {
+  it('una línea sin descripción no muestra null ni una talla vacía', async () => {
+    const [base] = order().lines;
+    const line = {
+      ...base!,
+      productName: 'MIA-37-BEI',
+      slug: null,
+      size: null,
+      color: null,
+      photo: null,
+    };
+    const { html } = await show({ lines: [line] });
+    expect(html).toContain('MIA-37-BEI');
+    expect(html).not.toContain('null');
+    expect(html).not.toContain('Talla');
+  });
 
   it('con la API caída responde 503 y ofrece Actualizar estado', async () => {
     const { response, html } = await open(ID, { orders: { [ID]: new Error('caída') } });
@@ -142,4 +160,5 @@ describe('página del pedido: apartado', reservedCases);
 describe('página del pedido: pago', whatsappCases);
 describe('página del pedido: estados', stateCases);
 describe('página del pedido: lectura', readCases);
+describe('página del pedido: línea sin descripción', nullLineCases);
 describe('página del pedido: petición', requestCases);
