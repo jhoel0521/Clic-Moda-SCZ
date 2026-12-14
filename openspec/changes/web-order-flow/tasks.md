@@ -108,7 +108,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 ## 4. Puertos de lectura
 
-- [ ] 4.1 [application] [infrastructure] `CatalogPricingPort.variantIdsBySku`: puerto, fake, contrato y `SqlCatalogPricing`.
+- [x] 4.1 [application] [infrastructure] `CatalogPricingPort.variantIdsBySku`: puerto, fake, contrato y `SqlCatalogPricing`.
   - Archivos: modifica `services/api/src/orders/application/ports/catalog-pricing.port.ts`, `services/api/src/orders/testing/fake-catalog-pricing.ts`, `services/api/src/orders/testing/catalog-pricing.contract.ts`, `services/api/src/orders/testing/fakes.spec.ts` (corre el contrato contra el fake), `services/api/src/orders/infrastructure/persistence/sql-catalog-pricing.ts` y `services/api/test/orders/typeorm-orders.e2e-spec.ts` (corre el contrato contra Postgres).
   - Hace (D3): `variantIdsBySku(skus: string[]): Promise<Map<string, string>>`, con la clave en minúsculas y el id de toda variante que exista, activa o no, publicada o no. El fake guarda las variantes sembradas y responde por SKU en minúsculas. `SqlCatalogPricing` hace una sola consulta: `SELECT lower(v.sku) AS sku, v.id FROM product_variants v WHERE lower(v.sku) = ANY($1::text[])`, con los SKU recortados y en minúsculas; lista vacía da mapa vacío sin consultar. El puerto y su implementación entran juntos porque `SqlCatalogPricing implements CatalogPricingPort` no compila sin el método nuevo.
   - Pruebas, en una función nueva `skuCases(make)` del contrato (el SKU de una variante sembrada se lee con `pricing.price([id])`, porque `addVariant` devuelve solo el id): resuelve un SKU escrito con otras mayúsculas; resuelve una variante inactiva y una de producto inactivo; un SKU desconocido no está en el mapa; lista vacía da mapa vacío.

@@ -19,4 +19,14 @@ export class FakeCatalogPricing implements CatalogPricingPort {
     }
     return found;
   }
+
+  async variantIdsBySku(skus: string[]): Promise<Map<string, string>> {
+    const wanted = new Set(skus.map((sku) => sku.trim().toLowerCase()));
+    const found = new Map<string, string>();
+    for (const pricing of this.byVariant.values()) {
+      const key = pricing.sku.toLowerCase();
+      if (wanted.has(key)) found.set(key, pricing.variantId);
+    }
+    return found;
+  }
 }
