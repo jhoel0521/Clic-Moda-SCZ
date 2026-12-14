@@ -281,7 +281,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test src/orders/infrastructure/http/orders.dto.spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/public-orders-api.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/orders/orders-wiring.e2e-spec.ts`; 4) el cierre de la tarea.
   - Depende de: 2.3, 5.3 y 6.1.
 
-- [ ] 6.5 [infrastructure] `GET /public/orders/:id`.
+- [x] 6.5 [infrastructure] `GET /public/orders/:id`.
   - Archivos: modifica `services/api/src/orders/infrastructure/http/public-orders.controller.ts`, `services/api/src/orders/orders.module.ts` (`GetPublicOrderUseCase`, `PublicOrderReadThrottlerGuard`), `services/api/test/orders/orders-wiring.e2e-spec.ts` y `services/api/test/orders/public-orders-api.e2e-spec.ts`.
   - Hace (D5, D7): `GET :id` con `@Public()`, `@UseGuards(PublicOrderReadThrottlerGuard)` y `res.setHeader('Cache-Control', 'no-store')`; devuelve la vista tal cual.
   - Pruebas: WC «Allowed keys only» (por HTTP, en la respuesta del `POST` y en la del `GET`), WC «Follow a web order», WC «Staff order is not public» y WC «Too many reads from one IP» (121 lecturas con `X-Forwarded-For: 203.0.113.9` y `TRUST_PROXY: 'loopback'`; la 121 recibe 429; una lectura sin la cabecera después no recibe 429).

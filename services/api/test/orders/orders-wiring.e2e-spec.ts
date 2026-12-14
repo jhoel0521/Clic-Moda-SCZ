@@ -21,6 +21,7 @@ import { GetOrderUseCase } from '../../src/orders/application/use-cases/get-orde
 import { IssueCartUseCase } from '../../src/orders/application/use-cases/issue-cart.use-case.js';
 import { ListOrdersUseCase } from '../../src/orders/application/use-cases/list-orders.use-case.js';
 import { PlaceWebOrderUseCase } from '../../src/orders/application/use-cases/place-web-order.use-case.js';
+import { GetPublicOrderUseCase } from '../../src/orders/application/use-cases/get-public-order.use-case.js';
 import { PlaceOrderUseCase } from '../../src/orders/application/use-cases/place-order.use-case.js';
 import { ReadCartUseCase } from '../../src/orders/application/use-cases/read-cart.use-case.js';
 import { ReconcileOpenOrdersUseCase } from '../../src/orders/application/use-cases/reconcile-open-orders.use-case.js';
@@ -47,7 +48,7 @@ const USE_CASES = [
   ...[PlaceOrderUseCase, ConfirmPaymentUseCase, CancelOrderUseCase, ReconcileOrderUseCase],
   ...[ReconcileOpenOrdersUseCase, GetOrderUseCase, GetOrderContactUseCase, IssueCartUseCase],
   ...[ReadCartUseCase, DescribeOrderLinesUseCase, ListOrdersUseCase],
-  PlaceWebOrderUseCase,
+  ...[PlaceWebOrderUseCase, GetPublicOrderUseCase],
 ];
 
 const TOKENS = [

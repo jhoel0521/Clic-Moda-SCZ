@@ -15,6 +15,7 @@ import { ConfirmPaymentUseCase } from './application/use-cases/confirm-payment.u
 import { DescribeOrderLinesUseCase } from './application/use-cases/describe-order-lines.use-case.js';
 import { GetOrderContactUseCase } from './application/use-cases/get-order-contact.use-case.js';
 import { GetOrderUseCase } from './application/use-cases/get-order.use-case.js';
+import { GetPublicOrderUseCase } from './application/use-cases/get-public-order.use-case.js';
 import { IssueCartUseCase } from './application/use-cases/issue-cart.use-case.js';
 import { ListOrdersUseCase } from './application/use-cases/list-orders.use-case.js';
 import { PlaceOrderUseCase } from './application/use-cases/place-order.use-case.js';
@@ -66,6 +67,7 @@ const USE_CASES = [
   DescribeOrderLinesUseCase,
   ListOrdersUseCase,
   PlaceWebOrderUseCase,
+  GetPublicOrderUseCase,
 ];
 
 // Raíz de composición del contexto de pedidos: enlaza cada puerto con su implementación. Exporta

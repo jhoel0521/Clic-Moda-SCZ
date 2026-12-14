@@ -6,13 +6,16 @@ import type { App } from 'supertest/types.js';
 import { insertVariant } from '../inventory/inventory-sql.js';
 import { resetCatalog, seedTokens, startApp } from '../support/http.js';
 import { newKey } from '../support/orders-api.js';
-import { drainAll } from '../support/work.js';
+import { bringOrderTo, placeTestOrder } from '../support/orders.js';
+import { drainAll, stockedVariant } from '../support/work.js';
+import { ORDER_RESERVATIONS } from '../../src/orders/application/ports/order-reservations.port.js';
+import { insertDescribedVariant } from './orders-sql.js';
 
 let app: INestApplication<App>;
 let phoneSequence = 0;
 
 beforeAll(async () => {
-  app = await startApp({ env: { WEB_ORDER_LIMIT: '1000' } });
+  app = await startApp({ env: { WEB_ORDER_LIMIT: '1000', TRUST_PROXY: 'loopback' } });
   await seedTokens(app);
 });
 
@@ -190,4 +193,102 @@ describe('POST /public/orders', () => {
   describe('clienta', customerCases);
   describe('SKU', skuCases);
   describe('repetir la clave', replayCases);
+});
+
+const SANDALIA = {
+  ...{ productName: 'Sandalia Mia', slug: 'sandalia-mia', size: '37', color: 'Beige' },
+  photos: [{ position: 0, alt: 'Sandalia Mia beige', revision: 3, published: true }],
+};
+
+// El SKU de una variante descrita con foto y con stock.
+async function describedSku(): Promise<string> {
+  const variantId = await insertDescribedVariant(db(), SANDALIA);
+  await db().query('INSERT INTO stock_levels (variant_id, on_hand) VALUES ($1, 5)', [variantId]);
+  const rows: { sku: string }[] = await db().query(
+    'SELECT sku FROM product_variants WHERE id = $1',
+    [variantId]
+  );
+  return rows[0]?.sku ?? '';
+}
+
+const ALLOWED = new Set([
+  ...['id', 'code', 'status', 'deliveryMode', 'totalCents', 'expiresAt', 'createdAt', 'lines'],
+  ...['lineNo', 'productName', 'slug', 'size', 'color', 'sku', 'units', 'priceCents', 'photo'],
+  ...['alt', 'thumb', 'card'],
+]);
+
+// Todas las claves de un valor JSON, también las de objetos y listas anidados.
+function keysOf(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(keysOf);
+  if (value === null || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([key, inner]) => [key, ...keysOf(inner)]);
+}
+
+const getPublic = (id: string, ip?: string) => {
+  const req = request(app.getHttpServer()).get(`/public/orders/${id}`);
+  return ip ? req.set('X-Forwarded-For', ip) : req;
+};
+
+async function allowedKeysOnly(): Promise<void> {
+  const created = await postWeb(webBody(await describedSku())).expect(202);
+  await drainAll(app);
+
+  const read = await getPublic(created.body.id).expect(200);
+
+  for (const body of [created.body, read.body]) {
+    expect(keysOf(body).filter((key) => !ALLOWED.has(key))).toEqual([]);
+    expect(body.lines[0].photo).toMatchObject({ alt: 'Sandalia Mia beige' });
+  }
+}
+
+async function followOrder(): Promise<void> {
+  const created = await postWeb(webBody(await skuWithStock())).expect(202);
+  const inTransit = await getPublic(created.body.id).expect(200);
+  await drainAll(app);
+
+  const res = await getPublic(created.body.id).expect(200);
+
+  expect(inTransit.body.status).toBe('RESERVING');
+  expect(res.body).toMatchObject({
+    id: created.body.id,
+    status: 'RESERVED',
+    code: created.body.code,
+  });
+  expect(res.body.lines).toHaveLength(1);
+  expect(res.headers['cache-control']).toBe('no-store');
+}
+
+async function staffNotPublic(): Promise<void> {
+  const variantId = await stockedVariant(app, 5);
+  const staff = await placeTestOrder(app, { lines: [{ variantId, units: 1 }] });
+  await bringOrderTo(app, staff, 'RESERVED');
+  const spy = vi.spyOn(app.get(ORDER_RESERVATIONS), 'listByHolder');
+
+  const bodies = [];
+  for (const id of [staff, randomUUID(), 'abc']) {
+    bodies.push((await getPublic(id).expect(404)).body);
+  }
+
+  expect(bodies[0]).toMatchObject({ statusCode: 404, error: 'ORDER_NOT_FOUND' });
+  expect(bodies[1]).toEqual(bodies[0]);
+  expect(bodies[2]).toEqual(bodies[0]);
+  expect(spy).not.toHaveBeenCalled();
+  spy.mockRestore();
+}
+
+async function tooManyReads(): Promise<void> {
+  const created = await postWeb(webBody(await skuWithStock())).expect(202);
+  const ip = '203.0.113.9';
+  for (let read = 1; read <= 120; read++) await getPublic(created.body.id, ip).expect(200);
+
+  await getPublic(created.body.id, ip).expect(429);
+
+  await getPublic(created.body.id).expect(200);
+}
+
+describe('GET /public/orders/:id', () => {
+  it('WC «Allowed keys only»: solo claves permitidas en el POST y en el GET', allowedKeysOnly);
+  it('WC «Follow a web order»: 200 con no-store, también en tránsito', followOrder);
+  it('WC «Staff order is not public»: 404 igual que un id ajeno y abc', staffNotPublic);
+  it('WC «Too many reads from one IP»: la lectura 121 recibe 429', tooManyReads, 60_000);
 });
