@@ -267,7 +267,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-list-api.e2e-spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/orders-wiring.e2e-spec.ts`; 3) el cierre de la tarea.
   - Depende de: 4.8, 5.6 y 6.1.
 
-- [ ] 6.3 [infrastructure] La lista hace consultas fijas.
+- [x] 6.3 [infrastructure] La lista hace consultas fijas.
   - Archivos: crea `services/api/test/orders/orders-list-queries.e2e-spec.ts`.
   - Hace: cuenta las consultas de una petición con la función `countQueries` de `services/api/test/catalog/public-catalog.e2e-spec.ts`. La tarea la copia al archivo nuevo, porque no está exportada.
   - Pruebas: OD «Twenty orders cost the same as two» (la cuenta incluye la consulta de `webHold`).
