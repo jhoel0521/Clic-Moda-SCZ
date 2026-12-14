@@ -68,6 +68,7 @@ describe('Resultados sin datos personales', () => {
     for (const result of [created, confirmed, cancelled, read]) {
       const keys = keysOf(result);
       expect(keys).toContain('customerId');
+      expect(keys).toContain('code');
       expect(keys.filter((key) => PERSONAL_KEYS.includes(key))).toEqual([]);
     }
   });

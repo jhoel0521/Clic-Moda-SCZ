@@ -6,6 +6,7 @@ import type { App } from 'supertest/types.js';
 import { resetCatalog, seedTokens, startApp, type StaffTokens } from '../support/http.js';
 import { orderBody, postOrder, unit } from '../support/orders-api.js';
 import { bringOrderTo } from '../support/orders.js';
+import { OrderCode } from '../../src/orders/domain/value-objects/order-code.vo.js';
 import { drainAll, stockedVariant } from '../support/work.js';
 
 let app: INestApplication<App>;
@@ -95,7 +96,7 @@ describe('GET /orders/:id: roles y contacto', () => {
 });
 
 const TOP_LEVEL = [
-  ...['id', 'number', 'status', 'source', 'deliveryMode', 'ref', 'customerId', 'createdBy'],
+  ...['id', 'number', 'code', 'status', 'source', 'deliveryMode', 'ref', 'customerId', 'createdBy'],
   ...['attempt', 'totalCents', 'paymentClaimedAt', 'paymentClaimedBy', 'paidAt', 'rejectReason'],
   ...['expireReason', 'attentionReason', 'createdAt', 'updatedAt', 'lines', 'contact'],
 ];
@@ -145,4 +146,29 @@ async function unknownOrder(): Promise<void> {
 describe('GET /orders/:id: forma y errores', () => {
   it('OL «Shape of a reserved order»: todos los campos de D11', shapeOfReserved);
   it('OL «Error bodies» al consultar: 404 con ORDER_NOT_FOUND', unknownOrder);
+});
+
+async function staffCode(): Promise<void> {
+  const orderId = await reservedOrder();
+
+  const res = await get(orderId).expect(200);
+
+  expect(res.body.code).toBe(OrderCode.fromNumber(Number(res.body.number)).toString());
+}
+
+const setSequence = (value: number) =>
+  db().query(`SELECT setval(pg_get_serial_sequence('orders','number'), ${value})`);
+
+async function codeAfterGap(): Promise<void> {
+  await setSequence(40);
+  const first = await get(await reservedOrder()).expect(200);
+  await setSequence(42);
+  const second = await get(await reservedOrder()).expect(200);
+
+  expect([first.body.code, second.body.code]).toEqual(['A-0041', 'A-0043']);
+}
+
+describe('GET /orders/:id: código del pedido', () => {
+  it('OC «Staff response»: trae el código de su número', staffCode);
+  it('OC «A gap in the numbers»: A-0041 y A-0043 sin A-0042', codeAfterGap);
 });

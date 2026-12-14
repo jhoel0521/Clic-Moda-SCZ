@@ -46,7 +46,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases`; 2) `pnpm --dir services/api test:e2e test/gate/pair-limit-whole-cart.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/gate/late-payment.e2e-spec.ts`; 4) el cierre de la tarea.
   - Depende de: 1.2.
 
-- [ ] 1.5 [application] `code` en el resultado del pedido.
+- [x] 1.5 [application] `code` en el resultado del pedido.
   - Archivos: modifica `services/api/src/orders/application/dtos/order.dtos.ts` (`OrderResult` y `toOrderResult`), `services/api/src/orders/application/use-cases/order-results-whitelist.spec.ts` y `services/api/test/orders/orders-read-api.e2e-spec.ts`.
   - Hace (D1): `OrderResult.code: string`; `toOrderResult` lo llena con `OrderCode.fromNumber(order.number as number).toString()`.
   - Pruebas: la prueba de lista blanca sigue sin claves personales y ahora exige `code`; en la e2e, OC «Staff response» (un pedido creado por `POST /orders` y leído por `GET /orders/:id` trae `code` igual a `OrderCode.fromNumber(number)`, con el número real que dé la base); OC «A gap in the numbers»: tras `SELECT setval(pg_get_serial_sequence('orders','number'), 40)`, crear un pedido (41), saltar con `setval(…, 42)` y crear otro (43): sus códigos son `A-0041` y `A-0043`.
