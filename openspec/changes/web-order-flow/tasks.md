@@ -99,7 +99,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test src/orders/testing/in-memory-orders.spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts`; 3) el cierre de la tarea.
   - Depende de: 1.2.
 
-- [ ] 3.2 [application] `PlaceOrderUseCase` pasa el tope global a los pedidos web.
+- [x] 3.2 [application] `PlaceOrderUseCase` pasa el tope global a los pedidos web.
   - Archivos: modifica `services/api/src/orders/application/use-cases/place-order.use-case.ts` y `services/api/src/orders/application/use-cases/place-order.use-case.spec.ts`.
   - Hace (D4): `webHoldLimit: command.source === 'WEB' ? this.settings.webHoldPairsLimit : null`.
   - Pruebas: con origen `WEB` el repositorio recibe `webHoldLimit` igual a `webHoldPairsLimit`; con `AGENT` y `STAFF`, nulo; con el fake lleno, un pedido `WEB` lanza `WebHoldLimitReachedError` y la clienta queda registrada pero no hay pedido.
