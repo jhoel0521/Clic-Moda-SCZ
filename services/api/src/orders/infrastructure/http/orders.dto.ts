@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import type {
+  DescribedLine,
   OrderContact,
+  OrderLineResult,
   OrderResult,
   PlaceOrderCommand,
   PlaceOrderResult,
@@ -34,12 +36,24 @@ export function toPlaceOrderCommand(
   };
 }
 
-// El pedido de las rutas del personal: el resultado del caso de uso más el contacto bajo `contact`.
-export type OrderResponseDto = OrderResult & { readonly contact: OrderContact };
+// El pedido de las rutas del personal: el resultado del caso de uso con el contacto bajo `contact` y
+// cada línea con su descripción (D11).
+export type OrderResponseDto = Omit<OrderResult, 'lines'> & {
+  readonly contact: OrderContact;
+  readonly lines: readonly (OrderLineResult & DescribedLine)[];
+};
 
-export const toOrderResponse = (order: OrderResult, contact: OrderContact): OrderResponseDto => ({
+export const toOrderResponse = (
+  order: OrderResult,
+  contact: OrderContact,
+  descriptions: ReadonlyMap<string, DescribedLine>
+): OrderResponseDto => ({
   ...order,
   contact,
+  lines: order.lines.map((line) => ({
+    ...line,
+    ...(descriptions.get(line.variantId) as DescribedLine),
+  })),
 });
 
 const IN_TRANSIT = new Set(['RESERVING', 'CONFIRMING']);

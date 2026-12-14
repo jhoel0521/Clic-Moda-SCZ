@@ -7,12 +7,14 @@ import { ReservationId, VariantId } from '../../src/inventory/domain/value-objec
 import { HolderRef } from '../../src/inventory/domain/value-objects/reservation-values.js';
 import type { PlaceOrderCommand } from '../../src/orders/application/dtos/order.dtos.js';
 import { CATALOG_PRICING } from '../../src/orders/application/ports/catalog-pricing.port.js';
+import { LINE_DESCRIPTIONS } from '../../src/orders/application/ports/line-descriptions.port.js';
 import { CUSTOMER_DIRECTORY } from '../../src/orders/application/ports/customer-directory.port.js';
 import { ORDER_RESERVATIONS } from '../../src/orders/application/ports/order-reservations.port.js';
 import { ORDER_SETTINGS } from '../../src/orders/application/ports/order-settings.js';
 import { SETTLE_WAITER } from '../../src/orders/application/ports/settle-waiter.port.js';
 import { CancelOrderUseCase } from '../../src/orders/application/use-cases/cancel-order.use-case.js';
 import { ConfirmPaymentUseCase } from '../../src/orders/application/use-cases/confirm-payment.use-case.js';
+import { DescribeOrderLinesUseCase } from '../../src/orders/application/use-cases/describe-order-lines.use-case.js';
 import { GetOrderContactUseCase } from '../../src/orders/application/use-cases/get-order-contact.use-case.js';
 import { GetOrderUseCase } from '../../src/orders/application/use-cases/get-order.use-case.js';
 import { IssueCartUseCase } from '../../src/orders/application/use-cases/issue-cart.use-case.js';
@@ -41,18 +43,18 @@ afterEach(async () => {
 const USE_CASES = [
   ...[PlaceOrderUseCase, ConfirmPaymentUseCase, CancelOrderUseCase, ReconcileOrderUseCase],
   ...[ReconcileOpenOrdersUseCase, GetOrderUseCase, GetOrderContactUseCase, IssueCartUseCase],
-  ReadCartUseCase,
+  ...[ReadCartUseCase, DescribeOrderLinesUseCase],
 ];
 
 const TOKENS = [
   ...[ORDERS_REPOSITORY, CARTS_REPOSITORY, CATALOG_PRICING, ORDER_RESERVATIONS],
-  ...[CUSTOMER_DIRECTORY, ORDER_SETTINGS, SETTLE_WAITER],
+  ...[CUSTOMER_DIRECTORY, ORDER_SETTINGS, SETTLE_WAITER, LINE_DESCRIPTIONS],
 ];
 
 const EXPORTED = [PlaceOrderUseCase, ConfirmPaymentUseCase, GetOrderUseCase, ReadCartUseCase];
 
 function providersCases(): void {
-  it('app.get resuelve los nueve casos de uso y todos los tokens de orders', async () => {
+  it('app.get resuelve los casos de uso y todos los tokens de orders', async () => {
     app = await startApp();
     for (const token of [...USE_CASES, ...TOKENS]) expect(app.get(token)).toBeDefined();
   });

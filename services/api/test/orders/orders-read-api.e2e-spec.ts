@@ -8,6 +8,7 @@ import { orderBody, postOrder, unit } from '../support/orders-api.js';
 import { bringOrderTo } from '../support/orders.js';
 import { OrderCode } from '../../src/orders/domain/value-objects/order-code.vo.js';
 import { drainAll, stockedVariant } from '../support/work.js';
+import { insertDescribedVariant } from './orders-sql.js';
 
 let app: INestApplication<App>;
 let tokens: StaffTokens;
@@ -103,6 +104,7 @@ const TOP_LEVEL = [
 const LINE_KEYS = [
   ...['lineNo', 'variantId', 'sku', 'units', 'priceCents', 'status'],
   ...['reservationStatus', 'expiresAt', 'frozenUntil'],
+  ...['productName', 'slug', 'size', 'color', 'photo'],
 ];
 
 async function myId(): Promise<string> {
@@ -171,4 +173,55 @@ async function codeAfterGap(): Promise<void> {
 describe('GET /orders/:id: código del pedido', () => {
   it('OC «Staff response»: trae el código de su número', staffCode);
   it('OC «A gap in the numbers»: A-0041 y A-0043 sin A-0042', codeAfterGap);
+});
+
+const SANDALIA = {
+  ...{ productName: 'Sandalia Mia', slug: 'sandalia-mia', size: '37', color: 'Beige' },
+  photos: [{ position: 0, alt: 'Sandalia Mia beige', revision: 3, published: true }],
+};
+
+// Una variante descrita («Sandalia Mia», talla 37, beige, con foto) con stock; devuelve su id.
+async function describedVariant(): Promise<string> {
+  const variantId = await insertDescribedVariant(db(), SANDALIA);
+  await db().query('INSERT INTO stock_levels (variant_id, on_hand) VALUES ($1, 5)', [variantId]);
+  return variantId;
+}
+
+async function describedOrder(): Promise<string> {
+  const body = orderBody(await describedVariant());
+  const created = await postOrder(app, tokens.atencion, body).expect(202);
+  await drainAll(app);
+  return created.body.id;
+}
+
+async function readDescribed(): Promise<void> {
+  const res = await get(await describedOrder()).expect(200);
+
+  const photo = await db().query('SELECT id FROM media_assets');
+  expect(res.body.lines[0]).toMatchObject({
+    ...{ productName: 'Sandalia Mia', slug: 'sandalia-mia', size: '37', color: 'Beige' },
+    photo: { id: photo[0].id, revision: 3 },
+  });
+}
+
+async function confirmDescribed(): Promise<void> {
+  const orderId = await describedOrder();
+  const before = await get(orderId).expect(200);
+
+  const res = await request(app.getHttpServer())
+    .post(`/orders/${orderId}/confirm-payment`)
+    .set('Authorization', `Bearer ${tokens.atencion}`)
+    .expect(202);
+  await drainAll(app);
+
+  expect(res.body.code).toBe(before.body.code);
+  expect(res.body.lines[0]).toMatchObject({
+    ...{ productName: 'Sandalia Mia', slug: 'sandalia-mia', size: '37', color: 'Beige' },
+    photo: before.body.lines[0].photo,
+  });
+}
+
+describe('GET /orders/:id: líneas descritas', () => {
+  it('OL «Read a described order»: nombre, slug, talla, color y foto', readDescribed);
+  it('OL «Confirming returns the described order»: mismo código y líneas', confirmDescribed);
 });

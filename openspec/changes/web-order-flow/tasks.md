@@ -253,7 +253,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 ## 6. Rutas y cableado
 
-- [ ] 6.1 [infrastructure] Respuestas del personal con líneas descritas.
+- [x] 6.1 [infrastructure] Respuestas del personal con líneas descritas.
   - Archivos: modifica `services/api/src/orders/infrastructure/http/orders.dto.ts` (`OrderResponseDto`, `toOrderResponse`), `services/api/src/orders/infrastructure/http/orders.controller.ts` (`POST /orders`, `GET /orders/:id`, `POST /orders/:id/confirm-payment` y `POST /orders/:id/cancel`), `services/api/src/orders/orders.module.ts` (`LINE_DESCRIPTIONS` → `SqlLineDescriptions`, `DescribeOrderLinesUseCase`), `services/api/test/orders/orders-wiring.e2e-spec.ts` (la lista de casos de uso que resuelve `app.get`) y `services/api/test/orders/orders-read-api.e2e-spec.ts`.
   - Hace (D11): cada ruta llama a `DescribeOrderLinesUseCase` con las líneas del resultado y `toOrderResponse(order, contact, descriptions)` responde las líneas con `productName`, `slug`, `size`, `color` y `photo` (`{ id, revision } | null`).
   - Pruebas: OL «Read a described order» (sembrando la variante con `insertDescribedVariant` y una foto) y OL «Confirming returns the described order» (con `drainAll`); las e2e existentes de pedidos siguen pasando, entre ellas OL «Dispatch reads a paid order», OL «Dispatch reads an unpaid order», OL «Unknown order id» y OL «Order id that is not a uuid».
