@@ -193,7 +193,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 ## 5. Casos de uso
 
-- [ ] 5.1 [application] `DescribeOrderLinesUseCase`.
+- [x] 5.1 [application] `DescribeOrderLinesUseCase`.
   - Archivos: crea `services/api/src/orders/application/use-cases/describe-order-lines.use-case.ts` y `services/api/src/orders/application/use-cases/describe-order-lines.use-case.spec.ts`; modifica `services/api/src/orders/application/dtos/order.dtos.ts` (tipo `DescribedLine`).
   - Hace (D9): recibe una lista de `{ variantId, sku }` de uno o varios pedidos, llama una sola vez a `LineDescriptionsPort.describe` con los ids sin repetir y devuelve un `Map` por variante; la que falta sale con `productName` igual al SKU, `slug`, `size`, `color` y `photo` nulos.
   - Pruebas: con `FakeLineDescriptions`, una sola llamada al puerto para dos pedidos con una variante repetida; variante ausente con el SKU como nombre; el resultado no tiene claves `name` ni `phone`.

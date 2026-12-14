@@ -137,3 +137,13 @@ export function toOrderResult(
     lines: lineResults(order, snapshots),
   };
 }
+
+// Lo que la descripción de una línea suma a su variante (D9, D11). Una variante sin descripción sale con
+// su SKU como nombre y el resto nulo.
+export interface DescribedLine {
+  readonly productName: string;
+  readonly slug: string | null;
+  readonly size: string | null;
+  readonly color: string | null;
+  readonly photo: { readonly id: string; readonly revision: number; readonly alt: string } | null;
+}
