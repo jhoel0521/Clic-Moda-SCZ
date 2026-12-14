@@ -32,7 +32,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test src/orders/domain/value-objects/value-objects.spec.ts`; 2) el cierre de la tarea.
   - Depende de: ninguna.
 
-- [ ] 1.3 [shared] Migración del `CHECK` del origen.
+- [x] 1.3 [shared] Migración del `CHECK` del origen.
   - Archivos: crea `services/api/src/shared/infrastructure/database/migrations/1795000000001-AddWebOrderSource.ts` (primera línea `import type { MigrationInterface, QueryRunner } from 'typeorm'`) y `services/api/test/orders/web-source-migration.e2e-spec.ts`.
   - Hace (D2): `up` hace `ALTER TABLE "orders" DROP CONSTRAINT "CK_orders_source"` y la vuelve a crear con `CHECK ("source" IN ('AGENT','STAFF','WEB'))`. `down` corre `SELECT count(*) FROM orders WHERE source = 'WEB'`; si es mayor que 0 lanza `Error('Hay <n> pedidos WEB: no se puede volver atrás')`; si no, vuelve a `('AGENT','STAFF')`. Las migraciones se cargan solas por el patrón de `services/api/src/shared/infrastructure/database/database.config.ts`.
   - Pruebas (OL «The database accepts the web origin»): con `newDataSource()` de `services/api/test/inventory/legacy-migrations.ts`, un `INSERT` de pedido con `source = 'WEB'` (clienta con `insertCustomer` de `services/api/test/orders/orders-sql.ts` y las columnas obligatorias de `orders`) funciona y uno con `'SHOP'` falla con `CK_orders_source`; `db.undoLastMigration()`, llamado una vez, lanza el error con ese pedido `WEB`; borrado el pedido, `db.undoLastMigration()` y `db.runMigrations()` corren. `afterAll` llama a `restoreMigrations(db)` del mismo archivo de ayudas.
