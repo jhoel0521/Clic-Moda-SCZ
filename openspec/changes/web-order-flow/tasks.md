@@ -170,7 +170,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test src/orders/testing/order-desk.reader.spec.ts`; 2) el cierre de la tarea.
   - Depende de: 4.4.
 
-- [ ] 4.6 [testing] Contrato de búsqueda de `OrderDeskReader` en el fake.
+- [x] 4.6 [testing] Contrato de búsqueda de `OrderDeskReader` en el fake.
   - Archivos: modifica `services/api/src/orders/testing/order-desk.reader.contract.ts` (función `searchCases`) y `services/api/src/orders/testing/in-memory-order-desk.reader.ts`.
   - Hace (D10, «Búsqueda»): el fake busca con un `DeskSearch` ya clasificado. `code`: el pedido con ese `number`. `phone`: los pedidos cuyo `customerPhone` contiene esos dígitos. `text`: los pedidos en los que el texto aparece, sin distinguir mayúsculas, en `customerName`, `recipientName`, el `productName` de alguna línea o su `sku`; `%` y `_` son texto. La búsqueda se combina con el grupo y con `onlyPaid` como en la tarea 4.5. En Postgres, los pedidos con `number` fijo los siembra `seedDeskOrder`, que crea la tarea 4.7.
   - Pruebas (con `DeskSearch` ya clasificado): OD «Code written loosely», OD «Short number is text» (un `text` `38`), OD «Last digits of the phone», OD «Phone with country code and spaces», OD «The customer only remembers the product», OD «By name» (clienta y quien recibe), OD «A SKU is not a code», OD «Wildcards are literal» (un pedido con «50% off» en el nombre del producto aparece y otro con «500» no), OD «Paid order found from the default screen» (grupo `all`), OD «Search inside a group» y OD «Dispatch searches» (`onlyPaid`).

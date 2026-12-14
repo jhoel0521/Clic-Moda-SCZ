@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { DeskSearch } from '../domain/desk-query.js';
 import type {
   DeskFilter,
   DeskRow,
@@ -30,10 +31,9 @@ export class InMemoryOrderDeskReader implements OrderDeskReader {
   }
 
   async list(filter: DeskFilter): Promise<{ rows: DeskRow[]; total: number }> {
-    if (filter.search) throw new Error('búsqueda pendiente');
     const matching = this.orders
+      .filter((order) => matchesGroup(order.row, filter) && matchesSearch(order, filter.search))
       .map((order) => order.row)
-      .filter((row) => matchesGroup(row, filter))
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.number - a.number);
     const start = (filter.page - 1) * filter.pageSize;
     const rows = matching.slice(start, start + filter.pageSize);
@@ -86,6 +86,18 @@ function rowOf(input: DeskOrderSpec, number: number): DeskRow {
     recipientName: input.recipientName,
     lines,
   };
+}
+
+// Una búsqueda ya clasificada: el código, los dígitos del teléfono o el texto en los nombres y las líneas.
+function matchesSearch(order: SeededOrder, search: DeskSearch | null): boolean {
+  if (search === null) return true;
+  const { row } = order;
+  if (search.kind === 'code') return row.number === search.number;
+  if (search.kind === 'phone') return row.customerPhone.includes(search.digits);
+  const needle = search.text.toLowerCase();
+  const haystack = [row.customerName, row.recipientName, ...order.productNames];
+  haystack.push(...row.lines.map((line) => line.sku));
+  return haystack.some((value) => value?.toLowerCase().includes(needle));
 }
 
 function matchesGroup(row: DeskRow, filter: DeskFilter): boolean {

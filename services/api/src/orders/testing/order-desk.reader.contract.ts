@@ -1,3 +1,4 @@
+import type { DeskSearch } from '../domain/desk-query.js';
 import type { DeskGroup, OrderDeskReader } from '../domain/order-desk.reader.port.js';
 import type { SnapshotStatus } from '../domain/reservation-snapshot.js';
 import type {
@@ -259,6 +260,132 @@ function webHoldCases(make: Factory): void {
   });
 }
 
+const text = (value: string): DeskSearch => ({ kind: 'text', text: value });
+const phone = (digits: string): DeskSearch => ({ kind: 'phone', digits });
+const code = (number: number): DeskSearch => ({ kind: 'code', number });
+
+// Los números de los pedidos que trae una búsqueda, del más nuevo al más viejo.
+async function found(
+  reader: OrderDeskReader,
+  search: DeskSearch,
+  over: { group?: DeskGroup; onlyPaid?: boolean } = {}
+): Promise<number[]> {
+  const { group = 'all', onlyPaid = false } = over;
+  const result = await reader.list({ ...listAll, group, onlyPaid, search });
+  expect(result.total).toBe(result.rows.length);
+  return result.rows.map((row) => row.number);
+}
+
+const line = (sku: string, productName = 'Zapato'): DeskLineSpec => ({
+  ...LINE,
+  sku,
+  productName,
+});
+
+function codeSearchCases(make: Factory): void {
+  it('un código escrito a la ligera trae solo ese pedido', async () => {
+    const { reader, seed } = await make();
+    await seed(deskOrder({ number: 12 }));
+    await seed(deskOrder({ number: 13, createdAt: at(1) }));
+
+    expect(await found(reader, code(12))).toEqual([12]);
+  });
+
+  it('un número corto es texto: trae solo la línea con ese SKU', async () => {
+    const { reader, seed } = await make();
+    await seed(deskOrder({ number: 38, lines: [line('ZAP-1')] }));
+    await seed(deskOrder({ number: 39, createdAt: at(1), lines: [line('BOT-38')] }));
+
+    expect(await found(reader, text('38'))).toEqual([39]);
+  });
+}
+
+function phoneSearchCases(make: Factory): void {
+  it('los últimos dígitos y el teléfono con el código del país traen a la clienta', async () => {
+    const { reader, seed } = await make();
+    await seed(deskOrder({ number: 1 }));
+    await seed(deskOrder({ number: 2, createdAt: at(1) }));
+    await seed(
+      deskOrder({ number: 3, createdAt: at(2), customer: { phone: '+59170000001', name: null } })
+    );
+
+    expect(await found(reader, phone('34567'))).toEqual([2, 1]);
+    expect(await found(reader, phone('59171234567'))).toEqual([2, 1]);
+  });
+}
+
+function textSearchCases(make: Factory): void {
+  it('quien solo recuerda el producto lo encuentra sin distinguir mayúsculas', async () => {
+    const { reader, seed } = await make();
+    await seed(deskOrder({ number: 1, lines: [line('SAN-37', 'Sandalia Mia')] }));
+    await seed(deskOrder({ number: 2, createdAt: at(1), lines: [line('BOT-38', 'Bota Sol')] }));
+
+    expect(await found(reader, text('SANDALIA'))).toEqual([1]);
+  });
+
+  it('por nombre: la clienta y quien recibe', async () => {
+    const { reader, seed } = await make();
+    await seed(deskOrder({ number: 1, customer: { phone: '+59171111111', name: 'Anita Paz' } }));
+    await seed(deskOrder({ number: 2, createdAt: at(1), recipientName: 'ANITA' }));
+    await seed(deskOrder({ number: 3, createdAt: at(2), recipientName: 'Lucía' }));
+
+    expect(await found(reader, text('anita'))).toEqual([2, 1]);
+  });
+}
+
+function skuSearchCases(make: Factory): void {
+  it('un SKU no es un código: se busca como texto dentro del SKU', async () => {
+    const { reader, seed } = await make();
+    await seed(deskOrder({ number: 1, lines: [line('BOT-38-NEG')] }));
+    await seed(deskOrder({ number: 2, createdAt: at(1), lines: [line('BOT-39')] }));
+
+    expect(await found(reader, text('BOT-38'))).toEqual([1]);
+  });
+
+  it('los comodines se buscan como texto', async () => {
+    const { reader, seed } = await make();
+    await seed(deskOrder({ number: 1, lines: [line('SKU-1', 'Sandalia 50% off')] }));
+    await seed(deskOrder({ number: 2, createdAt: at(1), lines: [line('SKU-2', 'Sandalia 500')] }));
+    await seed(deskOrder({ number: 3, createdAt: at(2), lines: [line('SKU_3', 'Sandalia')] }));
+
+    expect(await found(reader, text('50%'))).toEqual([1]);
+    expect(await found(reader, text('SKU_'))).toEqual([3]);
+  });
+}
+
+function searchScopeCases(make: Factory): void {
+  it('un pedido pagado se encuentra desde el grupo de todos', async () => {
+    const { reader, seed } = await make();
+    await seed(deskOrder({ number: 5, status: 'PAID' }));
+
+    expect(await found(reader, code(5), { group: 'all' })).toEqual([5]);
+  });
+
+  it('dentro de un grupo solo busca en ese grupo', async () => {
+    const { reader, seed } = await make();
+    await seed(deskOrder({ number: 5, status: 'PAID' }));
+
+    expect(await found(reader, code(5), { group: 'awaiting' })).toEqual([]);
+  });
+
+  it('Despacho solo encuentra pedidos pagados', async () => {
+    const { reader, seed } = await make();
+    await seed(deskOrder({ number: 5, status: 'RESERVED' }));
+    await seed(deskOrder({ number: 6, status: 'PAID', createdAt: at(1) }));
+
+    expect(await found(reader, code(5), { onlyPaid: true })).toEqual([]);
+    expect(await found(reader, text('Sandalia'), { onlyPaid: true })).toEqual([6]);
+  });
+}
+
+function searchCases(make: Factory): void {
+  codeSearchCases(make);
+  phoneSearchCases(make);
+  textSearchCases(make);
+  skuSearchCases(make);
+  searchScopeCases(make);
+}
+
 // Contrato del puerto OrderDeskReader: lo cumplen el fake y `SqlOrderDeskReader` con Postgres.
 export function orderDeskReaderContract(label: string, make: Factory): void {
   describe(`OrderDeskReader (${label})`, () => {
@@ -269,5 +396,6 @@ export function orderDeskReaderContract(label: string, make: Factory): void {
     orderCases(make);
     pageCases(make);
     webHoldCases(make);
+    searchCases(make);
   });
 }
