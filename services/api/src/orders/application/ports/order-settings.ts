@@ -9,6 +9,10 @@ export interface OrderSettings {
   cartMaxLines: number;
   cartMaxUnits: number;
   cartTtlSeconds: number;
+  // Segundos que una reserva retiene el stock sin pago (RESERVATION_TTL_SECONDS).
+  holdSeconds: number;
+  // Tope global de pares apartados sin pago por pedidos web (WEB_HOLD_PAIRS_LIMIT).
+  webHoldPairsLimit: number;
 }
 
 export const ORDER_SETTINGS = Symbol('OrderSettings');

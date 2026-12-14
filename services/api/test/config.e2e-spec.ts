@@ -24,6 +24,9 @@ const KEYS = [
   'CART_TTL_SECONDS',
   'CART_ISSUE_LIMIT',
   'CART_ISSUE_WINDOW_SECONDS',
+  'WEB_ORDER_LIMIT',
+  'WEB_ORDER_WINDOW_SECONDS',
+  'WEB_HOLD_PAIRS_LIMIT',
   'TRUST_PROXY',
 ] as const;
 
@@ -123,12 +126,18 @@ const cartCases: Case[] = [
   ...each('CART_ISSUE_WINDOW_SECONDS', ['0', '86401']),
 ];
 
+const webOrderCases: Case[] = [
+  ...each('WEB_ORDER_LIMIT', ['0', '1001', 'seis']),
+  ...each('WEB_ORDER_WINDOW_SECONDS', ['0', '86401']),
+  ...each('WEB_HOLD_PAIRS_LIMIT', ['0', '10001']),
+];
+
 const proxyCases: Case[] = each('TRUST_PROXY', ['no-es-una-direccion', ',', '10.0.0.0/99']);
 
 describe('Configuración (e2e): reservas, pedidos y carritos', () => {
   useValidEnv();
 
-  it.each([...reservationCases, ...orderCases, ...cartCases, ...proxyCases])(
+  it.each([...reservationCases, ...orderCases, ...cartCases, ...webOrderCases, ...proxyCases])(
     'no arranca con %s',
     async (_name, env, mentions) => {
       Object.assign(process.env, env);

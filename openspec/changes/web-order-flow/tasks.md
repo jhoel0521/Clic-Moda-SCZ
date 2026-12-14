@@ -18,35 +18,35 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 ## 1. Código del pedido y origen `WEB`
 
-- [ ] 1.1 [domain] Objeto de valor `OrderCode`.
+- [x] 1.1 [domain] Objeto de valor `OrderCode`.
   - Archivos: crea `services/api/src/orders/domain/value-objects/order-code.vo.ts` y `services/api/src/orders/domain/value-objects/order-code.vo.spec.ts`; modifica `services/api/src/orders/domain/errors/order.errors.ts` (`InvalidOrderNumberError`).
   - Hace (D1): `OrderCode.fromNumber(n)`, `OrderCode.parse(texto): OrderCode | null`, `toString()` y `toNumber()`. Con `k = floor((n - 1) / 9999)` y `posición = ((n - 1) mod 9999) + 1`; alfabeto `ABCDEFGHJKLMNPQRSTUVWXYZ`; la serie `k` en numeración biyectiva de base 24 (de 0 a 23 una letra, de 24 a 599 dos, de 600 en adelante tres); la posición con 4 dígitos y un guion. `n < 1` o no entero lanza `InvalidOrderNumberError` (`ValidationError`, «El número del pedido debe ser un entero de 1 o más»). `parse` recorta, pasa a mayúsculas, quita espacios y guiones y acepta solo `^([A-HJ-NP-Z]{1,2})(\d{1,4})$` con posición de 1 a 9999; `toNumber()` da `k * 9999 + posición`.
   - Pruebas: OC «First orders of the first series», OC «Next series», OC «Letters skip I and O», OC «After Z comes AA», OC «After ZZ comes three letters», OC «Different ways to write the same code», OC «Two-letter series» y OC «Not a code», con sus valores exactos; `parse(c.toString()).toNumber()` devuelve el número para 1, 9999, 10000, 239977 y 5999400; `fromNumber(0)` y `fromNumber(1.5)` lanzan `InvalidOrderNumberError`.
   - Verifica: 1) `pnpm --dir services/api test src/orders/domain/value-objects/order-code.vo.spec.ts`; 2) el cierre de la tarea.
   - Depende de: ninguna.
 
-- [ ] 1.2 [domain] Origen `WEB`.
+- [x] 1.2 [domain] Origen `WEB`.
   - Archivos: modifica `services/api/src/orders/domain/value-objects/order-values.ts`, `services/api/src/orders/domain/value-objects/value-objects.spec.ts` y `services/api/src/orders/domain/orders.repository.port.ts` (comentario de `CreateGuard`).
   - Hace (D2): `ORDER_SOURCES = ['AGENT', 'STAFF', 'WEB'] as const` (el `as const` mantiene el tipo `OrderSource`). El comentario de `CreateGuard.pairLimit` pasa a «tope de pares por teléfono; nulo para el origen `STAFF`».
   - Pruebas: `ORDER_SOURCES` contiene `WEB` y un valor `'WEB'` es un `OrderSource`.
   - Verifica: 1) `pnpm --dir services/api test src/orders/domain/value-objects/value-objects.spec.ts`; 2) el cierre de la tarea.
   - Depende de: ninguna.
 
-- [ ] 1.3 [shared] Migración del `CHECK` del origen.
+- [x] 1.3 [shared] Migración del `CHECK` del origen.
   - Archivos: crea `services/api/src/shared/infrastructure/database/migrations/1795000000001-AddWebOrderSource.ts` (primera línea `import type { MigrationInterface, QueryRunner } from 'typeorm'`) y `services/api/test/orders/web-source-migration.e2e-spec.ts`.
   - Hace (D2): `up` hace `ALTER TABLE "orders" DROP CONSTRAINT "CK_orders_source"` y la vuelve a crear con `CHECK ("source" IN ('AGENT','STAFF','WEB'))`. `down` corre `SELECT count(*) FROM orders WHERE source = 'WEB'`; si es mayor que 0 lanza `Error('Hay <n> pedidos WEB: no se puede volver atrás')`; si no, vuelve a `('AGENT','STAFF')`. Las migraciones se cargan solas por el patrón de `services/api/src/shared/infrastructure/database/database.config.ts`.
   - Pruebas (OL «The database accepts the web origin»): con `newDataSource()` de `services/api/test/inventory/legacy-migrations.ts`, un `INSERT` de pedido con `source = 'WEB'` (clienta con `insertCustomer` de `services/api/test/orders/orders-sql.ts` y las columnas obligatorias de `orders`) funciona y uno con `'SHOP'` falla con `CK_orders_source`; `db.undoLastMigration()`, llamado una vez, lanza el error con ese pedido `WEB`; borrado el pedido, `db.undoLastMigration()` y `db.runMigrations()` corren. `afterAll` llama a `restoreMigrations(db)` del mismo archivo de ayudas.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/web-source-migration.e2e-spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/order-migrations.e2e-spec.ts` sigue pasando (corre sin pedidos `WEB`, así que su `undoUntil` pasa por el `down` nuevo sin error); 3) el cierre de la tarea.
   - Depende de: 1.2.
 
-- [ ] 1.4 [application] El tope por teléfono vale para todo origen salvo `STAFF`.
+- [x] 1.4 [application] El tope por teléfono vale para todo origen salvo `STAFF`.
   - Archivos: modifica `services/api/src/orders/application/use-cases/place-order.use-case.ts` (paso 6, `create`, y su comentario) y `services/api/src/orders/application/use-cases/place-order.use-case.spec.ts`.
   - Hace (D2): `pairLimit: command.source === 'STAFF' ? null : this.settings.maxPairsPerCustomer`.
   - Pruebas (con los fakes existentes): con origen `WEB` y 3 pares para una clienta nueva, `PairLimitExceededError` y nada creado (OL «Cart over the limit by itself» para `WEB`); con una clienta con un pedido `WEB` `RESERVED` de 2 pares, un pedido `AGENT` de 1 par se rechaza (OL «Web orders count for the agent cap»); con origen `STAFF`, el repositorio recibe `pairLimit` nulo. Siguen pasando, sin cambiar, las pruebas existentes de OL «Order from lines», OL «Agent order has no creator», OL «Staff order is not capped», OL «Staff orders count for the cap», OL «Closed orders do not count», OL «Late payment is not capped» y OL «Third simultaneous pair from the same phone».
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases`; 2) `pnpm --dir services/api test:e2e test/gate/pair-limit-whole-cart.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/gate/late-payment.e2e-spec.ts`; 4) el cierre de la tarea.
   - Depende de: 1.2.
 
-- [ ] 1.5 [application] `code` en el resultado del pedido.
+- [x] 1.5 [application] `code` en el resultado del pedido.
   - Archivos: modifica `services/api/src/orders/application/dtos/order.dtos.ts` (`OrderResult` y `toOrderResult`), `services/api/src/orders/application/use-cases/order-results-whitelist.spec.ts` y `services/api/test/orders/orders-read-api.e2e-spec.ts`.
   - Hace (D1): `OrderResult.code: string`; `toOrderResult` lo llena con `OrderCode.fromNumber(order.number as number).toString()`.
   - Pruebas: la prueba de lista blanca sigue sin claves personales y ahora exige `code`; en la e2e, OC «Staff response» (un pedido creado por `POST /orders` y leído por `GET /orders/:id` trae `code` igual a `OrderCode.fromNumber(number)`, con el número real que dé la base); OC «A gap in the numbers»: tras `SELECT setval(pg_get_serial_sequence('orders','number'), 40)`, crear un pedido (41), saltar con `setval(…, 42)` y crear otro (43): sus códigos son `A-0041` y `A-0043`.
@@ -55,35 +55,35 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 ## 2. Configuración y límites por IP
 
-- [ ] 2.1 [shared] Variables nuevas de la API.
+- [x] 2.1 [shared] Variables nuevas de la API.
   - Archivos: modifica `services/api/src/shared/infrastructure/config/env.schema.ts`, `services/api/src/shared/infrastructure/config/env.schema.spec.ts` (constante `DEFAULTS`) y `services/api/test/config.e2e-spec.ts` (lista `KEYS`).
   - Hace (D14), cada una con un comentario de una línea: `WEB_ORDER_LIMIT: z.coerce.number().int().min(1).max(1000).default(20)`, `WEB_ORDER_WINDOW_SECONDS: z.coerce.number().int().min(1).max(86400).default(600)` y `WEB_HOLD_PAIRS_LIMIT: z.coerce.number().int().min(1).max(10000).default(200)`.
   - Pruebas: `DEFAULTS` suma las tres; WC «Out-of-range web order settings stop the start» con cada valor del escenario (`compileConfig()` rechaza y el texto nombra la variable).
   - Verifica: 1) `pnpm --dir services/api test src/shared/infrastructure/config/env.schema.spec.ts`; 2) `pnpm --dir services/api test:e2e test/config.e2e-spec.ts`; 3) el cierre de la tarea.
   - Depende de: ninguna.
 
-- [ ] 2.2 [shared] Los throttlers nuevos.
+- [x] 2.2 [shared] Los throttlers nuevos.
   - Archivos: modifica `services/api/src/shared/infrastructure/http/throttling.module.ts` y `services/api/src/shared/infrastructure/http/throttling.spec.ts`.
   - Hace (D7): extrae la fábrica de `forRootAsync` a `export function throttlerOptions(config: ConfigService<Env, true>): ThrottlerOptions[]` y la usa como `useFactory`. Exporta `WEB_ORDER_THROTTLER_NAME = 'web-order'`, `WEB_ORDER_NO_IP_THROTTLER_NAME = 'web-order-no-ip'`, `WEB_ORDER_READ_THROTTLER_NAME = 'web-order-read'`, `WEB_ORDER_NO_IP_LIMIT = 200`, `WEB_ORDER_READ_LIMIT = 120` y `WEB_ORDER_READ_WINDOW_MS = 60_000`. La lista suma, después de `login` y `cart-issue`: `web-order` (`ttl` `WEB_ORDER_WINDOW_SECONDS * 1000`, `limit` `WEB_ORDER_LIMIT`), `web-order-no-ip` (el mismo `ttl`, `limit` 200) y `web-order-read` (`ttl` 60000, `limit` 120).
   - Pruebas: `throttlerOptions` con un `ConfigService` falso (`{ get: (key) => valores[key] }`) que da `WEB_ORDER_LIMIT` 7, `WEB_ORDER_WINDOW_SECONDS` 30, `CART_ISSUE_LIMIT` 20 y `CART_ISSUE_WINDOW_SECONDS` 600 devuelve los cinco throttlers con esos nombres y valores; las pruebas existentes del archivo siguen pasando.
   - Verifica: 1) `pnpm --dir services/api test src/shared/infrastructure/http/throttling.spec.ts`; 2) el cierre de la tarea.
   - Depende de: 2.1.
 
-- [ ] 2.3 [infrastructure] `WebOrderThrottlerGuard`.
+- [x] 2.3 [infrastructure] `WebOrderThrottlerGuard`.
   - Archivos: crea `services/api/src/orders/infrastructure/http/web-order-throttler.guard.ts` y `services/api/src/orders/infrastructure/http/web-order-throttler.guard.spec.ts`.
   - Hace (D7), con la forma de `services/api/src/orders/infrastructure/http/cart-issue-throttler.guard.ts`: una petición **con** cabecera `x-forwarded-for` cuenta en `web-order` con la clave `web-order:<request.ip>`; una **sin** esa cabecera cuenta en `web-order-no-ip` con la clave `web-order:sin-ip` y escribe con `new Logger('WebOrderThrottler').warn('Pedido web sin IP de la clienta: revisa el proxy y TRUST_PROXY')`, sin datos de la petición. `handleRequest` deja pasar sin contar todo throttler que no sea el que le toca a la petición.
   - Pruebas, calcadas de las del guard de carritos en `services/api/src/shared/infrastructure/http/throttling.spec.ts` (los casos «el guard de carritos cuenta solo `cart-issue`…» y «el rastreador de carritos es `cart:<ip>`»): con `x-forwarded-for` e `ip` `10.0.0.1` la clave es `web-order:10.0.0.1` y no cuenta `web-order-no-ip`; sin la cabecera la clave es `web-order:sin-ip`, cuenta `web-order-no-ip`, no cuenta `web-order` y el `Logger` recibe un aviso; un throttler `login` pasa sin contar.
   - Verifica: 1) `pnpm --dir services/api test src/orders/infrastructure/http/web-order-throttler.guard.spec.ts`; 2) el cierre de la tarea.
   - Depende de: 2.2.
 
-- [ ] 2.4 [infrastructure] `PublicOrderReadThrottlerGuard`.
+- [x] 2.4 [infrastructure] `PublicOrderReadThrottlerGuard`.
   - Archivos: crea `services/api/src/orders/infrastructure/http/public-order-read-throttler.guard.ts` y `services/api/src/orders/infrastructure/http/public-order-read-throttler.guard.spec.ts`.
   - Hace (D7): con cabecera `x-forwarded-for`, cuenta en `web-order-read` con la clave `web-order-read:<request.ip>`; sin la cabecera no cuenta nada. Todo otro throttler pasa sin contar.
   - Pruebas: con la cabecera, la clave es `web-order-read:10.0.0.1` y cuenta; sin la cabecera, `handleRequest` devuelve verdadero sin contar; un throttler `web-order` pasa sin contar.
   - Verifica: 1) `pnpm --dir services/api test src/orders/infrastructure/http/public-order-read-throttler.guard.spec.ts`; 2) el cierre de la tarea.
   - Depende de: 2.2.
 
-- [ ] 2.5 [application] `holdSeconds` y `webHoldPairsLimit` en la configuración del pedido.
+- [x] 2.5 [application] `holdSeconds` y `webHoldPairsLimit` en la configuración del pedido.
   - Archivos: modifica `services/api/src/orders/application/ports/order-settings.ts`, `services/api/src/orders/orders.module.ts` (la fábrica de `ORDER_SETTINGS`), `services/api/test/orders/orders-wiring.e2e-spec.ts` y los once literales de `OrderSettings` en pruebas: `services/api/src/orders/application/use-cases/cancel-get-order.use-case.spec.ts`, `confirm-payment-races.use-case.spec.ts`, `confirm-payment.use-case.spec.ts`, `issue-cart.use-case.spec.ts`, `order-results-whitelist.spec.ts`, `place-order.use-case.spec.ts`, `read-cart.use-case.spec.ts`, `reconcile-open-orders.use-case.spec.ts` y `reconcile-order.use-case.spec.ts` (todos en `services/api/src/orders/application/use-cases/`), `services/api/src/orders/infrastructure/events/reservation-events.subscriber.spec.ts` y `services/api/src/orders/infrastructure/settle/polling-settle-waiter.spec.ts`.
   - Hace (D6, D4): `holdSeconds: number` (de `RESERVATION_TTL_SECONDS`) y `webHoldPairsLimit: number` (de `WEB_HOLD_PAIRS_LIMIT`). En las pruebas, los literales suman `holdSeconds: 1800` y `webHoldPairsLimit: 200`.
   - Pruebas: `orders-wiring.e2e-spec.ts` suma un caso: con `startApp({ env: { RESERVATION_TTL_SECONDS: '900', ORDER_RESERVING_TIMEOUT_SECONDS: '5', WEB_HOLD_PAIRS_LIMIT: '50' } })`, `app.get(ORDER_SETTINGS)` trae `holdSeconds` 900 y `webHoldPairsLimit` 50.
@@ -92,14 +92,14 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 ## 3. Tope global de la web
 
-- [ ] 3.1 [domain] [infrastructure] [testing] `CreateGuard.webHoldLimit` en el repositorio de pedidos.
+- [x] 3.1 [domain] [infrastructure] [testing] `CreateGuard.webHoldLimit` en el repositorio de pedidos.
   - Archivos: modifica `services/api/src/orders/domain/orders.repository.port.ts` (`CreateGuard`), `services/api/src/orders/domain/errors/order.errors.ts` (`WebHoldLimitReachedError`), `services/api/src/orders/testing/in-memory-orders.repository.ts`, `services/api/src/orders/testing/orders-repository.contract.ts`, `services/api/src/orders/infrastructure/persistence/typeorm-orders.repository.ts` y `services/api/src/orders/application/use-cases/place-order.use-case.ts`. Ningún otro archivo arma un `CreateGuard` (comprobado con `grep -rln "pairLimit" services/api/src services/api/test`).
   - Hace (D4): `CreateGuard.webHoldLimit: number | null`. `WebHoldLimitReachedError` extiende `ConflictError`, `code` `WEB_HOLD_LIMIT_REACHED`, mensaje «Hay demasiados pares apartados sin pago desde la web». En `TypeOrmOrdersRepository.create`, después de `findByKey` y de la revisión de `pairLimit`, si `webHoldLimit` no es nulo: `SELECT coalesce(sum(l.units), 0) FROM order_lines l JOIN orders o ON o.id = l.order_id WHERE o.source = 'WEB' AND o.status IN ('RESERVING','RESERVED')`; si eso más los pares del pedido nuevo supera `webHoldLimit`, lanza el error y no inserta. Sin candado: es un tope blando. El fake hace la misma cuenta en memoria. `PlaceOrderUseCase` pasa `webHoldLimit: null` (lo llena la tarea 3.2).
   - Pruebas, en una función nueva `webHoldCases(make)` del contrato (corre contra el fake en `services/api/src/orders/testing/in-memory-orders.spec.ts` y contra Postgres en `services/api/test/orders/typeorm-orders.e2e-spec.ts`): con `webHoldLimit` 4 y pedidos `WEB` `RESERVED` por 4 pares, crear uno de 1 par lanza `WebHoldLimitReachedError` y no guarda nada (parte de repositorio de WC «Global limit reached»); con pedidos `WEB` `PAID`, `STAFF` `RESERVED` y `WEB` `RESERVED` por 2 pares cada uno, crear uno de 2 pares funciona (WC «Other orders do not count»); con el tope lleno, la misma clave y la misma huella devuelven `replayed: true` (WC «Retry while the limit is full»); `webHoldLimit` nulo no cuenta.
   - Verifica: 1) `pnpm --dir services/api test src/orders/testing/in-memory-orders.spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts`; 3) el cierre de la tarea.
   - Depende de: 1.2.
 
-- [ ] 3.2 [application] `PlaceOrderUseCase` pasa el tope global a los pedidos web.
+- [x] 3.2 [application] `PlaceOrderUseCase` pasa el tope global a los pedidos web.
   - Archivos: modifica `services/api/src/orders/application/use-cases/place-order.use-case.ts` y `services/api/src/orders/application/use-cases/place-order.use-case.spec.ts`.
   - Hace (D4): `webHoldLimit: command.source === 'WEB' ? this.settings.webHoldPairsLimit : null`.
   - Pruebas: con origen `WEB` el repositorio recibe `webHoldLimit` igual a `webHoldPairsLimit`; con `AGENT` y `STAFF`, nulo; con el fake lleno, un pedido `WEB` lanza `WebHoldLimitReachedError` y la clienta queda registrada pero no hay pedido.
@@ -108,14 +108,14 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 ## 4. Puertos de lectura
 
-- [ ] 4.1 [application] [infrastructure] `CatalogPricingPort.variantIdsBySku`: puerto, fake, contrato y `SqlCatalogPricing`.
+- [x] 4.1 [application] [infrastructure] `CatalogPricingPort.variantIdsBySku`: puerto, fake, contrato y `SqlCatalogPricing`.
   - Archivos: modifica `services/api/src/orders/application/ports/catalog-pricing.port.ts`, `services/api/src/orders/testing/fake-catalog-pricing.ts`, `services/api/src/orders/testing/catalog-pricing.contract.ts`, `services/api/src/orders/testing/fakes.spec.ts` (corre el contrato contra el fake), `services/api/src/orders/infrastructure/persistence/sql-catalog-pricing.ts` y `services/api/test/orders/typeorm-orders.e2e-spec.ts` (corre el contrato contra Postgres).
   - Hace (D3): `variantIdsBySku(skus: string[]): Promise<Map<string, string>>`, con la clave en minúsculas y el id de toda variante que exista, activa o no, publicada o no. El fake guarda las variantes sembradas y responde por SKU en minúsculas. `SqlCatalogPricing` hace una sola consulta: `SELECT lower(v.sku) AS sku, v.id FROM product_variants v WHERE lower(v.sku) = ANY($1::text[])`, con los SKU recortados y en minúsculas; lista vacía da mapa vacío sin consultar. El puerto y su implementación entran juntos porque `SqlCatalogPricing implements CatalogPricingPort` no compila sin el método nuevo.
   - Pruebas, en una función nueva `skuCases(make)` del contrato (el SKU de una variante sembrada se lee con `pricing.price([id])`, porque `addVariant` devuelve solo el id): resuelve un SKU escrito con otras mayúsculas; resuelve una variante inactiva y una de producto inactivo; un SKU desconocido no está en el mapa; lista vacía da mapa vacío.
   - Verifica: 1) `pnpm --dir services/api test src/orders/testing/fakes.spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts`; 3) el cierre de la tarea.
   - Depende de: ninguna.
 
-- [ ] 4.2 [application] [testing] `LineDescriptionsPort`, `FakeLineDescriptions` y su contrato.
+- [x] 4.2 [application] [testing] `LineDescriptionsPort`, `FakeLineDescriptions` y su contrato.
   - Archivos: crea `services/api/src/orders/application/ports/line-descriptions.port.ts`, `services/api/src/orders/testing/fake-line-descriptions.ts` y `services/api/src/orders/testing/line-descriptions.contract.ts`; modifica `services/api/src/orders/testing/fakes.spec.ts`.
   - Hace (D9):
     ```ts
@@ -133,21 +133,21 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test src/orders/testing/fakes.spec.ts`; 2) el cierre de la tarea.
   - Depende de: ninguna.
 
-- [ ] 4.3 [infrastructure] `SqlLineDescriptions`.
+- [x] 4.3 [infrastructure] `SqlLineDescriptions`.
   - Archivos: crea `services/api/src/orders/infrastructure/persistence/sql-line-descriptions.ts` y `services/api/test/orders/sql-line-descriptions.e2e-spec.ts`; modifica `services/api/test/orders/orders-sql.ts` (`insertDescribedVariant(db, input)`).
   - Hace (D9): una sola consulta: `product_variants` con `products` y un `LEFT JOIN LATERAL` que toma de `product_photos` la fila de menor `position` cuya fila de `media_assets` existe con `published = true` (`ORDER BY position LIMIT 1`). No filtra por activo. Descarta los ids que no son uuid antes de consultar. `insertDescribedVariant` inserta categoría, producto (con `slug`), variante, y por cada foto una fila de `media_assets` (columnas sin valor por defecto: `id`, `alt`, `width`, `height`, `master_mime`; además `revision` y `published`) y una de `product_photos` (`product_id`, `position`, `media_id`). Una foto `deleted` deja la fila de `product_photos` sin su `media_assets`.
   - Pruebas: el contrato de 4.2 contra Postgres, con un `make` que limpia las tablas del catálogo y de imágenes.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/sql-line-descriptions.e2e-spec.ts`; 2) el cierre de la tarea.
   - Depende de: 4.2.
 
-- [ ] 4.4 [domain] Clasificar la búsqueda del personal.
+- [x] 4.4 [domain] Clasificar la búsqueda del personal.
   - Archivos: crea `services/api/src/orders/domain/desk-query.ts` y `services/api/src/orders/domain/desk-query.spec.ts`; modifica `services/api/src/orders/domain/errors/order.errors.ts` (`InvalidDeskQueryError`).
   - Hace (D10): `type DeskSearch = { kind: 'code'; number: number } | { kind: 'phone'; digits: string } | { kind: 'text'; text: string }` y `classifyDeskQuery(raw: string): DeskSearch`: 1) recorta; vacío o de más de 60 caracteres lanza `InvalidDeskQueryError` (`ValidationError`, «La búsqueda debe tener de 1 a 60 caracteres»); 2) si `OrderCode.parse` lo acepta, `code` con su número; 3) si, sin espacios, guiones ni `+`, son solo dígitos y son 5 o más, `phone` con esos dígitos; 4) si no, `text` con el texto recortado.
   - Pruebas: `a12` y `A-0012` dan `code` 12; `ab-7` da `code` con el número de `AB-0007`; `12` y `0000` dan `text`; `34567` da `phone` `34567` y `+591 7123 4567` da `phone` `59171234567`; `SANDALIA` da `text`; `BOT-38` da `text` `BOT-38`; `50%` da `text`; `   ` y un texto de 61 caracteres lanzan `InvalidDeskQueryError`.
   - Verifica: 1) `pnpm --dir services/api test src/orders/domain/desk-query.spec.ts`; 2) el cierre de la tarea.
   - Depende de: 1.1.
 
-- [ ] 4.5 [domain] [testing] Puerto `OrderDeskReader`, fake y contrato de filas, grupos, páginas y volumen.
+- [x] 4.5 [domain] [testing] Puerto `OrderDeskReader`, fake y contrato de filas, grupos, páginas y volumen.
   - Archivos: crea `services/api/src/orders/domain/order-desk.reader.port.ts`, `services/api/src/orders/testing/in-memory-order-desk.reader.ts`, `services/api/src/orders/testing/order-desk.reader.contract.ts` y `services/api/src/orders/testing/order-desk.reader.spec.ts`.
   - Hace (D10):
     ```ts
@@ -170,21 +170,21 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test src/orders/testing/order-desk.reader.spec.ts`; 2) el cierre de la tarea.
   - Depende de: 4.4.
 
-- [ ] 4.6 [testing] Contrato de búsqueda de `OrderDeskReader` en el fake.
+- [x] 4.6 [testing] Contrato de búsqueda de `OrderDeskReader` en el fake.
   - Archivos: modifica `services/api/src/orders/testing/order-desk.reader.contract.ts` (función `searchCases`) y `services/api/src/orders/testing/in-memory-order-desk.reader.ts`.
   - Hace (D10, «Búsqueda»): el fake busca con un `DeskSearch` ya clasificado. `code`: el pedido con ese `number`. `phone`: los pedidos cuyo `customerPhone` contiene esos dígitos. `text`: los pedidos en los que el texto aparece, sin distinguir mayúsculas, en `customerName`, `recipientName`, el `productName` de alguna línea o su `sku`; `%` y `_` son texto. La búsqueda se combina con el grupo y con `onlyPaid` como en la tarea 4.5. En Postgres, los pedidos con `number` fijo los siembra `seedDeskOrder`, que crea la tarea 4.7.
   - Pruebas (con `DeskSearch` ya clasificado): OD «Code written loosely», OD «Short number is text» (un `text` `38`), OD «Last digits of the phone», OD «Phone with country code and spaces», OD «The customer only remembers the product», OD «By name» (clienta y quien recibe), OD «A SKU is not a code», OD «Wildcards are literal» (un pedido con «50% off» en el nombre del producto aparece y otro con «500» no), OD «Paid order found from the default screen» (grupo `all`), OD «Search inside a group» y OD «Dispatch searches» (`onlyPaid`).
   - Verifica: 1) `pnpm --dir services/api test src/orders/testing/order-desk.reader.spec.ts`; 2) el cierre de la tarea.
   - Depende de: 4.5.
 
-- [ ] 4.7 [infrastructure] `SqlOrderDeskReader`: filas, grupos, páginas y volumen.
+- [x] 4.7 [infrastructure] `SqlOrderDeskReader`: filas, grupos, páginas y volumen.
   - Archivos: crea `services/api/src/orders/infrastructure/persistence/sql-order-desk.reader.ts` y `services/api/test/orders/sql-order-desk.reader.e2e-spec.ts`; modifica `services/api/test/orders/orders-sql.ts` (`seedDeskOrder(db, input)`, que inserta la clienta o la reutiliza por teléfono, producto, variante, pedido con `number` fijo si se pide, con `OVERRIDING SYSTEM VALUE`, líneas y reservas con `holder_ref` igual al id del pedido).
   - Hace (D10): `list` hace dos consultas fijas. La primera filtra, ordena por `created_at DESC, number DESC`, pagina con `LIMIT`/`OFFSET` y trae los ids con `count(*) OVER ()` como total. La segunda trae esos pedidos con la clienta, sus líneas en `json_agg` y `expiresAt` como `min(sr.expires_at)` de las reservas `ACTIVE` de sus líneas (`order_lines.reservation_id`). Filtros: `awaiting` `status IN ('RESERVING','RESERVED','CONFIRMING')`; `attention` `attention_reason IS NOT NULL`; `paid` `status = 'PAID'`; `all` sin filtro; con `onlyPaid`, solo `status = 'PAID'` y ningún filtro de grupo. `webHold` hace una consulta: la suma de `order_lines.units` y la cuenta de pedidos `WEB` en `RESERVING` o `RESERVED`. Con `search` no nulo lanza `Error('búsqueda pendiente')` hasta la tarea 4.8.
   - Pruebas: `seedCases`, `groupCases`, `pageCases` y `webHoldCases` contra Postgres.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/sql-order-desk.reader.e2e-spec.ts`; 2) el cierre de la tarea.
   - Depende de: 4.5.
 
-- [ ] 4.8 [infrastructure] `SqlOrderDeskReader`: búsqueda.
+- [x] 4.8 [infrastructure] `SqlOrderDeskReader`: búsqueda.
   - Archivos: modifica `services/api/src/orders/infrastructure/persistence/sql-order-desk.reader.ts` y `services/api/test/orders/sql-order-desk.reader.e2e-spec.ts`.
   - Hace (D10): las tres formas de búsqueda en la primera consulta. `code`: `o.number = $n`. `phone`: `customers.phone LIKE '%' || $digits || '%'`. `text`: `ILIKE $pattern ESCAPE '\'` sobre `customers.name` y `orders.recipient_name`, y con `EXISTS` sobre `products.name` y `order_lines.sku` de sus líneas; el adaptador escapa `\`, `%` y `_` del texto y lo envuelve en `%…%`.
   - Pruebas: `searchCases` contra Postgres.
@@ -193,21 +193,21 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 ## 5. Casos de uso
 
-- [ ] 5.1 [application] `DescribeOrderLinesUseCase`.
+- [x] 5.1 [application] `DescribeOrderLinesUseCase`.
   - Archivos: crea `services/api/src/orders/application/use-cases/describe-order-lines.use-case.ts` y `services/api/src/orders/application/use-cases/describe-order-lines.use-case.spec.ts`; modifica `services/api/src/orders/application/dtos/order.dtos.ts` (tipo `DescribedLine`).
   - Hace (D9): recibe una lista de `{ variantId, sku }` de uno o varios pedidos, llama una sola vez a `LineDescriptionsPort.describe` con los ids sin repetir y devuelve un `Map` por variante; la que falta sale con `productName` igual al SKU, `slug`, `size`, `color` y `photo` nulos.
   - Pruebas: con `FakeLineDescriptions`, una sola llamada al puerto para dos pedidos con una variante repetida; variante ausente con el SKU como nombre; el resultado no tiene claves `name` ni `phone`.
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/describe-order-lines.use-case.spec.ts`; 2) el cierre de la tarea.
   - Depende de: 4.2.
 
-- [ ] 5.2 [application] Vista pública por lista blanca.
+- [x] 5.2 [application] Vista pública por lista blanca.
   - Archivos: crea `services/api/src/orders/application/dtos/public-order.dtos.ts`, `services/api/src/orders/application/support/public-order.ts`, `services/api/src/orders/application/support/public-photo.ts` y `services/api/src/orders/application/support/public-order.spec.ts`.
   - Hace (D5): `PublicOrderResult` y `PublicOrderLineResult` con exactamente las claves del ejemplo JSON de D5; `toPublicOrder(order: OrderResult, descriptions: Map<string, LineDescription>)` copia campo por campo; `earliestActiveExpiry(lines)` da el menor `expiresAt` de las líneas con `reservationStatus` `ACTIVE`, o null; `publicPhoto(photo)` da `{ alt, thumb: '/m/<id>/thumb-<revision>.webp', card: '/m/<id>/card-<revision>.webp' }` o null.
   - Pruebas: WC «Allowed keys only» (recorrido de claves, también anidadas, contra la lista del spec); WC «Line photo» (URL exactas y null sin foto); WC «Reserved order with two lines» y WC «Paid order» con `earliestActiveExpiry`.
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/support/public-order.spec.ts`; 2) el cierre de la tarea.
   - Depende de: 1.5 y 5.1.
 
-- [ ] 5.3 [application] `PlaceWebOrderUseCase`.
+- [x] 5.3 [application] `PlaceWebOrderUseCase`.
   - Archivos: crea `services/api/src/orders/application/dtos/web-order.dtos.ts` (`PlaceWebOrderCommand`), `services/api/src/orders/application/use-cases/place-web-order.use-case.ts` y `services/api/src/orders/application/use-cases/place-web-order.use-case.spec.ts`.
   - Hace (D3), con `PlaceWebOrderCommand = { customer: { phone: string; name: string | null }; lines: { sku: string; units: number }[]; deliveryMode: string; ref: string | null; idempotencyKey: string | null }`, cinco funciones privadas en este orden:
     1. `cleanName`: quita los caracteres de control (`\p{Cc}`) salvo los saltos de línea, quita los de dirección (`‎`, `‏`, `‪` a `‮`, `⁦` a `⁩`), cambia cada salto de línea por un espacio, junta los espacios seguidos y recorta. Nulo, vacío o de más de 80 caracteres lanza `FieldValidationError` en `customer.name` («Escribe tu nombre (hasta 80 caracteres)»).
@@ -230,21 +230,21 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/place-web-order.use-case.spec.ts`; 2) el cierre de la tarea.
   - Depende de: 3.2, 4.1 y 5.2.
 
-- [ ] 5.4 [application] `GetPublicOrderUseCase`.
+- [x] 5.4 [application] `GetPublicOrderUseCase`.
   - Archivos: crea `services/api/src/orders/application/use-cases/get-public-order.use-case.ts` y `services/api/src/orders/application/use-cases/get-public-order.use-case.spec.ts`.
   - Hace (D5): `{ orderId }` → `PublicOrderResult`. Si `isOrderId(orderId)` (de `services/api/src/orders/application/use-cases/reconcile-order.use-case.ts`) es falso, `findById` da null o el origen no es `WEB`, lanza `OrderNotFoundError` sin llamar a `OrderReservationsPort.listByHolder` ni a las descripciones. Si no, lee las reservas, arma el `OrderResult` con `toOrderResult`, describe las líneas y devuelve `toPublicOrder`. No escribe nada.
   - Pruebas: un pedido `WEB` devuelve su vista; WC «Staff order is not public» (los tres casos, y `listByHolder` no se llamó); la lectura no llama a `modify`.
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/get-public-order.use-case.spec.ts`; 2) el cierre de la tarea.
   - Depende de: 5.2.
 
-- [ ] 5.5 [application] `GetCheckoutRulesUseCase`.
+- [x] 5.5 [application] `GetCheckoutRulesUseCase`.
   - Archivos: crea `services/api/src/orders/application/use-cases/get-checkout-rules.use-case.ts` y `services/api/src/orders/application/use-cases/get-checkout-rules.use-case.spec.ts`; modifica `services/api/src/orders/application/dtos/web-order.dtos.ts` (`CheckoutRulesResult`).
   - Hace (D6): `{ maxPairs: maxPairsPerCustomer, maxLines: cartMaxLines, holdSeconds }` desde `OrderSettings`.
   - Pruebas: con `maxPairsPerCustomer` 3 (un valor distinto del 2 por defecto, para ver que sale de la configuración), `cartMaxLines` 10 y `holdSeconds` 900 devuelve esos valores.
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/get-checkout-rules.use-case.spec.ts`; 2) el cierre de la tarea.
   - Depende de: 2.5 y 5.3.
 
-- [ ] 5.6 [application] `ListOrdersUseCase`.
+- [x] 5.6 [application] `ListOrdersUseCase`.
   - Archivos: crea `services/api/src/orders/application/dtos/desk.dtos.ts`, `services/api/src/orders/application/use-cases/list-orders.use-case.ts` y `services/api/src/orders/application/use-cases/list-orders.use-case.spec.ts`.
   - Hace (D10): `ListOrdersQuery { group: string | null; q: string | null; page: string | null; onlyPaid: boolean }`. Valida `group` (`awaiting`, `attention`, `paid`, `all`; nulo es `awaiting`, o `all` si hay `q`) y `page` (entero de 1 o más; nulo es 1) con `FieldValidationError` en su campo; traduce `InvalidDeskQueryError` a `FieldValidationError` en `q`; llama a `list` con `pageSize` 20; describe todas las líneas de la página con una sola llamada a `DescribeOrderLinesUseCase`; si no es `onlyPaid`, llama a `webHold()` y suma `limit` de `webHoldPairsLimit`. Devuelve `ListOrdersResult { items, total, page, pageSize, webHold }`; cada ítem lleva `id`, `number`, `code`, `status`, `source`, `totalCents`, `deliveryMode`, `createdAt`, `expiresAt`, `attentionReason`, `paymentClaimedAt`, `contact: { phone, name, recipientName }` y las líneas descritas.
   - Pruebas, con `InMemoryOrderDeskReader` y `FakeLineDescriptions`: OD «Unknown group» (422 en `group`); `page` `0` y `dos` dan 422 en `page`; OD «Query too long» (422 en `q`); sin grupo y con `q` se pide `all`; OD «Row of a reserved web order»; OD «Web hold in the list» (con `webHoldPairsLimit` 200) y OD «Dispatch does not get the web hold» (`onlyPaid` da `webHold` null y no llama a `webHold()`); una página de 3 pedidos llama una sola vez al puerto de descripciones.
@@ -253,56 +253,56 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 ## 6. Rutas y cableado
 
-- [ ] 6.1 [infrastructure] Respuestas del personal con líneas descritas.
+- [x] 6.1 [infrastructure] Respuestas del personal con líneas descritas.
   - Archivos: modifica `services/api/src/orders/infrastructure/http/orders.dto.ts` (`OrderResponseDto`, `toOrderResponse`), `services/api/src/orders/infrastructure/http/orders.controller.ts` (`POST /orders`, `GET /orders/:id`, `POST /orders/:id/confirm-payment` y `POST /orders/:id/cancel`), `services/api/src/orders/orders.module.ts` (`LINE_DESCRIPTIONS` → `SqlLineDescriptions`, `DescribeOrderLinesUseCase`), `services/api/test/orders/orders-wiring.e2e-spec.ts` (la lista de casos de uso que resuelve `app.get`) y `services/api/test/orders/orders-read-api.e2e-spec.ts`.
   - Hace (D11): cada ruta llama a `DescribeOrderLinesUseCase` con las líneas del resultado y `toOrderResponse(order, contact, descriptions)` responde las líneas con `productName`, `slug`, `size`, `color` y `photo` (`{ id, revision } | null`).
   - Pruebas: OL «Read a described order» (sembrando la variante con `insertDescribedVariant` y una foto) y OL «Confirming returns the described order» (con `drainAll`); las e2e existentes de pedidos siguen pasando, entre ellas OL «Dispatch reads a paid order», OL «Dispatch reads an unpaid order», OL «Unknown order id» y OL «Order id that is not a uuid».
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-read-api.e2e-spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/orders-payment-api.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/orders/orders-create-api.e2e-spec.ts`; 4) `pnpm --dir services/api test:e2e test/orders/orders-wiring.e2e-spec.ts`; 5) el cierre de la tarea.
   - Depende de: 4.3 y 5.1.
 
-- [ ] 6.2 [infrastructure] `GET /orders`.
+- [x] 6.2 [infrastructure] `GET /orders`.
   - Archivos: modifica `services/api/src/orders/infrastructure/http/orders.controller.ts`, `services/api/src/orders/infrastructure/http/orders.dto.ts` (`listOrdersQuerySchema`: `group`, `q` y `page` como textos opcionales), `services/api/src/orders/orders.module.ts` (`ORDER_DESK_READER` → `SqlOrderDeskReader`, `ListOrdersUseCase`) y `services/api/test/orders/orders-wiring.e2e-spec.ts`; crea `services/api/test/orders/orders-list-api.e2e-spec.ts`.
   - Hace (D10): `@Roles('ATENCION', 'GERENTE', 'DESPACHO')`; `onlyPaid: !seesAllOrders(user)` (la función que ya existe en `orders.controller.ts`); responde `{ items, total, page, pageSize, webHold }`.
   - Pruebas, con pedidos creados por `POST /orders` y `drainAll`: OL «Roles per route» (fila de `GET /orders`); OD «Without session»; OD «Default group», OD «Unknown group», OD «Dispatch asks for awaiting orders», OD «Dispatch asks for the attention group», OD «Dispatch searches», OD «Code written loosely» y OD «The customer only remembers the product» por HTTP; OD «Dispatch does not get the web hold» por HTTP; cada ítem trae `number`, `code`, `contact` y líneas descritas.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-list-api.e2e-spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/orders-wiring.e2e-spec.ts`; 3) el cierre de la tarea.
   - Depende de: 4.8, 5.6 y 6.1.
 
-- [ ] 6.3 [infrastructure] La lista hace consultas fijas.
+- [x] 6.3 [infrastructure] La lista hace consultas fijas.
   - Archivos: crea `services/api/test/orders/orders-list-queries.e2e-spec.ts`.
   - Hace: cuenta las consultas de una petición con la función `countQueries` de `services/api/test/catalog/public-catalog.e2e-spec.ts`. La tarea la copia al archivo nuevo, porque no está exportada.
   - Pruebas: OD «Twenty orders cost the same as two» (la cuenta incluye la consulta de `webHold`).
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-list-queries.e2e-spec.ts`; 2) el cierre de la tarea.
   - Depende de: 6.2.
 
-- [ ] 6.4 [infrastructure] `POST /public/orders`.
+- [x] 6.4 [infrastructure] `POST /public/orders`.
   - Archivos: crea `services/api/src/orders/infrastructure/http/web-orders.dto.ts`, `services/api/src/orders/infrastructure/http/public-orders.controller.ts`, `services/api/src/orders/infrastructure/http/orders.dto.spec.ts` y `services/api/test/orders/public-orders-api.e2e-spec.ts`; modifica `services/api/src/orders/infrastructure/http/orders.dto.ts` (`createStatusCode`), `services/api/src/orders/orders.module.ts` (controlador, `PlaceWebOrderUseCase`, `WebOrderThrottlerGuard`) y `services/api/test/orders/orders-wiring.e2e-spec.ts`.
   - Hace (D3, D11): `createWebOrderSchema = z.object({ customer: z.object({ phone: z.string(), name: z.string().nullish() }), lines: z.array(z.object({ sku: z.string(), units: z.number().int() })), deliveryMode: z.string(), ref: z.string().nullish() })`; solo forma, como `createOrderSchema`: lo demás es 422 del caso de uso. `toPlaceWebOrderCommand(body, idempotencyKey)` pasa `name` y `ref` ausentes a null. `createStatusCode` pasa a recibir `{ order: { status: OrderStatus }; replayed: boolean }`. `PublicOrdersController` (ruta `public/orders`): `POST` con `@Public()`, `@UseGuards(WebOrderThrottlerGuard)`, la cabecera `Idempotency-Key` y el código de `createStatusCode`. La e2e arranca con `startApp({ env: { WEB_ORDER_LIMIT: '1000' } })`.
   - Pruebas: en `orders.dto.spec.ts`, `createStatusCode` da 202 con `RESERVING` o `CONFIRMING`, 200 repetido y 201 nuevo, con un resultado del personal y con uno público. En la e2e, con `drainAll` antes de leer la base: WC «Web order still in transit», WC «Missing idempotency key», WC «Body with the wrong shape», WC «Missing name», WC «Phone not in E.164», WC «Unknown SKU», WC «Same SKU twice in different case», WC «Double submit», WC «Retry after the product was unpublished» y WC «Same key, other content».
   - Verifica: 1) `pnpm --dir services/api test src/orders/infrastructure/http/orders.dto.spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/public-orders-api.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/orders/orders-wiring.e2e-spec.ts`; 4) el cierre de la tarea.
   - Depende de: 2.3, 5.3 y 6.1.
 
-- [ ] 6.5 [infrastructure] `GET /public/orders/:id`.
+- [x] 6.5 [infrastructure] `GET /public/orders/:id`.
   - Archivos: modifica `services/api/src/orders/infrastructure/http/public-orders.controller.ts`, `services/api/src/orders/orders.module.ts` (`GetPublicOrderUseCase`, `PublicOrderReadThrottlerGuard`), `services/api/test/orders/orders-wiring.e2e-spec.ts` y `services/api/test/orders/public-orders-api.e2e-spec.ts`.
   - Hace (D5, D7): `GET :id` con `@Public()`, `@UseGuards(PublicOrderReadThrottlerGuard)` y `res.setHeader('Cache-Control', 'no-store')`; devuelve la vista tal cual.
   - Pruebas: WC «Allowed keys only» (por HTTP, en la respuesta del `POST` y en la del `GET`), WC «Follow a web order», WC «Staff order is not public» y WC «Too many reads from one IP» (121 lecturas con `X-Forwarded-For: 203.0.113.9` y `TRUST_PROXY: 'loopback'`; la 121 recibe 429; una lectura sin la cabecera después no recibe 429).
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/public-orders-api.e2e-spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/orders-wiring.e2e-spec.ts`; 3) el cierre de la tarea.
   - Depende de: 2.4, 5.4 y 6.4.
 
-- [ ] 6.6 [infrastructure] Pedido web: 201 directo, código, origen, `ref` y tope global por HTTP.
+- [x] 6.6 [infrastructure] Pedido web: 201 directo, código, origen, `ref` y tope global por HTTP.
   - Archivos: crea `services/api/test/orders/public-orders-extra.e2e-spec.ts`.
   - Hace: arranca dos aplicaciones de prueba: una con la cola y el despachador encendidos (`startApp({ env: { ORDER_SETTLE_WAIT_MS: '5000', STOCK_QUEUE_WORKER: 'on', EVENT_DISPATCHER: 'on', WEB_ORDER_LIMIT: '1000' } })`) y otra con `startApp({ env: { WEB_HOLD_PAIRS_LIMIT: '4', WEB_ORDER_LIMIT: '1000' } })`.
   - Pruebas: WC «Web order reserved» y WC «Web order without stock» (201 directo); OL «Web order has no creator» (en la base: origen `WEB` y `created_by` nulo); OC «Public response» (con `SELECT setval(pg_get_serial_sequence('orders','number'), 9999)` antes de crear: `code` `B-0001` y sin clave `number`); SPI «Reference reaches the web order» (parte de API: con `ref` `live-nov` en el cuerpo, el pedido guarda `ref` `live-nov`); WC «Global limit reached», WC «Other orders do not count» y WC «Retry while the limit is full» por HTTP (409 `WEB_HOLD_LIMIT_REACHED` y 200 al repetir).
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/public-orders-extra.e2e-spec.ts`; 2) el cierre de la tarea.
   - Depende de: 6.5.
 
-- [ ] 6.7 [infrastructure] `GET /public/checkout-rules`.
+- [x] 6.7 [infrastructure] `GET /public/checkout-rules`.
   - Archivos: crea `services/api/src/orders/infrastructure/http/public-checkout-rules.controller.ts` y `services/api/test/orders/checkout-rules-api.e2e-spec.ts`; modifica `services/api/src/orders/orders.module.ts` (controlador y `GetCheckoutRulesUseCase`) y `services/api/test/orders/orders-wiring.e2e-spec.ts`.
   - Hace (D6): `@Public()`, `sendCacheableJson` de `services/api/src/shared/infrastructure/http/cacheable-json.ts`.
   - Pruebas: WC «Default rules» (también `Cache-Control: public, max-age=15` y `ETag`) y WC «Configured rules» (con `startApp({ env })`).
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/checkout-rules-api.e2e-spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/orders-wiring.e2e-spec.ts`; 3) el cierre de la tarea.
   - Depende de: 5.5.
 
-- [ ] 6.8 [infrastructure] Límites por IP de los pedidos web.
+- [x] 6.8 [infrastructure] Límites por IP de los pedidos web.
   - Archivos: crea `services/api/test/orders/public-orders-limit.e2e-spec.ts`.
   - Hace: arranca con `startApp({ env: { WEB_ORDER_LIMIT: '6', WEB_ORDER_WINDOW_SECONDS: '600', TRUST_PROXY: 'loopback' } })` y stock suficiente para 8 pedidos de teléfonos distintos. Para el aviso, espía `Logger.prototype.warn` con `vi.spyOn` (o el equivalente del ejecutor de pruebas de la API).
   - Pruebas: WC «Seventh order in the window» (7 pedidos con `X-Forwarded-For: 203.0.113.1`: el séptimo recibe 429 y `SELECT count(*) FROM orders` vale 6); WC «Different IPs» (el pedido con `X-Forwarded-For: 203.0.113.2` no recibe 429); WC «Separate quotas» (con el cupo de `203.0.113.1` agotado, `POST /public/carts` con esa IP responde 201 y `POST /auth/login` no responde 429); WC «Order without the customer IP» (7 pedidos sin `X-Forwarded-For`: ninguno 429 y 7 avisos).

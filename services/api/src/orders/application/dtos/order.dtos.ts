@@ -1,4 +1,5 @@
 import type { Order } from '../../domain/entities/order.entity.js';
+import { OrderCode } from '../../domain/value-objects/order-code.vo.js';
 import type { ReservationSnapshot, SnapshotStatus } from '../../domain/reservation-snapshot.js';
 import type {
   AttentionReason,
@@ -77,6 +78,7 @@ export interface OrderLineResult {
 export interface OrderResult {
   readonly id: string;
   readonly number: number;
+  readonly code: string;
   readonly status: OrderStatus;
   readonly source: OrderSource;
   readonly deliveryMode: DeliveryMode;
@@ -115,13 +117,16 @@ function lineResults(order: Order, snapshots: readonly ReservationSnapshot[]): O
   });
 }
 
+// El código legible sale del número del pedido (D1).
+const codeOf = (order: Order): string => OrderCode.fromNumber(order.number as number).toString();
+
 // Arma el resultado con el estado real de las reservas del titular (`listByHolder`).
 export function toOrderResult(
   order: Order,
   snapshots: readonly ReservationSnapshot[]
 ): OrderResult {
   return {
-    ...{ id: order.id, number: order.number as number, status: order.status },
+    ...{ id: order.id, number: order.number as number, code: codeOf(order), status: order.status },
     ...{ source: order.source, deliveryMode: order.deliveryMode, ref: order.ref?.value ?? null },
     ...{ customerId: order.customerId, createdBy: order.createdBy, attempt: order.attempt },
     ...{ totalCents: order.totalCents, paymentClaimedAt: order.paymentClaimedAt },
@@ -131,4 +136,14 @@ export function toOrderResult(
     ...{ createdAt: order.createdAt, updatedAt: order.updatedAt },
     lines: lineResults(order, snapshots),
   };
+}
+
+// Lo que la descripción de una línea suma a su variante (D9, D11). Una variante sin descripción sale con
+// su SKU como nombre y el resto nulo.
+export interface DescribedLine {
+  readonly productName: string;
+  readonly slug: string | null;
+  readonly size: string | null;
+  readonly color: string | null;
+  readonly photo: { readonly id: string; readonly revision: number; readonly alt: string } | null;
 }

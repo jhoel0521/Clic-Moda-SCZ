@@ -126,7 +126,7 @@ export class PlaceOrderUseCase implements UseCase<PlaceOrderCommand, PlaceOrderR
     return priced;
   }
 
-  // Paso 6: arma el pedido y lo crea con sus guardas. El tope solo vale para el origen `AGENT`.
+  // Paso 6: arma el pedido y lo crea con sus guardas. El tope por teléfono vale para todo origen salvo `STAFF`; el global de la web, solo para `WEB`.
   private async create(
     command: PlaceOrderCommand,
     customerId: string,
@@ -137,7 +137,8 @@ export class PlaceOrderUseCase implements UseCase<PlaceOrderCommand, PlaceOrderR
     const order = this.build(command, customerId, source, priced, now);
     const guard = {
       idempotency: { key: command.idempotencyKey as string, requestHash: requestHashOf(command) },
-      pairLimit: command.source === 'AGENT' ? this.settings.maxPairsPerCustomer : null,
+      pairLimit: command.source === 'STAFF' ? null : this.settings.maxPairsPerCustomer,
+      webHoldLimit: command.source === 'WEB' ? this.settings.webHoldPairsLimit : null,
       cartCode: source.cartCode,
     };
     return this.orders.create(order, guard, now);

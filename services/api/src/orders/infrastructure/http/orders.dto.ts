@@ -1,9 +1,11 @@
 import { z } from 'zod';
+import type { OrderStatus } from '../../domain/value-objects/order-values.js';
 import type {
+  DescribedLine,
   OrderContact,
+  OrderLineResult,
   OrderResult,
   PlaceOrderCommand,
-  PlaceOrderResult,
 } from '../../application/dtos/order.dtos.js';
 
 // Solo la forma (D11 «400 o 422»): tipos y listas. Toda regla de negocio (E.164, largos, máximos,
@@ -17,6 +19,15 @@ export const createOrderSchema = z.object({
   recipientName: z.string().nullish(),
 });
 export type CreateOrderDto = z.infer<typeof createOrderSchema>;
+
+// La lista del personal: solo la forma (textos opcionales); grupo, página y búsqueda los valida el
+// caso de uso con 422 en su campo (D10).
+export const listOrdersQuerySchema = z.object({
+  group: z.string().optional(),
+  q: z.string().optional(),
+  page: z.string().optional(),
+});
+export type ListOrdersQueryDto = z.infer<typeof listOrdersQuerySchema>;
 
 // Arma el comando de un pedido del personal (D7 «HTTP»): origen `STAFF` y `createdBy` la persona.
 export function toPlaceOrderCommand(
@@ -34,19 +45,34 @@ export function toPlaceOrderCommand(
   };
 }
 
-// El pedido de las rutas del personal: el resultado del caso de uso más el contacto bajo `contact`.
-export type OrderResponseDto = OrderResult & { readonly contact: OrderContact };
+// El pedido de las rutas del personal: el resultado del caso de uso con el contacto bajo `contact` y
+// cada línea con su descripción (D11).
+export type OrderResponseDto = Omit<OrderResult, 'lines'> & {
+  readonly contact: OrderContact;
+  readonly lines: readonly (OrderLineResult & DescribedLine)[];
+};
 
-export const toOrderResponse = (order: OrderResult, contact: OrderContact): OrderResponseDto => ({
+export const toOrderResponse = (
+  order: OrderResult,
+  contact: OrderContact,
+  descriptions: ReadonlyMap<string, DescribedLine>
+): OrderResponseDto => ({
   ...order,
   contact,
+  lines: order.lines.map((line) => ({
+    ...line,
+    ...(descriptions.get(line.variantId) as DescribedLine),
+  })),
 });
 
 const IN_TRANSIT = new Set(['RESERVING', 'CONFIRMING']);
 
 // 201 al crear con el pedido estable, 200 al repetir una clave con el pedido estable; 202 si sigue en
 // tránsito (D7).
-export function createStatusCode(result: PlaceOrderResult): 200 | 201 | 202 {
+export function createStatusCode(result: {
+  readonly order: { readonly status: OrderStatus };
+  readonly replayed: boolean;
+}): 200 | 201 | 202 {
   if (IN_TRANSIT.has(result.order.status)) return 202;
   return result.replayed ? 200 : 201;
 }

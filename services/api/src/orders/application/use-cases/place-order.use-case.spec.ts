@@ -9,6 +9,7 @@ import {
   CartCodeNotFoundError,
   OrderIdempotencyConflictError,
   PairLimitExceededError,
+  WebHoldLimitReachedError,
 } from '../../domain/errors/order.errors.js';
 import { CartCode } from '../../domain/value-objects/cart-code.vo.js';
 import type { OrderStatus } from '../../domain/value-objects/order-values.js';
@@ -29,6 +30,7 @@ import { PlaceOrderUseCase } from './place-order.use-case.js';
 const SETTINGS: OrderSettings = {
   ...{ maxPairsPerCustomer: 2, settleWaitMs: 5000, settlePollMs: 100 },
   ...{ reservingTimeoutSeconds: 120, cartMaxLines: 10, cartMaxUnits: 10, cartTtlSeconds: 86400 },
+  ...{ holdSeconds: 1800, webHoldPairsLimit: 200 },
 };
 const PHONE = '+59170000001';
 
@@ -250,6 +252,70 @@ function staffCases(): void {
     const result = await world.useCase.execute(agent(world, 2));
 
     expect(result.order.status).toBe('RESERVING');
+  });
+}
+
+const web = (world: World, units: number, change: Partial<PlaceOrderCommand> = {}) =>
+  agent(world, units, { source: 'WEB', ...change });
+
+function webCapCases(): void {
+  it('OL «Cart over the limit by itself»: 3 pares del origen WEB se rechazan sin crear nada', async () => {
+    const world = setup();
+
+    await expect(world.useCase.execute(web(world, 3))).rejects.toBeInstanceOf(
+      PairLimitExceededError
+    );
+    expect(world.store.orders.size).toBe(0);
+  });
+
+  it('OL «Web orders count for the agent cap»: un WEB RESERVED de 2 pares frena al agente', async () => {
+    const world = setup();
+    const { order } = await world.useCase.execute(web(world, 2));
+    const reservationId = world.store.orders.get(order.id)?.lines[0]?.reservationId ?? '';
+    const now = world.clock.now();
+    await world.orders.modify(order.id, (o) => MOVES.RESERVED?.(o, reservationId, now), now);
+
+    await expect(world.useCase.execute(agent(world, 1))).rejects.toBeInstanceOf(
+      PairLimitExceededError
+    );
+  });
+}
+
+function webHoldCases(): void {
+  it('el repositorio recibe webHoldLimit solo con origen WEB', async () => {
+    const world = setup();
+    const create = vi.spyOn(world.orders, 'create');
+    await world.useCase.execute(web(world, 1));
+    await world.useCase.execute(
+      agent(world, 1, { customer: { phone: '+59170000002', name: null } })
+    );
+    await world.useCase.execute(
+      command(world, { customer: { phone: '+59170000003', name: null } })
+    );
+
+    expect(create.mock.calls.map(([, guard]) => guard.webHoldLimit)).toEqual([200, null, null]);
+  });
+
+  it('con el tope global lleno, un pedido WEB lanza el error y la clienta queda sin pedido', async () => {
+    const world = setup({ ...SETTINGS, webHoldPairsLimit: 1 });
+    await world.useCase.execute(web(world, 1));
+    const refused = world.useCase.execute(
+      web(world, 1, { customer: { phone: '+59170000009', name: null } })
+    );
+
+    await expect(refused).rejects.toBeInstanceOf(WebHoldLimitReachedError);
+    expect([world.store.orders.size, world.directory.size]).toEqual([1, 2]);
+  });
+}
+
+function guardCases(): void {
+  it('el origen STAFF llega al repositorio sin tope', async () => {
+    const world = setup();
+    const create = vi.spyOn(world.orders, 'create');
+    await world.useCase.execute(command(world));
+    await world.useCase.execute(agent(world, 1));
+
+    expect(create.mock.calls.map(([, guard]) => guard.pairLimit)).toEqual([null, 2]);
   });
 }
 
@@ -507,6 +573,9 @@ describe('PlaceOrderUseCase, crear con líneas', () => {
   variantCases();
   capCases();
   staffCases();
+  webCapCases();
+  guardCases();
+  webHoldCases();
   waitCases();
   simultaneousCases();
   retryCases();

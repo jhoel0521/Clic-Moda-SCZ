@@ -1,4 +1,5 @@
 import { InvalidRefError, InvalidUnitsError } from '../errors/order.errors.js';
+import { ORDER_SOURCES, type OrderSource } from './order-values.js';
 import { Ref } from './ref.vo.js';
 import { Units } from './units.vo.js';
 
@@ -27,5 +28,13 @@ describe('Units', () => {
 
   it('acepta un entero de 1 o más', () => {
     expect(Units.of(2).value).toBe(2);
+  });
+});
+
+describe('ORDER_SOURCES', () => {
+  it('incluye el origen WEB', () => {
+    const web: OrderSource = 'WEB';
+
+    expect(ORDER_SOURCES).toContain(web);
   });
 });
