@@ -326,7 +326,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 ## 8. Tienda: piezas puras
 
-- [ ] 8.1 [shop] Carrito en la cookie.
+- [x] 8.1 [shop] Carrito en la cookie.
   - Archivos: crea `apps/shop/src/lib/cart.ts` y `apps/shop/src/lib/cart.test.ts`.
   - Hace (D12): `CART_COOKIE = 'carrito'`; `CART_COOKIE_OPTIONS = { httpOnly: true, sameSite: 'lax', path: '/', maxAge: 604800 }` (la página suma `secure` cuando la URL es `https`); `readCart(raw: string | undefined)` valida con una función propia (lista de hasta 50 objetos con `slug` y `sku` de texto y `units` entero de 1 a 50) y da `[]` ante cualquier otra cosa; `writeCart(lines)`; `cartPairs(lines)`; `addLine`, `setUnits` y `removeLine` reciben las reglas `{ maxPairs, maxLines }` y devuelven `{ lines, outcome }` con `outcome` `added`, `over-pairs`, `over-lines` o `unchanged`.
   - Pruebas: SC «What the cookie holds» (el JSON solo tiene `slug`, `sku` y `units`); SC «Tampered cookie» (texto, objeto, unidades negativas y más de 50 líneas dan `[]`); SC «Add the same pair twice»; SC «Third pair» (`over-pairs` y carrito igual); una línea nueva por encima de `maxLines` da `over-lines`; `setUnits` a 0 quita la línea.
