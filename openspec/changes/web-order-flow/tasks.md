@@ -184,7 +184,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/sql-order-desk.reader.e2e-spec.ts`; 2) el cierre de la tarea.
   - Depende de: 4.5.
 
-- [ ] 4.8 [infrastructure] `SqlOrderDeskReader`: búsqueda.
+- [x] 4.8 [infrastructure] `SqlOrderDeskReader`: búsqueda.
   - Archivos: modifica `services/api/src/orders/infrastructure/persistence/sql-order-desk.reader.ts` y `services/api/test/orders/sql-order-desk.reader.e2e-spec.ts`.
   - Hace (D10): las tres formas de búsqueda en la primera consulta. `code`: `o.number = $n`. `phone`: `customers.phone LIKE '%' || $digits || '%'`. `text`: `ILIKE $pattern ESCAPE '\'` sobre `customers.name` y `orders.recipient_name`, y con `EXISTS` sobre `products.name` y `order_lines.sku` de sus líneas; el adaptador escapa `\`, `%` y `_` del texto y lo envuelve en `%…%`.
   - Pruebas: `searchCases` contra Postgres.

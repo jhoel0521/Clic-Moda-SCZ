@@ -2,7 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../../src/app.module.js';
 import { SqlOrderDeskReader } from '../../src/orders/infrastructure/persistence/sql-order-desk.reader.js';
-import { orderDeskRowCases } from '../../src/orders/testing/order-desk.reader.contract.js';
+import { orderDeskReaderContract } from '../../src/orders/testing/order-desk.reader.contract.js';
 import { truncateAll } from '../support/db.js';
 import { seedDeskOrder } from './orders-sql.js';
 
@@ -17,11 +17,9 @@ describe('SqlOrderDeskReader (e2e)', () => {
     await moduleRef.close();
   });
 
-  describe('OrderDeskReader (SQL + Postgres)', () => {
-    orderDeskRowCases(async () => {
-      const db = moduleRef.get(DataSource);
-      await truncateAll(db);
-      return { reader: new SqlOrderDeskReader(db), seed: (input) => seedDeskOrder(db, input) };
-    });
+  orderDeskReaderContract('SQL + Postgres', async () => {
+    const db = moduleRef.get(DataSource);
+    await truncateAll(db);
+    return { reader: new SqlOrderDeskReader(db), seed: (input) => seedDeskOrder(db, input) };
   });
 });

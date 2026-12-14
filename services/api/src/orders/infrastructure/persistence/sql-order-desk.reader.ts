@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import type { DeskSearch } from '../../domain/desk-query.js';
 import type { DeskFilter, DeskRow, OrderDeskReader } from '../../domain/order-desk.reader.port.js';
 import type {
   AttentionReason,
@@ -77,6 +78,23 @@ function groupCondition(filter: DeskFilter): string | null {
   return filter.onlyPaid ? GROUP_FILTERS.paid : GROUP_FILTERS[filter.group];
 }
 
+// El texto buscado como patrón `ILIKE ... ESCAPE '\'`: `\`, `%` y `_` se buscan como texto.
+const likePattern = (text: string): string => `%${text.replace(/[\\%_]/g, '\\$&')}%`;
+
+// La condición de la búsqueda, con su parámetro `$3` (la página usa `$1` y `$2`).
+const SEARCH_TEXT = `(c.name ILIKE $3 ESCAPE '\\' OR o.recipient_name ILIKE $3 ESCAPE '\\' OR EXISTS (
+    SELECT 1 FROM order_lines ol
+    JOIN product_variants v ON v.id = ol.variant_id
+    JOIN products p ON p.id = v.product_id
+    WHERE ol.order_id = o.id AND (p.name ILIKE $3 ESCAPE '\\' OR ol.sku ILIKE $3 ESCAPE '\\')))`;
+
+function searchCondition(search: DeskSearch): { sql: string; param: string | number } {
+  if (search.kind === 'code') return { sql: 'o.number = $3', param: search.number };
+  if (search.kind === 'phone')
+    return { sql: `c.phone LIKE '%' || $3 || '%'`, param: search.digits };
+  return { sql: SEARCH_TEXT, param: likePattern(search.text) };
+}
+
 function toRow(row: DeskDbRow): DeskRow {
   const totalCents = row.lines.reduce((sum, line) => sum + line.units * line.priceCents, 0);
   return {
@@ -103,13 +121,19 @@ export class SqlOrderDeskReader implements OrderDeskReader {
   constructor(private readonly dataSource: DataSource) {}
 
   async list(filter: DeskFilter): Promise<{ rows: DeskRow[]; total: number }> {
-    if (filter.search) throw new Error('búsqueda pendiente');
-    const condition = groupCondition(filter);
-    const where = condition ? `WHERE ${condition}` : '';
-    const offset = (filter.page - 1) * filter.pageSize;
+    const conditions: string[] = [];
+    const params: unknown[] = [filter.pageSize, (filter.page - 1) * filter.pageSize];
+    const group = groupCondition(filter);
+    if (group) conditions.push(group);
+    if (filter.search) {
+      const search = searchCondition(filter.search);
+      conditions.push(search.sql);
+      params.push(search.param);
+    }
+    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const page: { id: string; total: string }[] = await this.dataSource.query(
       PAGE_IDS(where, '$1', '$2'),
-      [filter.pageSize, offset]
+      params
     );
     if (page.length === 0) return { rows: [], total: 0 };
     const rows: DeskDbRow[] = await this.dataSource.query(ROWS, [page.map((p) => p.id)]);
