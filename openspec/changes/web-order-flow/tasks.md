@@ -133,7 +133,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test src/orders/testing/fakes.spec.ts`; 2) el cierre de la tarea.
   - Depende de: ninguna.
 
-- [ ] 4.3 [infrastructure] `SqlLineDescriptions`.
+- [x] 4.3 [infrastructure] `SqlLineDescriptions`.
   - Archivos: crea `services/api/src/orders/infrastructure/persistence/sql-line-descriptions.ts` y `services/api/test/orders/sql-line-descriptions.e2e-spec.ts`; modifica `services/api/test/orders/orders-sql.ts` (`insertDescribedVariant(db, input)`).
   - Hace (D9): una sola consulta: `product_variants` con `products` y un `LEFT JOIN LATERAL` que toma de `product_photos` la fila de menor `position` cuya fila de `media_assets` existe con `published = true` (`ORDER BY position LIMIT 1`). No filtra por activo. Descarta los ids que no son uuid antes de consultar. `insertDescribedVariant` inserta categoría, producto (con `slug`), variante, y por cada foto una fila de `media_assets` (columnas sin valor por defecto: `id`, `alt`, `width`, `height`, `master_mime`; además `revision` y `published`) y una de `product_photos` (`product_id`, `position`, `media_id`). Una foto `deleted` deja la fila de `product_photos` sin su `media_assets`.
   - Pruebas: el contrato de 4.2 contra Postgres, con un `make` que limpia las tablas del catálogo y de imágenes.
