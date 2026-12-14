@@ -1,0 +1,97 @@
+import { randomUUID } from 'node:crypto';
+import type {
+  DeskFilter,
+  DeskRow,
+  DeskRowLine,
+  OrderDeskReader,
+} from '../domain/order-desk.reader.port.js';
+import type { DeskLineSpec, DeskOrderSpec } from './order-desk.reader.contract.js';
+
+const AWAITING = new Set(['RESERVING', 'RESERVED', 'CONFIRMING']);
+const WEB_HOLD = new Set(['RESERVING', 'RESERVED']);
+
+// Un pedido sembrado: su fila y los nombres de producto de sus líneas (la búsqueda de texto los usa).
+interface SeededOrder {
+  row: DeskRow;
+  productNames: string[];
+}
+
+// Fake del puerto: la prueba siembra cada pedido con `seed`; `number` crece desde 1 si no llega.
+export class InMemoryOrderDeskReader implements OrderDeskReader {
+  protected readonly orders: SeededOrder[] = [];
+  private counter = 0;
+
+  seed(input: DeskOrderSpec): { id: string; number: number } {
+    const number = input.number ?? this.counter + 1;
+    this.counter = Math.max(this.counter, number);
+    const row = rowOf(input, number);
+    this.orders.push({ row, productNames: input.lines.map((line) => line.productName) });
+    return { id: row.id, number };
+  }
+
+  async list(filter: DeskFilter): Promise<{ rows: DeskRow[]; total: number }> {
+    if (filter.search) throw new Error('búsqueda pendiente');
+    const matching = this.orders
+      .map((order) => order.row)
+      .filter((row) => matchesGroup(row, filter))
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.number - a.number);
+    const start = (filter.page - 1) * filter.pageSize;
+    const rows = matching.slice(start, start + filter.pageSize);
+    return { rows: rows.map((row) => ({ ...row, lines: [...row.lines] })), total: matching.length };
+  }
+
+  async webHold(): Promise<{ pairs: number; orders: number }> {
+    const held = this.orders
+      .map((order) => order.row)
+      .filter((row) => row.source === 'WEB' && WEB_HOLD.has(row.status));
+    const pairs = held.reduce((sum, row) => sum + row.lines.reduce((n, l) => n + l.units, 0), 0);
+    return { pairs, orders: held.length };
+  }
+}
+
+// El menor vencimiento de las reservas activas de las líneas, o nulo.
+function earliestExpiry(lines: DeskLineSpec[]): Date | null {
+  const active = lines.flatMap((line) =>
+    line.reservation?.status === 'ACTIVE' ? [line.reservation.expiresAt.getTime()] : []
+  );
+  return active.length > 0 ? new Date(Math.min(...active)) : null;
+}
+
+function linesOf(input: DeskOrderSpec): DeskRowLine[] {
+  return input.lines.map((line, index) => ({
+    lineNo: index + 1,
+    variantId: randomUUID(),
+    sku: line.sku,
+    units: line.units,
+    priceCents: line.priceCents,
+    status: line.status,
+  }));
+}
+
+function rowOf(input: DeskOrderSpec, number: number): DeskRow {
+  const lines = linesOf(input);
+  return {
+    id: randomUUID(),
+    number,
+    status: input.status,
+    source: input.source,
+    deliveryMode: input.deliveryMode ?? 'DELIVERY',
+    totalCents: lines.reduce((sum, line) => sum + line.units * line.priceCents, 0),
+    createdAt: input.createdAt,
+    expiresAt: earliestExpiry(input.lines),
+    attentionReason: input.attentionReason ?? null,
+    paymentClaimedAt: input.paymentClaimedAt ?? null,
+    customerPhone: input.customer.phone,
+    customerName: input.customer.name,
+    recipientName: input.recipientName,
+    lines,
+  };
+}
+
+function matchesGroup(row: DeskRow, filter: DeskFilter): boolean {
+  if (filter.onlyPaid) return row.status === 'PAID';
+  if (filter.group === 'awaiting') return AWAITING.has(row.status);
+  if (filter.group === 'attention') return row.attentionReason !== null;
+  if (filter.group === 'paid') return row.status === 'PAID';
+  return true;
+}

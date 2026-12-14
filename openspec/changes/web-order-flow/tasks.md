@@ -147,7 +147,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test src/orders/domain/desk-query.spec.ts`; 2) el cierre de la tarea.
   - Depende de: 1.1.
 
-- [ ] 4.5 [domain] [testing] Puerto `OrderDeskReader`, fake y contrato de filas, grupos, páginas y volumen.
+- [x] 4.5 [domain] [testing] Puerto `OrderDeskReader`, fake y contrato de filas, grupos, páginas y volumen.
   - Archivos: crea `services/api/src/orders/domain/order-desk.reader.port.ts`, `services/api/src/orders/testing/in-memory-order-desk.reader.ts`, `services/api/src/orders/testing/order-desk.reader.contract.ts` y `services/api/src/orders/testing/order-desk.reader.spec.ts`.
   - Hace (D10):
     ```ts
