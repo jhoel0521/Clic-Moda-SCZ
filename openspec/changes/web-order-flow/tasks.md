@@ -25,7 +25,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test src/orders/domain/value-objects/order-code.vo.spec.ts`; 2) el cierre de la tarea.
   - Depende de: ninguna.
 
-- [ ] 1.2 [domain] Origen `WEB`.
+- [x] 1.2 [domain] Origen `WEB`.
   - Archivos: modifica `services/api/src/orders/domain/value-objects/order-values.ts`, `services/api/src/orders/domain/value-objects/value-objects.spec.ts` y `services/api/src/orders/domain/orders.repository.port.ts` (comentario de `CreateGuard`).
   - Hace (D2): `ORDER_SOURCES = ['AGENT', 'STAFF', 'WEB'] as const` (el `as const` mantiene el tipo `OrderSource`). El comentario de `CreateGuard.pairLimit` pasa a «tope de pares por teléfono; nulo para el origen `STAFF`».
   - Pruebas: `ORDER_SOURCES` contiene `WEB` y un valor `'WEB'` es un `OrderSource`.

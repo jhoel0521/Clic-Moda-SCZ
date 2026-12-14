@@ -14,7 +14,7 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number];
 // Estados en los que el pedido todavía espera algo: la conciliación periódica solo recorre estos.
 export const OPEN_STATUSES = ['RESERVING', 'RESERVED', 'CONFIRMING'] as const;
 
-export const ORDER_SOURCES = ['AGENT', 'STAFF'] as const;
+export const ORDER_SOURCES = ['AGENT', 'STAFF', 'WEB'] as const;
 export type OrderSource = (typeof ORDER_SOURCES)[number];
 
 export const DELIVERY_MODES = ['DELIVERY', 'PICKUP'] as const;
