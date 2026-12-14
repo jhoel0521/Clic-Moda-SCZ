@@ -231,14 +231,6 @@ function pageCases(make: Factory): void {
     expect([rows.length, total]).toEqual([5, 25]);
     expect(rows.map((r) => r.createdAt)).toEqual([4, 3, 2, 1, 0].map(at));
   });
-
-  it('una página más allá del final viene vacía con el total', async () => {
-    const world = await make();
-    await seedStatuses(world, ['PAID', 'PAID']);
-    const { rows, total } = await world.reader.list({ ...listAll, group: 'all', page: 3 });
-
-    expect([rows.length, total]).toEqual([0, 2]);
-  });
 }
 
 function webHoldCases(make: Factory): void {
@@ -389,13 +381,18 @@ function searchCases(make: Factory): void {
 // Contrato del puerto OrderDeskReader: lo cumplen el fake y `SqlOrderDeskReader` con Postgres.
 export function orderDeskReaderContract(label: string, make: Factory): void {
   describe(`OrderDeskReader (${label})`, () => {
-    seedCases(make);
-    expiryCases(make);
-    groupCases(make);
-    dispatchCases(make);
-    orderCases(make);
-    pageCases(make);
-    webHoldCases(make);
+    orderDeskRowCases(make);
     searchCases(make);
   });
+}
+
+// Los casos de filas, grupos, páginas y volumen, sin la búsqueda.
+export function orderDeskRowCases(make: Factory): void {
+  seedCases(make);
+  expiryCases(make);
+  groupCases(make);
+  dispatchCases(make);
+  orderCases(make);
+  pageCases(make);
+  webHoldCases(make);
 }

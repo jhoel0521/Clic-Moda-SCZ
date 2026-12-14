@@ -177,7 +177,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test src/orders/testing/order-desk.reader.spec.ts`; 2) el cierre de la tarea.
   - Depende de: 4.5.
 
-- [ ] 4.7 [infrastructure] `SqlOrderDeskReader`: filas, grupos, páginas y volumen.
+- [x] 4.7 [infrastructure] `SqlOrderDeskReader`: filas, grupos, páginas y volumen.
   - Archivos: crea `services/api/src/orders/infrastructure/persistence/sql-order-desk.reader.ts` y `services/api/test/orders/sql-order-desk.reader.e2e-spec.ts`; modifica `services/api/test/orders/orders-sql.ts` (`seedDeskOrder(db, input)`, que inserta la clienta o la reutiliza por teléfono, producto, variante, pedido con `number` fijo si se pide, con `OVERRIDING SYSTEM VALUE`, líneas y reservas con `holder_ref` igual al id del pedido).
   - Hace (D10): `list` hace dos consultas fijas. La primera filtra, ordena por `created_at DESC, number DESC`, pagina con `LIMIT`/`OFFSET` y trae los ids con `count(*) OVER ()` como total. La segunda trae esos pedidos con la clienta, sus líneas en `json_agg` y `expiresAt` como `min(sr.expires_at)` de las reservas `ACTIVE` de sus líneas (`order_lines.reservation_id`). Filtros: `awaiting` `status IN ('RESERVING','RESERVED','CONFIRMING')`; `attention` `attention_reason IS NOT NULL`; `paid` `status = 'PAID'`; `all` sin filtro; con `onlyPaid`, solo `status = 'PAID'` y ningún filtro de grupo. `webHold` hace una consulta: la suma de `order_lines.units` y la cuenta de pedidos `WEB` en `RESERVING` o `RESERVED`. Con `search` no nulo lanza `Error('búsqueda pendiente')` hasta la tarea 4.8.
   - Pruebas: `seedCases`, `groupCases`, `pageCases` y `webHoldCases` contra Postgres.
