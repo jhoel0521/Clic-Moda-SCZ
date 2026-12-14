@@ -515,7 +515,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test:e2e test/docs/dbml.e2e-spec.ts`; 2) el cierre de la tarea.
   - Depende de: 1.3.
 
-- [ ] 11.3 [documentación] `.env.example` de la API.
+- [x] 11.3 [documentación] `.env.example` de la API.
   - Archivos: modifica `services/api/.env.example`.
   - Hace (D14): `WEB_ORDER_LIMIT=20`, `WEB_ORDER_WINDOW_SECONDS=600` y `WEB_HOLD_PAIRS_LIMIT=200`, cada una con su comentario de una línea, y un comentario en `TRUST_PROXY` que pide, en producción, solo la dirección o la subred del contenedor de la tienda.
   - Verifica: 1) `grep -c "^WEB_ORDER_LIMIT=20$\|^WEB_ORDER_WINDOW_SECONDS=600$\|^WEB_HOLD_PAIRS_LIMIT=200$" services/api/.env.example` da 3; 2) el cierre de la tarea.
