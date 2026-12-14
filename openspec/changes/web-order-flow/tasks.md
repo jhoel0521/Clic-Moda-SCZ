@@ -39,7 +39,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/web-source-migration.e2e-spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/order-migrations.e2e-spec.ts` sigue pasando (corre sin pedidos `WEB`, así que su `undoUntil` pasa por el `down` nuevo sin error); 3) el cierre de la tarea.
   - Depende de: 1.2.
 
-- [ ] 1.4 [application] El tope por teléfono vale para todo origen salvo `STAFF`.
+- [x] 1.4 [application] El tope por teléfono vale para todo origen salvo `STAFF`.
   - Archivos: modifica `services/api/src/orders/application/use-cases/place-order.use-case.ts` (paso 6, `create`, y su comentario) y `services/api/src/orders/application/use-cases/place-order.use-case.spec.ts`.
   - Hace (D2): `pairLimit: command.source === 'STAFF' ? null : this.settings.maxPairsPerCustomer`.
   - Pruebas (con los fakes existentes): con origen `WEB` y 3 pares para una clienta nueva, `PairLimitExceededError` y nada creado (OL «Cart over the limit by itself» para `WEB`); con una clienta con un pedido `WEB` `RESERVED` de 2 pares, un pedido `AGENT` de 1 par se rechaza (OL «Web orders count for the agent cap»); con origen `STAFF`, el repositorio recibe `pairLimit` nulo. Siguen pasando, sin cambiar, las pruebas existentes de OL «Order from lines», OL «Agent order has no creator», OL «Staff order is not capped», OL «Staff orders count for the cap», OL «Closed orders do not count», OL «Late payment is not capped» y OL «Third simultaneous pair from the same phone».

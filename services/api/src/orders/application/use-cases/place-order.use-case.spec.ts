@@ -253,6 +253,43 @@ function staffCases(): void {
   });
 }
 
+const web = (world: World, units: number, change: Partial<PlaceOrderCommand> = {}) =>
+  agent(world, units, { source: 'WEB', ...change });
+
+function webCapCases(): void {
+  it('OL «Cart over the limit by itself»: 3 pares del origen WEB se rechazan sin crear nada', async () => {
+    const world = setup();
+
+    await expect(world.useCase.execute(web(world, 3))).rejects.toBeInstanceOf(
+      PairLimitExceededError
+    );
+    expect(world.store.orders.size).toBe(0);
+  });
+
+  it('OL «Web orders count for the agent cap»: un WEB RESERVED de 2 pares frena al agente', async () => {
+    const world = setup();
+    const { order } = await world.useCase.execute(web(world, 2));
+    const reservationId = world.store.orders.get(order.id)?.lines[0]?.reservationId ?? '';
+    const now = world.clock.now();
+    await world.orders.modify(order.id, (o) => MOVES.RESERVED?.(o, reservationId, now), now);
+
+    await expect(world.useCase.execute(agent(world, 1))).rejects.toBeInstanceOf(
+      PairLimitExceededError
+    );
+  });
+}
+
+function guardCases(): void {
+  it('el origen STAFF llega al repositorio sin tope', async () => {
+    const world = setup();
+    const create = vi.spyOn(world.orders, 'create');
+    await world.useCase.execute(command(world));
+    await world.useCase.execute(agent(world, 1));
+
+    expect(create.mock.calls.map(([, guard]) => guard.pairLimit)).toEqual([null, 2]);
+  });
+}
+
 function waitCases(): void {
   it('OL «Wait runs out»: espera hasta salir de RESERVING y devuelve el pedido en tránsito', async () => {
     const world = setup();
@@ -507,6 +544,8 @@ describe('PlaceOrderUseCase, crear con líneas', () => {
   variantCases();
   capCases();
   staffCases();
+  webCapCases();
+  guardCases();
   waitCases();
   simultaneousCases();
   retryCases();
