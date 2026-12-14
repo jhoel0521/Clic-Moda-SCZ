@@ -27,14 +27,14 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
       dependencies: ['setup'],
       testMatch:
-        /flujos\.spec\.ts|permisos\.spec\.ts|acceso\.spec\.ts|imagenes\.spec\.ts|configuracion\.spec\.ts|fotos-producto\.spec\.ts|tipos-movimiento\.spec\.ts/,
+        /flujos\.spec\.ts|permisos\.spec\.ts|acceso\.spec\.ts|imagenes\.spec\.ts|configuracion\.spec\.ts|fotos-producto\.spec\.ts|tipos-movimiento\.spec\.ts|pedidos\.spec\.ts/,
     },
     {
       name: 'iphone',
       use: { ...devices['iPhone 15'] },
       dependencies: ['setup'],
       testMatch:
-        /flujos\.spec\.ts|permisos\.spec\.ts|acceso\.spec\.ts|imagenes\.spec\.ts|configuracion\.spec\.ts|fotos-producto\.spec\.ts|tipos-movimiento\.spec\.ts/,
+        /flujos\.spec\.ts|permisos\.spec\.ts|acceso\.spec\.ts|imagenes\.spec\.ts|configuracion\.spec\.ts|fotos-producto\.spec\.ts|tipos-movimiento\.spec\.ts|pedidos\.spec\.ts/,
     },
     {
       name: 'movil-390',
@@ -46,7 +46,7 @@ export default defineConfig({
       name: 'movil-360',
       use: { ...devices['Pixel 5'], viewport: { width: 360, height: 740 } },
       dependencies: ['setup'],
-      testMatch: /layout\.spec\.ts/,
+      testMatch: /layout\.spec\.ts|pedidos\.spec\.ts/,
     },
   ],
 });
