@@ -333,7 +333,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir apps/shop test src/lib/cart.test.ts`; 2) el cierre de la tarea.
   - Depende de: ninguna.
 
-- [ ] 8.2 [shop] Teléfono, mensaje y estados.
+- [x] 8.2 [shop] Teléfono, mensaje y estados.
   - Archivos: crea `apps/shop/src/lib/phone.ts`, `apps/shop/src/lib/phone.test.ts`, `apps/shop/src/lib/order-message.ts`, `apps/shop/src/lib/order-message.test.ts`, `apps/shop/src/lib/order-status.ts` y `apps/shop/src/lib/order-status.test.ts`.
   - Hace (D12):
     - `toE164Bo(raw)` quita espacios, guiones y paréntesis; `^(\+?591)?([67]\d{7})$` da `+591` y los 8 dígitos; otra cosa da `null`.
