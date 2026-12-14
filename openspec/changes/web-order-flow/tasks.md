@@ -200,7 +200,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/describe-order-lines.use-case.spec.ts`; 2) el cierre de la tarea.
   - Depende de: 4.2.
 
-- [ ] 5.2 [application] Vista pública por lista blanca.
+- [x] 5.2 [application] Vista pública por lista blanca.
   - Archivos: crea `services/api/src/orders/application/dtos/public-order.dtos.ts`, `services/api/src/orders/application/support/public-order.ts`, `services/api/src/orders/application/support/public-photo.ts` y `services/api/src/orders/application/support/public-order.spec.ts`.
   - Hace (D5): `PublicOrderResult` y `PublicOrderLineResult` con exactamente las claves del ejemplo JSON de D5; `toPublicOrder(order: OrderResult, descriptions: Map<string, LineDescription>)` copia campo por campo; `earliestActiveExpiry(lines)` da el menor `expiresAt` de las líneas con `reservationStatus` `ACTIVE`, o null; `publicPhoto(photo)` da `{ alt, thumb: '/m/<id>/thumb-<revision>.webp', card: '/m/<id>/card-<revision>.webp' }` o null.
   - Pruebas: WC «Allowed keys only» (recorrido de claves, también anidadas, contra la lista del spec); WC «Line photo» (URL exactas y null sin foto); WC «Reserved order with two lines» y WC «Paid order» con `earliestActiveExpiry`.
