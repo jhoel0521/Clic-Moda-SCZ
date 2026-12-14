@@ -76,7 +76,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test src/orders/infrastructure/http/web-order-throttler.guard.spec.ts`; 2) el cierre de la tarea.
   - Depende de: 2.2.
 
-- [ ] 2.4 [infrastructure] `PublicOrderReadThrottlerGuard`.
+- [x] 2.4 [infrastructure] `PublicOrderReadThrottlerGuard`.
   - Archivos: crea `services/api/src/orders/infrastructure/http/public-order-read-throttler.guard.ts` y `services/api/src/orders/infrastructure/http/public-order-read-throttler.guard.spec.ts`.
   - Hace (D7): con cabecera `x-forwarded-for`, cuenta en `web-order-read` con la clave `web-order-read:<request.ip>`; sin la cabecera no cuenta nada. Todo otro throttler pasa sin contar.
   - Pruebas: con la cabecera, la clave es `web-order-read:10.0.0.1` y cuenta; sin la cabecera, `handleRequest` devuelve verdadero sin contar; un throttler `web-order` pasa sin contar.
