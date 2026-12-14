@@ -1,11 +1,11 @@
 import { z } from 'zod';
+import type { OrderStatus } from '../../domain/value-objects/order-values.js';
 import type {
   DescribedLine,
   OrderContact,
   OrderLineResult,
   OrderResult,
   PlaceOrderCommand,
-  PlaceOrderResult,
 } from '../../application/dtos/order.dtos.js';
 
 // Solo la forma (D11 «400 o 422»): tipos y listas. Toda regla de negocio (E.164, largos, máximos,
@@ -69,7 +69,10 @@ const IN_TRANSIT = new Set(['RESERVING', 'CONFIRMING']);
 
 // 201 al crear con el pedido estable, 200 al repetir una clave con el pedido estable; 202 si sigue en
 // tránsito (D7).
-export function createStatusCode(result: PlaceOrderResult): 200 | 201 | 202 {
+export function createStatusCode(result: {
+  readonly order: { readonly status: OrderStatus };
+  readonly replayed: boolean;
+}): 200 | 201 | 202 {
   if (IN_TRANSIT.has(result.order.status)) return 202;
   return result.replayed ? 200 : 201;
 }
