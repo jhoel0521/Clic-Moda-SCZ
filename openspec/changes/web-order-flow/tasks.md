@@ -230,7 +230,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/place-web-order.use-case.spec.ts`; 2) el cierre de la tarea.
   - Depende de: 3.2, 4.1 y 5.2.
 
-- [ ] 5.4 [application] `GetPublicOrderUseCase`.
+- [x] 5.4 [application] `GetPublicOrderUseCase`.
   - Archivos: crea `services/api/src/orders/application/use-cases/get-public-order.use-case.ts` y `services/api/src/orders/application/use-cases/get-public-order.use-case.spec.ts`.
   - Hace (D5): `{ orderId }` → `PublicOrderResult`. Si `isOrderId(orderId)` (de `services/api/src/orders/application/use-cases/reconcile-order.use-case.ts`) es falso, `findById` da null o el origen no es `WEB`, lanza `OrderNotFoundError` sin llamar a `OrderReservationsPort.listByHolder` ni a las descripciones. Si no, lee las reservas, arma el `OrderResult` con `toOrderResult`, describe las líneas y devuelve `toPublicOrder`. No escribe nada.
   - Pruebas: un pedido `WEB` devuelve su vista; WC «Staff order is not public» (los tres casos, y `listByHolder` no se llamó); la lectura no llama a `modify`.
