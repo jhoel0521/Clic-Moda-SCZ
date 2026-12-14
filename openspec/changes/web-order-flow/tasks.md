@@ -115,7 +115,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test src/orders/testing/fakes.spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/typeorm-orders.e2e-spec.ts`; 3) el cierre de la tarea.
   - Depende de: ninguna.
 
-- [ ] 4.2 [application] [testing] `LineDescriptionsPort`, `FakeLineDescriptions` y su contrato.
+- [x] 4.2 [application] [testing] `LineDescriptionsPort`, `FakeLineDescriptions` y su contrato.
   - Archivos: crea `services/api/src/orders/application/ports/line-descriptions.port.ts`, `services/api/src/orders/testing/fake-line-descriptions.ts` y `services/api/src/orders/testing/line-descriptions.contract.ts`; modifica `services/api/src/orders/testing/fakes.spec.ts`.
   - Hace (D9):
     ```ts

@@ -5,11 +5,16 @@ import { catalogPricingContract, type PricingWorld } from './catalog-pricing.con
 import { customerDirectoryContract } from './customer-directory.contract.js';
 import { FakeCatalogPricing } from './fake-catalog-pricing.js';
 import { FakeCustomerDirectory } from './fake-customer-directory.js';
+import { FakeLineDescriptions } from './fake-line-descriptions.js';
 import { FakeOrderReservations } from './fake-order-reservations.js';
 import { ImmediateSettleWaiter } from './immediate-settle-waiter.js';
 import { InMemoryCartsRepository } from './in-memory-carts.repository.js';
 import { InMemoryOrdersRepository } from './in-memory-orders.repository.js';
 import { InMemoryOrdersStore } from './in-memory-orders-store.js';
+import {
+  lineDescriptionsContract,
+  type LineDescriptionsWorld,
+} from './line-descriptions.contract.js';
 import { snap } from './order-builders.js';
 import {
   orderReservationsContract,
@@ -58,9 +63,28 @@ function settleWorld(): SettleWorld {
   };
 }
 
+function descriptionsWorld(): LineDescriptionsWorld {
+  const fake = new FakeLineDescriptions();
+  return {
+    port: fake,
+    seed: async (input) => {
+      const variantId = randomUUID();
+      const { productName, slug, size, color } = input;
+      const photos = (input.photos ?? []).map((p) => ({
+        ...p,
+        id: randomUUID(),
+        deleted: p.deleted ?? false,
+      }));
+      fake.set({ variantId, productName, slug, size, color, photos });
+      return variantId;
+    },
+  };
+}
+
 orderReservationsContract('fake en memoria', reservationsWorld);
 customerDirectoryContract('fake en memoria', () => new FakeCustomerDirectory());
 catalogPricingContract('fake en memoria', pricingWorld);
+lineDescriptionsContract('fake en memoria', descriptionsWorld);
 settleWaiterContract('fake en memoria', settleWorld);
 
 describe('FakeOrderReservations', () => {
