@@ -311,7 +311,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 ## 7. Puerta de la API
 
-- [ ] 7.1 [infrastructure] Concurrencia de pedidos web.
+- [x] 7.1 [infrastructure] Concurrencia de pedidos web.
   - Archivos: crea `services/api/test/orders/public-orders-concurrency.e2e-spec.ts`.
   - Hace: `startApp({ env: { WEB_ORDER_LIMIT: '1000' } })`; las peticiones simultáneas salen con `Promise.all`.
   - Pruebas: prueba nueva, sin escenario de spec, «dos pedidos web por el último par»: una variante con `on_hand` 1, dos pedidos a la vez de teléfonos distintos y `drainAll`: uno queda `RESERVED`, el otro `REJECTED`, `stock_levels.reserved` vale 1 y hay una sola reserva `ACTIVE`. OL «Third simultaneous pair from the same phone at the shop»: tres pedidos a la vez del mismo teléfono, 1 par cada uno: dos 202 y un 409 `PAIR_LIMIT_EXCEEDED`, y `SELECT count(*) FROM orders` vale 2.
