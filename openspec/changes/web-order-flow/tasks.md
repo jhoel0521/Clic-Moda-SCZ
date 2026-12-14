@@ -140,7 +140,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/sql-line-descriptions.e2e-spec.ts`; 2) el cierre de la tarea.
   - Depende de: 4.2.
 
-- [ ] 4.4 [domain] Clasificar la búsqueda del personal.
+- [x] 4.4 [domain] Clasificar la búsqueda del personal.
   - Archivos: crea `services/api/src/orders/domain/desk-query.ts` y `services/api/src/orders/domain/desk-query.spec.ts`; modifica `services/api/src/orders/domain/errors/order.errors.ts` (`InvalidDeskQueryError`).
   - Hace (D10): `type DeskSearch = { kind: 'code'; number: number } | { kind: 'phone'; digits: string } | { kind: 'text'; text: string }` y `classifyDeskQuery(raw: string): DeskSearch`: 1) recorta; vacío o de más de 60 caracteres lanza `InvalidDeskQueryError` (`ValidationError`, «La búsqueda debe tener de 1 a 60 caracteres»); 2) si `OrderCode.parse` lo acepta, `code` con su número; 3) si, sin espacios, guiones ni `+`, son solo dígitos y son 5 o más, `phone` con esos dígitos; 4) si no, `text` con el texto recortado.
   - Pruebas: `a12` y `A-0012` dan `code` 12; `ab-7` da `code` con el número de `AB-0007`; `12` y `0000` dan `text`; `34567` da `phone` `34567` y `+591 7123 4567` da `phone` `59171234567`; `SANDALIA` da `text`; `BOT-38` da `text` `BOT-38`; `50%` da `text`; `   ` y un texto de 61 caracteres lanzan `InvalidDeskQueryError`.

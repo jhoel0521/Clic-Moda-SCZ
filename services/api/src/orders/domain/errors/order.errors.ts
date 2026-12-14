@@ -101,3 +101,9 @@ export class InvalidOrderNumberError extends ValidationError {
     super('El número del pedido debe ser un entero de 1 o más');
   }
 }
+
+export class InvalidDeskQueryError extends ValidationError {
+  constructor() {
+    super('La búsqueda debe tener de 1 a 60 caracteres');
+  }
+}
