@@ -431,7 +431,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir apps/shop test src/pages/footer.test.ts src/pages/discovery.test.ts src/lib/sitemap.test.ts`; 2) el cierre de la tarea.
   - Depende de: 9.2.
 
-- [ ] 9.11 [shop] Comprobación detrás del proxy.
+- [x] 9.11 [shop] Comprobación detrás del proxy.
   - Archivos: crea `apps/shop/scripts/check-proxy.mjs`; modifica `apps/shop/package.json` (script `"check:proxy": "node scripts/check-proxy.mjs"`) y `apps/shop/eslint.config.mjs` (un bloque `files: ['scripts/**/*.mjs']` con `languageOptions.globals` de solo lectura para `process`, `console`, `fetch`, `setTimeout`, `clearTimeout`, `URL` y `AbortSignal`).
   - Hace (D12, «Comprobación detrás del proxy»): si falta `apps/shop/dist/server/entry.mjs`, sale con código 1 y «Falta el build: corre SITE_URL=https://tienda.example.bo pnpm --dir apps/shop build». Levanta una API de mentira con `node:http` en un puerto libre (responde `/store-settings`, `/public/checkout-rules`, `/public/catalog/products/<slug>` y `POST /public/orders`, y guarda las cabeceras que recibe), arranca `node dist/server/entry.mjs` con `API_URL` hacia ella y otro puerto libre, y comprueba, saliendo con código distinto de 0 y un mensaje si algo falla:
     1. `GET /contacto` con la cookie del carrito de 1 par pinta «Carrito, 1 par» (el middleware está cableado).
