@@ -6,6 +6,8 @@ RUN npm install -g pnpm@12.18.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY . .
+# Dominio público de la tienda: la protección de origen lo reconoce detrás del proxy (D8).
+ARG SITE_URL
 RUN pnpm build
 
 FROM node:26-alpine AS prod-deps

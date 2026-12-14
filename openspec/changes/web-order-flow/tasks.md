@@ -361,7 +361,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 ## 9. Tienda: páginas
 
-- [ ] 9.1 [shop] Protección de origen detrás del proxy.
+- [x] 9.1 [shop] Protección de origen detrás del proxy.
   - Archivos: crea `apps/shop/src/lib/allowed-domains.ts` y `apps/shop/src/lib/allowed-domains.test.ts`; modifica `apps/shop/astro.config.mjs` y `apps/shop/Dockerfile` (`ARG SITE_URL` en la etapa de construcción, antes de `pnpm build`).
   - Hace (D8): `allowedDomainsFrom(siteUrl: string | undefined)` devuelve `[{ protocol: 'https', hostname }]` para un `SITE_URL` válido, `[]` para uno vacío o ausente, y lanza `Error('SITE_URL no es una URL válida')` para uno inválido. Nunca agrega `localhost`. `astro.config.mjs` importa `./src/lib/allowed-domains.ts` y declara `security: { checkOrigin: true, allowedDomains: allowedDomainsFrom(process.env.SITE_URL) }`.
   - Pruebas: la función con `https://tienda.example.bo`, con `''`, con `undefined` y con `no es url`.
