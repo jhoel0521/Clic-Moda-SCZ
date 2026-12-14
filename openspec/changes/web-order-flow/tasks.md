@@ -410,7 +410,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir apps/shop test src/pages/order-page.test.ts`; 2) el cierre de la tarea.
   - Depende de: 8.2, 8.3 y 9.3.
 
-- [ ] 9.8 [shop] La página del pedido se actualiza sola.
+- [x] 9.8 [shop] La página del pedido se actualiza sola.
   - Archivos: crea `apps/shop/src/scripts/order-live.ts` y `apps/shop/src/scripts/order-live.test.ts`; modifica `apps/shop/src/pages/pedido/[id].astro` (carga el script).
   - Hace (D12): con `document.visibilityState === 'visible'`, cada 10 s pide la misma página con `fetch` y reemplaza los bloques `data-live` como `apps/shop/src/scripts/picker.ts`, sin mover el foco. Sigue mientras el estado (un atributo `data-status` del bloque) sea `RESERVING`, `RESERVED` o `CONFIRMING`; deja de pedir con `PAID`, `CANCELLED`, `REJECTED` o `EXPIRED`. Con la pestaña oculta no pide; al volver a verse pide una vez y retoma. Usa `modern-web-guidance`.
   - Pruebas (como `apps/shop/src/scripts/picker.test.ts`, con temporizadores falsos y un `fetch` falso): SK «Reserving becomes reserved»; SK «Refresh stops on a final state» (con `PAID` deja de pedir); con `CONFIRMING` sigue pidiendo; con la pestaña oculta no pide.

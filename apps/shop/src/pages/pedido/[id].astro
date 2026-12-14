@@ -51,6 +51,10 @@ const link = 'inline-flex min-h-12 items-center py-3 font-semibold text-brand-da
       <a href={path} class={link}>
         Actualizar estado
       </a>
+      <script>
+        import { initOrderLive } from '../../scripts/order-live';
+        initOrderLive();
+      </script>
     </div>
   ) : down ? (
     <div class="flex flex-col items-start gap-3">
