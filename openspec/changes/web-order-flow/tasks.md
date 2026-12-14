@@ -69,7 +69,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test src/shared/infrastructure/http/throttling.spec.ts`; 2) el cierre de la tarea.
   - Depende de: 2.1.
 
-- [ ] 2.3 [infrastructure] `WebOrderThrottlerGuard`.
+- [x] 2.3 [infrastructure] `WebOrderThrottlerGuard`.
   - Archivos: crea `services/api/src/orders/infrastructure/http/web-order-throttler.guard.ts` y `services/api/src/orders/infrastructure/http/web-order-throttler.guard.spec.ts`.
   - Hace (D7), con la forma de `services/api/src/orders/infrastructure/http/cart-issue-throttler.guard.ts`: una petición **con** cabecera `x-forwarded-for` cuenta en `web-order` con la clave `web-order:<request.ip>`; una **sin** esa cabecera cuenta en `web-order-no-ip` con la clave `web-order:sin-ip` y escribe con `new Logger('WebOrderThrottler').warn('Pedido web sin IP de la clienta: revisa el proxy y TRUST_PROXY')`, sin datos de la petición. `handleRequest` deja pasar sin contar todo throttler que no sea el que le toca a la petición.
   - Pruebas, calcadas de las del guard de carritos en `services/api/src/shared/infrastructure/http/throttling.spec.ts` (los casos «el guard de carritos cuenta solo `cart-issue`…» y «el rastreador de carritos es `cart:<ip>`»): con `x-forwarded-for` e `ip` `10.0.0.1` la clave es `web-order:10.0.0.1` y no cuenta `web-order-no-ip`; sin la cabecera la clave es `web-order:sin-ip`, cuenta `web-order-no-ip`, no cuenta `web-order` y el `Logger` recibe un aviso; un throttler `login` pasa sin contar.
