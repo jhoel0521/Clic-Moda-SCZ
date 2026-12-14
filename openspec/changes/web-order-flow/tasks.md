@@ -500,7 +500,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 ## 11. Documentación y cierre
 
-- [ ] 11.1 [documentación] `ARCHITECTURE.md` §18.
+- [x] 11.1 [documentación] `ARCHITECTURE.md` §18.
   - Archivos: modifica `services/api/ARCHITECTURE.md`.
   - Hace: §18 suma el punto «El pedido de la tienda y la lista del personal», con una oración por pieza: origen `WEB` y el tope por teléfono para todo origen salvo `STAFF`; tope global de la web en `CreateGuard`; `PlaceWebOrderUseCase`, que resuelve SKU y delega; vista pública por lista blanca; `OrderCode` desde `number`; throttlers `web-order`, `web-order-no-ip` y `web-order-read`; lista y búsqueda con `OrderDeskReader`; descripciones con `LineDescriptionsPort`. La tabla de puertos suma `LineDescriptionsPort` y `OrderDeskReader` con su implementación y su fake, y las ampliaciones de `CatalogPricingPort` y `OrdersRepository`.
   - Verifica: 1) cada nombre citado existe en el código (`grep -rn "<nombre>" services/api/src` de cada clase, función y throttler); 2) el cierre de la tarea.

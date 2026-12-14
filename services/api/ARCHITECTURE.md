@@ -223,18 +223,21 @@ Una foto se sube una vez y la API genera, **al subirla**, los formatos que cada 
 - **El tope, la idempotencia y los candados (D8).** `POST /orders` exige `Idempotency-Key`: la misma clave con el mismo contenido devuelve el pedido original y con otro contenido da `ORDER_IDEMPOTENCY_CONFLICT`. `OrdersRepository.create` hace todo en una transacción y en este orden: candado por clave, candado por clienta y conteo de pares (solo con origen `AGENT`, `ORDER_MAX_PAIRS_PER_CUSTOMER`), consumo del código y alta del pedido. Los espacios de candado viven en `shared/infrastructure/database/advisory-locks.ts`: `NS_ENQUEUE`, `NS_PROCESS`, `NS_ORDER_CUSTOMER` y `NS_ORDER_IDEMPOTENCY`.
 - **El código del carrito y el límite por IP (D9).** `POST /public/carts` emite un código de 8 caracteres (`CartCode`, 40 bits) que vale `CART_TTL_SECONDS` y no se gasta al leerlo: se consume al crear el pedido, aunque luego quede `REJECTED`. Precio y disponibilidad se recalculan con `CatalogPricingPort`. Al emitir se purgan hasta 100 carritos vencidos, sin temporizador propio. Un solo `ThrottlingModule` registra los throttlers `login` y `cart-issue`, y cada guard cuenta solo el suyo. `configureHttp` fija `trust proxy` desde `TRUST_PROXY` y lo llaman `main.ts` y `startApp`, así que las e2e prueban la misma configuración que producción.
 - **Las clientas (D10).** `customers` guarda a la clienta por su teléfono en E.164 (`RegisterCustomerUseCase` es idempotente y no tiene ruta HTTP). `orders` la usa por `CustomerDirectoryPort`, que traduce los errores de validación a `FieldValidationError` en `customer.phone` y `customer.name`. El teléfono nunca viaja en un evento.
+- **El pedido de la tienda y la lista del personal.** El origen `WEB` se suma a `AGENT` y `STAFF`, y el tope de pares por teléfono vale para todo origen salvo `STAFF` (`PlaceOrderUseCase` pasa `pairLimit` nulo solo a `STAFF`). El tope global de la web viaja en `CreateGuard.webHoldLimit` (de `WEB_HOLD_PAIRS_LIMIT`, solo para pedidos `WEB`) y `OrdersRepository.create` lo revisa al contar los pares apartados sin pago. `PlaceWebOrderUseCase` resuelve los SKU con `CatalogPricingPort.variantIdsBySku` y delega en `PlaceOrderUseCase`. `GetPublicOrderUseCase` y `PlaceWebOrderUseCase` devuelven la vista pública con `toPublicOrder`, una lista blanca de campos sin datos de la clienta. `OrderCode` deriva el código legible (`A-0001`) de `number`, sin guardarlo aparte. Los throttlers `web-order` y `web-order-no-ip` (`WebOrderThrottlerGuard`) limitan `POST /public/orders` por IP y sin IP, y `web-order-read` (`PublicOrderReadThrottlerGuard`) limita `GET /public/orders/:id`. `GetCheckoutRulesUseCase` sirve `GET /public/checkout-rules`. `ListOrdersUseCase` arma `GET /orders` con `OrderDeskReader` (grupos, páginas, volumen web y búsqueda clasificada por `classifyDeskQuery`). `DescribeOrderLinesUseCase` suma a las respuestas del personal `productName`, `slug`, `size`, `color` y `photo` (`{ id, revision, alt }`) con `LineDescriptionsPort`.
 - **Los puertos, su implementación y su fake.** Cada uno tiene su prueba de contrato, que corre contra el fake (en un `*.spec.ts`) y contra Postgres (en un `test/**/*.e2e-spec.ts`):
 
 | Puerto | Implementación | Fake |
 |---|---|---|
 | `StockReservationsRepository` | `TypeOrmStockReservationsRepository` | `InMemoryStockReservations` |
 | `ReservationCommandsRepository` | `TypeOrmReservationCommandsRepository` | `InMemoryReservationCommands` |
-| `OrdersRepository` | `TypeOrmOrdersRepository` | `InMemoryOrdersRepository` |
+| `OrdersRepository` (`create` recibe `CreateGuard.webHoldLimit`) | `TypeOrmOrdersRepository` | `InMemoryOrdersRepository` |
 | `CartsRepository` | `TypeOrmCartsRepository` | `InMemoryCartsRepository` |
 | `CustomersRepository` | `TypeOrmCustomersRepository` | `InMemoryCustomersRepository` |
 | `OrderReservationsPort` | `InventoryOrderReservationsAdapter` (sobre `FreezeHolderReservationsUseCase` y `ListHolderReservationsUseCase`) | `FakeOrderReservations` |
 | `CustomerDirectoryPort` | `CustomersDirectoryAdapter` | `FakeCustomerDirectory` |
-| `CatalogPricingPort` | `SqlCatalogPricing` | `FakeCatalogPricing` |
+| `CatalogPricingPort` (suma `variantIdsBySku`) | `SqlCatalogPricing` | `FakeCatalogPricing` |
+| `LineDescriptionsPort` | `SqlLineDescriptions` | `FakeLineDescriptions` |
+| `OrderDeskReader` | `SqlOrderDeskReader` | `InMemoryOrderDeskReader` |
 | `SettleWaiterPort` | `PollingSettleWaiter` | `ImmediateSettleWaiter` |
 | `ClockPort` (en `shared`) | `SystemClock` | `FakeClock` |
 
