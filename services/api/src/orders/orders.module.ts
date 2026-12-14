@@ -16,17 +16,20 @@ import { DescribeOrderLinesUseCase } from './application/use-cases/describe-orde
 import { GetOrderContactUseCase } from './application/use-cases/get-order-contact.use-case.js';
 import { GetOrderUseCase } from './application/use-cases/get-order.use-case.js';
 import { IssueCartUseCase } from './application/use-cases/issue-cart.use-case.js';
+import { ListOrdersUseCase } from './application/use-cases/list-orders.use-case.js';
 import { PlaceOrderUseCase } from './application/use-cases/place-order.use-case.js';
 import { ReadCartUseCase } from './application/use-cases/read-cart.use-case.js';
 import { ReconcileOpenOrdersUseCase } from './application/use-cases/reconcile-open-orders.use-case.js';
 import { ReconcileOrderUseCase } from './application/use-cases/reconcile-order.use-case.js';
 import { CARTS_REPOSITORY } from './domain/carts.repository.port.js';
+import { ORDER_DESK_READER } from './domain/order-desk.reader.port.js';
 import { ORDERS_REPOSITORY } from './domain/orders.repository.port.js';
 import { ReservationEventsSubscriber } from './infrastructure/events/reservation-events.subscriber.js';
 import { CustomersDirectoryAdapter } from './infrastructure/customers/customers-directory.adapter.js';
 import { InventoryOrderReservationsAdapter } from './infrastructure/inventory/inventory-order-reservations.adapter.js';
 import { SqlCatalogPricing } from './infrastructure/persistence/sql-catalog-pricing.js';
 import { SqlLineDescriptions } from './infrastructure/persistence/sql-line-descriptions.js';
+import { SqlOrderDeskReader } from './infrastructure/persistence/sql-order-desk.reader.js';
 import { TypeOrmCartsRepository } from './infrastructure/persistence/typeorm-carts.repository.js';
 import { TypeOrmOrdersRepository } from './infrastructure/persistence/typeorm-orders.repository.js';
 import { CartsController } from './infrastructure/http/carts.controller.js';
@@ -59,6 +62,7 @@ const USE_CASES = [
   IssueCartUseCase,
   ReadCartUseCase,
   DescribeOrderLinesUseCase,
+  ListOrdersUseCase,
 ];
 
 // Raíz de composición del contexto de pedidos: enlaza cada puerto con su implementación. Exporta
@@ -70,6 +74,7 @@ const USE_CASES = [
     { provide: CARTS_REPOSITORY, useClass: TypeOrmCartsRepository },
     { provide: ORDERS_REPOSITORY, useClass: TypeOrmOrdersRepository },
     { provide: CATALOG_PRICING, useClass: SqlCatalogPricing },
+    { provide: ORDER_DESK_READER, useClass: SqlOrderDeskReader },
     { provide: LINE_DESCRIPTIONS, useClass: SqlLineDescriptions },
     { provide: ORDER_RESERVATIONS, useClass: InventoryOrderReservationsAdapter },
     { provide: CUSTOMER_DIRECTORY, useClass: CustomersDirectoryAdapter },

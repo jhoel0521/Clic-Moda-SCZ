@@ -1,5 +1,5 @@
 import { CurrentUser } from '@nestjs/authentication';
-import { Body, Controller, Get, Headers, HttpCode, Param, Post, Res } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import type { User } from '../../../identity/domain/entities/user.entity.js';
 import { Roles } from '../../../identity/infrastructure/http/roles.decorator.js';
@@ -9,9 +9,13 @@ import { ConfirmPaymentUseCase } from '../../application/use-cases/confirm-payme
 import { DescribeOrderLinesUseCase } from '../../application/use-cases/describe-order-lines.use-case.js';
 import { GetOrderContactUseCase } from '../../application/use-cases/get-order-contact.use-case.js';
 import { GetOrderUseCase } from '../../application/use-cases/get-order.use-case.js';
+import type { ListOrdersResult } from '../../application/dtos/desk.dtos.js';
+import { ListOrdersUseCase } from '../../application/use-cases/list-orders.use-case.js';
 import { PlaceOrderUseCase } from '../../application/use-cases/place-order.use-case.js';
 import {
   type CreateOrderDto,
+  type ListOrdersQueryDto,
+  listOrdersQuerySchema,
   createOrderSchema,
   confirmStatusCode,
   createStatusCode,
@@ -34,7 +38,8 @@ export class OrdersController {
     private readonly confirmPayment: ConfirmPaymentUseCase,
     private readonly cancelOrder: CancelOrderUseCase,
     private readonly orderContact: GetOrderContactUseCase,
-    private readonly describeLines: DescribeOrderLinesUseCase
+    private readonly describeLines: DescribeOrderLinesUseCase,
+    private readonly listOrders: ListOrdersUseCase
   ) {}
 
   // La respuesta del personal: el pedido con su contacto y sus líneas descritas (D11).
@@ -56,6 +61,18 @@ export class OrdersController {
     );
     res.status(createStatusCode(result));
     return this.respond(result.order);
+  }
+
+  @Roles('ATENCION', 'GERENTE', 'DESPACHO')
+  @Get()
+  list(
+    @Query({ schema: listOrdersQuerySchema }) query: ListOrdersQueryDto,
+    @CurrentUser() user: User
+  ): Promise<ListOrdersResult> {
+    return this.listOrders.execute({
+      ...{ group: query.group ?? null, q: query.q ?? null, page: query.page ?? null },
+      onlyPaid: !seesAllOrders(user),
+    });
   }
 
   @Roles('ATENCION', 'GERENTE', 'DESPACHO')

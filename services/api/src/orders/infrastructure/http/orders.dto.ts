@@ -20,6 +20,15 @@ export const createOrderSchema = z.object({
 });
 export type CreateOrderDto = z.infer<typeof createOrderSchema>;
 
+// La lista del personal: solo la forma (textos opcionales); grupo, página y búsqueda los valida el
+// caso de uso con 422 en su campo (D10).
+export const listOrdersQuerySchema = z.object({
+  group: z.string().optional(),
+  q: z.string().optional(),
+  page: z.string().optional(),
+});
+export type ListOrdersQueryDto = z.infer<typeof listOrdersQuerySchema>;
+
 // Arma el comando de un pedido del personal (D7 «HTTP»): origen `STAFF` y `createdBy` la persona.
 export function toPlaceOrderCommand(
   body: CreateOrderDto,

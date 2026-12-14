@@ -7,6 +7,7 @@ import { ReservationId, VariantId } from '../../src/inventory/domain/value-objec
 import { HolderRef } from '../../src/inventory/domain/value-objects/reservation-values.js';
 import type { PlaceOrderCommand } from '../../src/orders/application/dtos/order.dtos.js';
 import { CATALOG_PRICING } from '../../src/orders/application/ports/catalog-pricing.port.js';
+import { ORDER_DESK_READER } from '../../src/orders/domain/order-desk.reader.port.js';
 import { LINE_DESCRIPTIONS } from '../../src/orders/application/ports/line-descriptions.port.js';
 import { CUSTOMER_DIRECTORY } from '../../src/orders/application/ports/customer-directory.port.js';
 import { ORDER_RESERVATIONS } from '../../src/orders/application/ports/order-reservations.port.js';
@@ -18,6 +19,7 @@ import { DescribeOrderLinesUseCase } from '../../src/orders/application/use-case
 import { GetOrderContactUseCase } from '../../src/orders/application/use-cases/get-order-contact.use-case.js';
 import { GetOrderUseCase } from '../../src/orders/application/use-cases/get-order.use-case.js';
 import { IssueCartUseCase } from '../../src/orders/application/use-cases/issue-cart.use-case.js';
+import { ListOrdersUseCase } from '../../src/orders/application/use-cases/list-orders.use-case.js';
 import { PlaceOrderUseCase } from '../../src/orders/application/use-cases/place-order.use-case.js';
 import { ReadCartUseCase } from '../../src/orders/application/use-cases/read-cart.use-case.js';
 import { ReconcileOpenOrdersUseCase } from '../../src/orders/application/use-cases/reconcile-open-orders.use-case.js';
@@ -43,12 +45,13 @@ afterEach(async () => {
 const USE_CASES = [
   ...[PlaceOrderUseCase, ConfirmPaymentUseCase, CancelOrderUseCase, ReconcileOrderUseCase],
   ...[ReconcileOpenOrdersUseCase, GetOrderUseCase, GetOrderContactUseCase, IssueCartUseCase],
-  ...[ReadCartUseCase, DescribeOrderLinesUseCase],
+  ...[ReadCartUseCase, DescribeOrderLinesUseCase, ListOrdersUseCase],
 ];
 
 const TOKENS = [
   ...[ORDERS_REPOSITORY, CARTS_REPOSITORY, CATALOG_PRICING, ORDER_RESERVATIONS],
   ...[CUSTOMER_DIRECTORY, ORDER_SETTINGS, SETTLE_WAITER, LINE_DESCRIPTIONS],
+  ORDER_DESK_READER,
 ];
 
 const EXPORTED = [PlaceOrderUseCase, ConfirmPaymentUseCase, GetOrderUseCase, ReadCartUseCase];

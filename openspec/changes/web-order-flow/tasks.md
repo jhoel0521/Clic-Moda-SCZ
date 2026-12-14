@@ -260,7 +260,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/orders-read-api.e2e-spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/orders-payment-api.e2e-spec.ts`; 3) `pnpm --dir services/api test:e2e test/orders/orders-create-api.e2e-spec.ts`; 4) `pnpm --dir services/api test:e2e test/orders/orders-wiring.e2e-spec.ts`; 5) el cierre de la tarea.
   - Depende de: 4.3 y 5.1.
 
-- [ ] 6.2 [infrastructure] `GET /orders`.
+- [x] 6.2 [infrastructure] `GET /orders`.
   - Archivos: modifica `services/api/src/orders/infrastructure/http/orders.controller.ts`, `services/api/src/orders/infrastructure/http/orders.dto.ts` (`listOrdersQuerySchema`: `group`, `q` y `page` como textos opcionales), `services/api/src/orders/orders.module.ts` (`ORDER_DESK_READER` → `SqlOrderDeskReader`, `ListOrdersUseCase`) y `services/api/test/orders/orders-wiring.e2e-spec.ts`; crea `services/api/test/orders/orders-list-api.e2e-spec.ts`.
   - Hace (D10): `@Roles('ATENCION', 'GERENTE', 'DESPACHO')`; `onlyPaid: !seesAllOrders(user)` (la función que ya existe en `orders.controller.ts`); responde `{ items, total, page, pageSize, webHold }`.
   - Pruebas, con pedidos creados por `POST /orders` y `drainAll`: OL «Roles per route» (fila de `GET /orders`); OD «Without session»; OD «Default group», OD «Unknown group», OD «Dispatch asks for awaiting orders», OD «Dispatch asks for the attention group», OD «Dispatch searches», OD «Code written loosely» y OD «The customer only remembers the product» por HTTP; OD «Dispatch does not get the web hold» por HTTP; cada ítem trae `number`, `code`, `contact` y líneas descritas.
