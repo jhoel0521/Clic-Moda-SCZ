@@ -112,7 +112,11 @@ function useOrderActions(id: string, hooks: Hooks) {
 
 function LineRow({ line }: { line: OrderLine }) {
   const src = photoUrl(line.photo);
-  const detail = [`Talla ${line.size}`, line.color, `${line.units} ${line.units === 1 ? 'par' : 'pares'}`];
+  const detail = [
+    line.size ? `Talla ${line.size}` : null,
+    line.color,
+    `${line.units} ${line.units === 1 ? 'par' : 'pares'}`,
+  ];
   return (
     <li className="flex items-center gap-3">
       {src ? (

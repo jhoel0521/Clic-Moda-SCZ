@@ -75,6 +75,14 @@ describe('fila de pedido apartado', () => {
   });
 });
 
+describe('línea sin descripción', () => {
+  it('con talla, color, slug y foto nulos el texto es solo el nombre', () => {
+    const bare = line({ productName: 'SAN-37', size: null, color: null, slug: null, photo: null });
+
+    expect(lineText(order({ lines: [bare] }))).toBe('SAN-37');
+  });
+});
+
 describe('textos de motivos y estados', () => {
   it('un texto en palabras para cada uno de los nueve motivos', () => {
     const source = readFileSync(VALUES_FILE, 'utf8');

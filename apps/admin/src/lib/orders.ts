@@ -27,7 +27,7 @@ export interface OrderLine {
   priceCents: number;
   productName: string;
   slug: string | null;
-  size: string;
+  size: string | null;
   color: string | null;
   photo: OrderPhoto | null;
 }
@@ -103,7 +103,8 @@ const EXPIRED_NOTICE =
 export const money = (cents: number): string => `Bs ${(cents / 100).toFixed(2).replace('.', ',')}`;
 
 const describeLine = (line: OrderLine): string => {
-  const parts = [line.productName, `talla ${line.size}`];
+  const parts = [line.productName];
+  if (line.size) parts.push(`talla ${line.size}`);
   if (line.color) parts.push(line.color);
   const text = parts.join(', ');
   return line.units > 1 ? `${text} (${line.units} pares)` : text;

@@ -210,3 +210,22 @@ it('Detalle: pedido con una línea — muestra producto, talla, color, unidades 
   expect(screen.getByText('Talla 37 · beige · 1 par')).toBeInTheDocument();
   expect(screen.getAllByText('Bs 280,00')).toHaveLength(2);
 });
+
+it('Detalle: línea sin descripción — muestra solo las unidades, sin «null»', async () => {
+  const bare = {
+    lineNo: 1,
+    sku: 'S-37',
+    units: 1,
+    priceCents: 28000,
+    productName: 'S-37',
+    slug: null,
+    size: null,
+    color: null,
+    photo: null,
+  };
+  fakeApi({ 'GET orders/o12': raw({ lines: [bare] }) });
+  detail();
+
+  expect(await screen.findByText('1 par')).toBeInTheDocument();
+  expect(screen.queryByText(/null/)).not.toBeInTheDocument();
+});
