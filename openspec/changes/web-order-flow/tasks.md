@@ -62,7 +62,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test src/shared/infrastructure/config/env.schema.spec.ts`; 2) `pnpm --dir services/api test:e2e test/config.e2e-spec.ts`; 3) el cierre de la tarea.
   - Depende de: ninguna.
 
-- [ ] 2.2 [shared] Los throttlers nuevos.
+- [x] 2.2 [shared] Los throttlers nuevos.
   - Archivos: modifica `services/api/src/shared/infrastructure/http/throttling.module.ts` y `services/api/src/shared/infrastructure/http/throttling.spec.ts`.
   - Hace (D7): extrae la fábrica de `forRootAsync` a `export function throttlerOptions(config: ConfigService<Env, true>): ThrottlerOptions[]` y la usa como `useFactory`. Exporta `WEB_ORDER_THROTTLER_NAME = 'web-order'`, `WEB_ORDER_NO_IP_THROTTLER_NAME = 'web-order-no-ip'`, `WEB_ORDER_READ_THROTTLER_NAME = 'web-order-read'`, `WEB_ORDER_NO_IP_LIMIT = 200`, `WEB_ORDER_READ_LIMIT = 120` y `WEB_ORDER_READ_WINDOW_MS = 60_000`. La lista suma, después de `login` y `cart-issue`: `web-order` (`ttl` `WEB_ORDER_WINDOW_SECONDS * 1000`, `limit` `WEB_ORDER_LIMIT`), `web-order-no-ip` (el mismo `ttl`, `limit` 200) y `web-order-read` (`ttl` 60000, `limit` 120).
   - Pruebas: `throttlerOptions` con un `ConfigService` falso (`{ get: (key) => valores[key] }`) que da `WEB_ORDER_LIMIT` 7, `WEB_ORDER_WINDOW_SECONDS` 30, `CART_ISSUE_LIMIT` 20 y `CART_ISSUE_WINDOW_SECONDS` 600 devuelve los cinco throttlers con esos nombres y valores; las pruebas existentes del archivo siguen pasando.

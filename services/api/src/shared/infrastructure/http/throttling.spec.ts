@@ -3,7 +3,12 @@ import { Test } from '@nestjs/testing';
 import { ThrottlerException, ThrottlerModule, ThrottlerStorage } from '@nestjs/throttler';
 import { LoginThrottlerGuard } from '../../../identity/infrastructure/http/login-throttler.guard.js';
 import { CartIssueThrottlerGuard } from '../../../orders/infrastructure/http/cart-issue-throttler.guard.js';
-import { CART_ISSUE_THROTTLER_NAME, LOGIN_THROTTLER_NAME } from './throttling.module.js';
+import type { ConfigService } from '@nestjs/config';
+import {
+  CART_ISSUE_THROTTLER_NAME,
+  LOGIN_THROTTLER_NAME,
+  throttlerOptions,
+} from './throttling.module.js';
 
 // Dos throttlers con límite 1, como los que registra `ThrottlingModule`.
 async function build() {
@@ -90,4 +95,22 @@ function isolationCases(): void {
 describe('guards de límite por nombre de throttler', () => {
   countingCases();
   isolationCases();
+});
+
+describe('throttlerOptions', () => {
+  it('devuelve los cinco throttlers con los valores de la configuración', () => {
+    const values: Record<string, number> = {
+      ...{ WEB_ORDER_LIMIT: 7, WEB_ORDER_WINDOW_SECONDS: 30 },
+      ...{ CART_ISSUE_LIMIT: 20, CART_ISSUE_WINDOW_SECONDS: 600 },
+    };
+    const config = { get: (key: string) => values[key] } as unknown as ConfigService<never, true>;
+
+    expect(throttlerOptions(config)).toEqual([
+      { name: 'login', ttl: 900_000, limit: 5 },
+      { name: 'cart-issue', ttl: 600_000, limit: 20 },
+      { name: 'web-order', ttl: 30_000, limit: 7 },
+      { name: 'web-order-no-ip', ttl: 30_000, limit: 200 },
+      { name: 'web-order-read', ttl: 60_000, limit: 120 },
+    ]);
+  });
 });
