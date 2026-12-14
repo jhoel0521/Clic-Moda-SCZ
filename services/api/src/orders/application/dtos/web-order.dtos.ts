@@ -15,3 +15,10 @@ export interface PlaceWebOrderResult {
   readonly order: PublicOrderResult;
   readonly replayed: boolean;
 }
+
+// Las reglas de compra que la tienda necesita y solo la API conoce (D6).
+export interface CheckoutRulesResult {
+  readonly maxPairs: number;
+  readonly maxLines: number;
+  readonly holdSeconds: number;
+}

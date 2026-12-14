@@ -237,7 +237,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/use-cases/get-public-order.use-case.spec.ts`; 2) el cierre de la tarea.
   - Depende de: 5.2.
 
-- [ ] 5.5 [application] `GetCheckoutRulesUseCase`.
+- [x] 5.5 [application] `GetCheckoutRulesUseCase`.
   - Archivos: crea `services/api/src/orders/application/use-cases/get-checkout-rules.use-case.ts` y `services/api/src/orders/application/use-cases/get-checkout-rules.use-case.spec.ts`; modifica `services/api/src/orders/application/dtos/web-order.dtos.ts` (`CheckoutRulesResult`).
   - Hace (D6): `{ maxPairs: maxPairsPerCustomer, maxLines: cartMaxLines, holdSeconds }` desde `OrderSettings`.
   - Pruebas: con `maxPairsPerCustomer` 3 (un valor distinto del 2 por defecto, para ver que sale de la configuración), `cartMaxLines` 10 y `holdSeconds` 900 devuelve esos valores.
