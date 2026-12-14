@@ -15,6 +15,7 @@ import { ConfirmPaymentUseCase } from './application/use-cases/confirm-payment.u
 import { DescribeOrderLinesUseCase } from './application/use-cases/describe-order-lines.use-case.js';
 import { GetOrderContactUseCase } from './application/use-cases/get-order-contact.use-case.js';
 import { GetOrderUseCase } from './application/use-cases/get-order.use-case.js';
+import { GetCheckoutRulesUseCase } from './application/use-cases/get-checkout-rules.use-case.js';
 import { GetPublicOrderUseCase } from './application/use-cases/get-public-order.use-case.js';
 import { IssueCartUseCase } from './application/use-cases/issue-cart.use-case.js';
 import { ListOrdersUseCase } from './application/use-cases/list-orders.use-case.js';
@@ -37,6 +38,7 @@ import { TypeOrmOrdersRepository } from './infrastructure/persistence/typeorm-or
 import { CartsController } from './infrastructure/http/carts.controller.js';
 import { OrdersController } from './infrastructure/http/orders.controller.js';
 import { PublicCartsController } from './infrastructure/http/public-carts.controller.js';
+import { PublicCheckoutRulesController } from './infrastructure/http/public-checkout-rules.controller.js';
 import { PublicOrdersController } from './infrastructure/http/public-orders.controller.js';
 import { OrdersReconciler } from './infrastructure/queue/orders-reconciler.js';
 import { PollingSettleWaiter } from './infrastructure/settle/polling-settle-waiter.js';
@@ -68,13 +70,17 @@ const USE_CASES = [
   ListOrdersUseCase,
   PlaceWebOrderUseCase,
   GetPublicOrderUseCase,
+  GetCheckoutRulesUseCase,
 ];
 
 // Raíz de composición del contexto de pedidos: enlaza cada puerto con su implementación. Exporta
 // solo lo que el agente del bloque 2 llamará dentro del proceso; ni repositorios ni puertos (D1).
 @Module({
   imports: [InventoryModule, CustomersModule, ClockModule],
-  controllers: [PublicCartsController, PublicOrdersController, CartsController, OrdersController],
+  controllers: [
+    ...[PublicCartsController, PublicOrdersController, PublicCheckoutRulesController],
+    ...[CartsController, OrdersController],
+  ],
   providers: [
     { provide: CARTS_REPOSITORY, useClass: TypeOrmCartsRepository },
     { provide: ORDERS_REPOSITORY, useClass: TypeOrmOrdersRepository },

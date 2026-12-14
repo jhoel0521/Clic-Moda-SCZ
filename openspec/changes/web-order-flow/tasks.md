@@ -295,7 +295,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/public-orders-extra.e2e-spec.ts`; 2) el cierre de la tarea.
   - Depende de: 6.5.
 
-- [ ] 6.7 [infrastructure] `GET /public/checkout-rules`.
+- [x] 6.7 [infrastructure] `GET /public/checkout-rules`.
   - Archivos: crea `services/api/src/orders/infrastructure/http/public-checkout-rules.controller.ts` y `services/api/test/orders/checkout-rules-api.e2e-spec.ts`; modifica `services/api/src/orders/orders.module.ts` (controlador y `GetCheckoutRulesUseCase`) y `services/api/test/orders/orders-wiring.e2e-spec.ts`.
   - Hace (D6): `@Public()`, `sendCacheableJson` de `services/api/src/shared/infrastructure/http/cacheable-json.ts`.
   - Pruebas: WC «Default rules» (también `Cache-Control: public, max-age=15` y `ETag`) y WC «Configured rules» (con `startApp({ env })`).
