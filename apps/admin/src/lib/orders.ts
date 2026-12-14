@@ -144,3 +144,37 @@ export function chatLink(order: Pick<Order, 'code' | 'contact'>): string {
 }
 
 export const photoUrl = (photo: OrderPhoto | null): string | null => (photo ? variantUrl(photo, 'thumb') : null);
+
+// `GET /orders/:id` responde el pedido con el contacto del personal (`customerPhone`, `customerName`) y el
+// vencimiento solo en cada línea; la lista trae `contact.phone`, `contact.name` y `expiresAt` del pedido.
+// El panel acepta las dos formas y las lleva a la de la lista.
+type RawLine = OrderLine & { reservationStatus?: string | null; expiresAt?: string | null };
+type RawContact = Partial<OrderContact> & { customerPhone?: string; customerName?: string | null };
+export type RawOrder = Omit<Order, 'contact' | 'expiresAt' | 'lines'> & {
+  contact: RawContact;
+  expiresAt?: string | null;
+  lines: RawLine[];
+};
+
+const earliestActive = (lines: RawLine[]): string | null => {
+  const active = lines.filter((line) => line.reservationStatus === 'ACTIVE');
+  const dates = active.flatMap((line) => (line.expiresAt ? [line.expiresAt] : []));
+  return dates.length > 0 ? dates.reduce((a, b) => (a < b ? a : b)) : null;
+};
+
+export function normalizeOrder(raw: RawOrder): Order {
+  const { contact } = raw;
+  return {
+    ...raw,
+    expiresAt: raw.expiresAt ?? earliestActive(raw.lines),
+    contact: {
+      phone: contact.phone ?? contact.customerPhone ?? '',
+      name: contact.name ?? contact.customerName ?? null,
+      recipientName: contact.recipientName ?? null,
+    },
+  };
+}
+
+export const IN_TRANSIT: readonly OrderStatus[] = ['RESERVING', 'CONFIRMING'];
+// Estados en los que la API deja confirmar el pago o cancelar.
+export const ACTIONABLE: readonly OrderStatus[] = ['RESERVING', 'RESERVED', 'EXPIRED'];

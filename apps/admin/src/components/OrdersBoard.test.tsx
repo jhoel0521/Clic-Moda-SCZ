@@ -171,11 +171,13 @@ it('Pedidos: error de la API — muestra el mensaje y «Reintentar» vuelve a pe
   expect(await screen.findByText('A-0012')).toBeInTheDocument();
 });
 
-it('Pedidos: abrir el detalle — tocar la fila deja el id del pedido en la URL', async () => {
-  fakeApi({ 'GET orders': list([order()]) });
+it('Pedidos: abrir el detalle — tocar la fila deja el id en la URL y abre el detalle del pedido', async () => {
+  fakeApi({ 'GET orders': list([order()]), 'GET orders/o12': order() });
   board();
 
   fireEvent.click(within(await screen.findByRole('list')).getByRole('button'));
 
   expect(window.location.search).toBe('?pedido=o12');
+  const sheet = await screen.findByRole('dialog', { name: 'Detalle del pedido' });
+  expect(await within(sheet).findByRole('link', { name: /Abrir chat/ })).toBeInTheDocument();
 });

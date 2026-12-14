@@ -7,6 +7,8 @@ import {
   expiredWithPaymentNotice,
   GROUPS,
   lineText,
+  normalizeOrder,
+  type RawOrder,
   money,
   photoUrl,
   STATUS_TEXT,
@@ -141,5 +143,27 @@ describe('foto de la línea', () => {
   it('es nula sin foto y la miniatura pública con foto', () => {
     expect(photoUrl(null)).toBeNull();
     expect(photoUrl({ id: 'abc', revision: 3 })).toBe('/api/public/media/abc/thumb-3.webp');
+  });
+});
+
+describe('respuesta del detalle', () => {
+  const detail = (): RawOrder => {
+    const rest: Partial<Order> = { ...order(), expiresAt: undefined };
+    const lines = [{ ...line(), reservationStatus: 'ACTIVE', expiresAt: '2026-12-10T10:20:00Z' }];
+    const contact = { customerPhone: '+59171234567', customerName: 'Ana', recipientName: null };
+    return { ...rest, lines, contact } as RawOrder;
+  };
+
+  it('lleva el contacto del personal y el vencimiento de las líneas a la forma de la lista', () => {
+    const normal = normalizeOrder(detail());
+
+    expect(normal.contact).toEqual({ phone: '+59171234567', name: 'Ana', recipientName: null });
+    expect(normal.expiresAt).toBe('2026-12-10T10:20:00Z');
+  });
+
+  it('deja igual el contacto y el vencimiento de un ítem de la lista', () => {
+    const item = order() as unknown as RawOrder;
+
+    expect(normalizeOrder(item)).toEqual(order());
   });
 });

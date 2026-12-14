@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/client-api';
 import {
   ATTENTION_TEXT,
@@ -16,6 +16,7 @@ import {
 } from '../lib/orders';
 import { errorMessage } from '../lib/types';
 import Icon from './Icon';
+import OrderDetail from './OrderDetail';
 import { Badge, Button, EmptyState, ErrorBanner, Field } from './ui';
 
 const PAGE_SIZE = 20;
@@ -160,7 +161,7 @@ function useOrderList(query: string) {
     setState((previous) => ({ ...previous, error: null }));
     void run(false);
   };
-  return { ...state, retry };
+  return { ...state, retry, reload: () => void run(true) };
 }
 
 interface TabsProps {
@@ -191,7 +192,7 @@ function Tabs({ active, canOperate, onSelect }: TabsProps) {
 
 function SearchForm({ initial, onSearch }: { initial: string; onSearch: (q: string) => void }) {
   const [text, setText] = useState(initial);
-  const submit = (event: FormEvent) => {
+  const submit = (event: { preventDefault: () => void }) => {
     event.preventDefault();
     onSearch(text.trim());
   };
@@ -323,6 +324,14 @@ interface Props {
   initialSearch?: string;
 }
 
+function Announcement({ text }: { text: string }) {
+  return (
+    <p role="status" aria-live="polite" className="text-action font-semibold empty:hidden">
+      {text}
+    </p>
+  );
+}
+
 function Status({ error, loading, onRetry }: { error: string | null; loading: boolean; onRetry: () => void }) {
   if (error) {
     return (
@@ -337,12 +346,17 @@ function Status({ error, loading, onRetry }: { error: string | null; loading: bo
   return loading ? <p className="text-muted">Cargando…</p> : null;
 }
 
-export default function OrdersBoard({ canOperate, initialSearch = '' }: Props) {
-  const { view, update } = useView(initialSearch, canOperate);
-  const { data, error, notice, retry } = useOrderList(listQuery(view, canOperate));
-  const hold = canOperate && data ? webHoldText(data.webHold) : null;
+interface ControlsProps {
+  view: View;
+  canOperate: boolean;
+  hold: string | null;
+  notice: string;
+  update: (changes: Partial<View>) => void;
+}
+
+function Controls({ view, canOperate, hold, notice, update }: ControlsProps) {
   return (
-    <div className="flex flex-col gap-4">
+    <>
       <SearchForm initial={view.q} onSearch={(q) => update({ q, grupo: null, page: 1 })} />
       <Tabs
         active={activeTab(view, canOperate)}
@@ -350,10 +364,28 @@ export default function OrdersBoard({ canOperate, initialSearch = '' }: Props) {
         onSelect={(grupo) => update({ grupo, page: 1 })}
       />
       {hold && <p className="bg-tint rounded-xl p-3 font-medium">{hold}</p>}
-      <p role="status" aria-live="polite" className="text-action font-semibold empty:hidden">
-        {notice}
-      </p>
+      <Announcement text={notice} />
+    </>
+  );
+}
+
+export default function OrdersBoard({ canOperate, initialSearch = '' }: Props) {
+  const { view, update } = useView(initialSearch, canOperate);
+  const { data, error, notice, retry, reload } = useOrderList(listQuery(view, canOperate));
+  const hold = canOperate && data ? webHoldText(data.webHold) : null;
+  return (
+    <div className="flex flex-col gap-4">
+      <Controls view={view} canOperate={canOperate} hold={hold} notice={notice} update={update} />
       <Status error={error} loading={!data} onRetry={retry} />
+      {view.pedido && (
+        <OrderDetail
+          key={view.pedido}
+          id={view.pedido}
+          canOperate={canOperate}
+          onClose={() => update({ pedido: null })}
+          onChanged={reload}
+        />
+      )}
       {data && (
         <Results list={data} q={view.q} onOpen={(pedido) => update({ pedido })} onPage={(page) => update({ page })} />
       )}
