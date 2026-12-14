@@ -375,7 +375,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir apps/shop test`; 2) `pnpm --dir apps/shop lint`; 3) el cierre de la tarea.
   - Depende de: 8.1 y 8.4.
 
-- [ ] 9.3 [shop] Carrito en la navegación.
+- [x] 9.3 [shop] Carrito en la navegación.
   - Archivos: modifica `apps/shop/src/lib/nav.ts`, `apps/shop/src/lib/nav.test.ts`, `apps/shop/src/components/icons.ts` (icono `bag`), `apps/shop/src/components/StoreHeader.astro`, `apps/shop/src/components/MobileBottomNav.astro` y `apps/shop/src/pages/index.test.ts`; crea `apps/shop/src/components/CartNavLink.astro`.
   - Hace (D12): `NAV_LINKS` suma `{ label: 'Carrito', href: '/carrito', icon: 'bag' }` entre Catálogo y Contacto. `CartNavLink` muestra «Carrito» con una insignia con `Astro.locals.cartCount`, y su nombre accesible es «Carrito, 1 par» con 1 y «Carrito, N pares» con otro número (también con 0). `isActive` marca `/carrito` y `/pedido/…` como Carrito. La barra inferior queda con 5 pestañas.
   - Pruebas: SC «Count in the navigation» y SC «One pair in the navigation» en `index.test.ts` con `locals: testLocals({ cartCount: 2 })` y `testLocals({ cartCount: 1 })`; SCP «Primary actions within reach» (la barra inferior tiene 5 enlaces en ese orden); `isActive('/pedido/abc')` marca Carrito.

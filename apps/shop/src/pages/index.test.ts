@@ -5,7 +5,7 @@ import { FALLBACK_SETTINGS, settingsStore, type StoreSettings } from '../lib/set
 import { card, page, stubApi } from '../test/api-stub';
 import Contacto from './contacto.astro';
 import Index from './index.astro';
-import { testLocals } from '../test/locals';
+import { testLocals, type TestLocals } from '../test/locals';
 
 const LOGO = '0a1b2c3d-0000-4000-8000-000000000001';
 
@@ -31,8 +31,8 @@ const withApi = (over: Partial<StoreSettings> = {}) => {
   stubApi({ settings, list: page([card()]) });
 };
 
-const render = async (page: typeof Index) =>
-  (await AstroContainer.create()).renderToString(page, { locals: testLocals() });
+const render = async (page: typeof Index, over: Partial<TestLocals> = {}) =>
+  (await AstroContainer.create()).renderToString(page, { locals: testLocals(over) });
 
 beforeEach(() => {
   settingsStore.reset();
@@ -212,5 +212,35 @@ describe('esqueleto de la tienda', () => {
     expect(html).toContain('bg-neutral-950');
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('+591 7123 4567');
+  });
+});
+
+const bottomNav = (html: string): string =>
+  html.slice(
+    html.indexOf('aria-label="Navegación inferior"'),
+    html.indexOf('</nav>', html.indexOf('Navegación inferior'))
+  );
+
+describe('carrito en la navegación', () => {
+  it('SC Count in the navigation: cabecera y barra inferior muestran Carrito con un 2', async () => {
+    withApi({ contact: { whatsapp: '59171234567', address: '', pickupHours: '', mapUrl: null } });
+    const html = await render(Index, { cartCount: 2 });
+    expect(html.match(/aria-label="Carrito, 2 pares"/g)).toHaveLength(2);
+    expect(html.match(/rounded-full bg-brand px-1\.5[^>]*>2<\/span>/g)).toHaveLength(2);
+  });
+
+  it('SC One pair in the navigation: el nombre accesible va en singular', async () => {
+    withApi();
+    const html = await render(Index, { cartCount: 1 });
+    expect(html).toContain('aria-label="Carrito, 1 par"');
+    expect(html).not.toContain('Carrito, 1 pares');
+  });
+
+  it('SCP Primary actions within reach: 5 pestañas en su orden', async () => {
+    withApi({ contact: { whatsapp: '59171234567', address: '', pickupHours: '', mapUrl: null } });
+    const tabs = bottomNav(await render(Index));
+    const labels = [...tabs.matchAll(/<span>([^<]+)<\/span>/g)].map((match) => match[1]);
+    expect(labels).toEqual(['Inicio', 'Catálogo', 'Carrito', 'Contacto', 'WhatsApp']);
+    expect(tabs.match(/<a /g)).toHaveLength(5);
   });
 });
