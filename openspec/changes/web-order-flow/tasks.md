@@ -83,7 +83,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test src/orders/infrastructure/http/public-order-read-throttler.guard.spec.ts`; 2) el cierre de la tarea.
   - Depende de: 2.2.
 
-- [ ] 2.5 [application] `holdSeconds` y `webHoldPairsLimit` en la configuración del pedido.
+- [x] 2.5 [application] `holdSeconds` y `webHoldPairsLimit` en la configuración del pedido.
   - Archivos: modifica `services/api/src/orders/application/ports/order-settings.ts`, `services/api/src/orders/orders.module.ts` (la fábrica de `ORDER_SETTINGS`), `services/api/test/orders/orders-wiring.e2e-spec.ts` y los once literales de `OrderSettings` en pruebas: `services/api/src/orders/application/use-cases/cancel-get-order.use-case.spec.ts`, `confirm-payment-races.use-case.spec.ts`, `confirm-payment.use-case.spec.ts`, `issue-cart.use-case.spec.ts`, `order-results-whitelist.spec.ts`, `place-order.use-case.spec.ts`, `read-cart.use-case.spec.ts`, `reconcile-open-orders.use-case.spec.ts` y `reconcile-order.use-case.spec.ts` (todos en `services/api/src/orders/application/use-cases/`), `services/api/src/orders/infrastructure/events/reservation-events.subscriber.spec.ts` y `services/api/src/orders/infrastructure/settle/polling-settle-waiter.spec.ts`.
   - Hace (D6, D4): `holdSeconds: number` (de `RESERVATION_TTL_SECONDS`) y `webHoldPairsLimit: number` (de `WEB_HOLD_PAIRS_LIMIT`). En las pruebas, los literales suman `holdSeconds: 1800` y `webHoldPairsLimit: 200`.
   - Pruebas: `orders-wiring.e2e-spec.ts` suma un caso: con `startApp({ env: { RESERVATION_TTL_SECONDS: '900', ORDER_RESERVING_TIMEOUT_SECONDS: '5', WEB_HOLD_PAIRS_LIMIT: '50' } })`, `app.get(ORDER_SETTINGS)` trae `holdSeconds` 900 y `webHoldPairsLimit` 50.

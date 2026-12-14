@@ -41,6 +41,8 @@ const orderSettings = (config: ConfigService<Env, true>): OrderSettings => ({
   cartMaxLines: config.get('CART_MAX_LINES', { infer: true }),
   cartMaxUnits: config.get('CART_MAX_UNITS', { infer: true }),
   cartTtlSeconds: config.get('CART_TTL_SECONDS', { infer: true }),
+  holdSeconds: config.get('RESERVATION_TTL_SECONDS', { infer: true }),
+  webHoldPairsLimit: config.get('WEB_HOLD_PAIRS_LIMIT', { infer: true }),
 });
 
 const USE_CASES = [

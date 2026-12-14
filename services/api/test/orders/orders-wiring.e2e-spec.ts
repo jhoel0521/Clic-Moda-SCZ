@@ -73,7 +73,17 @@ function providersCases(): void {
         cartMaxUnits: 10,
         cartTtlSeconds: 86400,
       },
+      ...{ holdSeconds: 1800, webHoldPairsLimit: 200 },
     });
+  });
+}
+
+function settingsCases(): void {
+  it('ORDER_SETTINGS toma holdSeconds y webHoldPairsLimit de la configuración', async () => {
+    const env = { RESERVATION_TTL_SECONDS: '900', ORDER_RESERVING_TIMEOUT_SECONDS: '5' };
+    app = await startApp({ env: { ...env, WEB_HOLD_PAIRS_LIMIT: '50' } });
+
+    expect(app.get(ORDER_SETTINGS)).toMatchObject({ holdSeconds: 900, webHoldPairsLimit: 50 });
   });
 }
 
@@ -224,6 +234,7 @@ function reconcilerCases(): void {
 
 describe('Cableado de pedidos', () => {
   describe('proveedores y exportaciones', providersCases);
+  describe('valores de configuración', settingsCases);
   describe('espera al crear', placeCases);
   describe('espera al confirmar', confirmCases);
   describe('conciliación apagada', sweepOffCases);

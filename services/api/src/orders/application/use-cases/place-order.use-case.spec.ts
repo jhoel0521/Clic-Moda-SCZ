@@ -29,6 +29,7 @@ import { PlaceOrderUseCase } from './place-order.use-case.js';
 const SETTINGS: OrderSettings = {
   ...{ maxPairsPerCustomer: 2, settleWaitMs: 5000, settlePollMs: 100 },
   ...{ reservingTimeoutSeconds: 120, cartMaxLines: 10, cartMaxUnits: 10, cartTtlSeconds: 86400 },
+  ...{ holdSeconds: 1800, webHoldPairsLimit: 200 },
 };
 const PHONE = '+59170000001';
 
