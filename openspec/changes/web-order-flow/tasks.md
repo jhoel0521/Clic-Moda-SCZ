@@ -207,7 +207,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test src/orders/application/support/public-order.spec.ts`; 2) el cierre de la tarea.
   - Depende de: 1.5 y 5.1.
 
-- [ ] 5.3 [application] `PlaceWebOrderUseCase`.
+- [x] 5.3 [application] `PlaceWebOrderUseCase`.
   - Archivos: crea `services/api/src/orders/application/dtos/web-order.dtos.ts` (`PlaceWebOrderCommand`), `services/api/src/orders/application/use-cases/place-web-order.use-case.ts` y `services/api/src/orders/application/use-cases/place-web-order.use-case.spec.ts`.
   - Hace (D3), con `PlaceWebOrderCommand = { customer: { phone: string; name: string | null }; lines: { sku: string; units: number }[]; deliveryMode: string; ref: string | null; idempotencyKey: string | null }`, cinco funciones privadas en este orden:
     1. `cleanName`: quita los caracteres de control (`\p{Cc}`) salvo los saltos de línea, quita los de dirección (`‎`, `‏`, `‪` a `‮`, `⁦` a `⁩`), cambia cada salto de línea por un espacio, junta los espacios seguidos y recorta. Nulo, vacío o de más de 80 caracteres lanza `FieldValidationError` en `customer.name` («Escribe tu nombre (hasta 80 caracteres)»).
