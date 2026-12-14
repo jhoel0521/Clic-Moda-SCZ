@@ -2,6 +2,7 @@ import { experimental_AstroContainer as AstroContainer } from 'astro/container';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { card, page, stubApi, type ApiWorld, withWhatsapp } from '../test/api-stub';
 import Catalogo from './catalogo.astro';
+import { testLocals } from '../test/locals';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -11,7 +12,7 @@ const run = async (world: ApiWorld, query = '') => {
   const container = await AstroContainer.create();
   return container.renderToResponse(Catalogo, {
     request: new Request(`https://tienda.test/catalogo${query}`),
-    locals: { ref: null },
+    locals: testLocals(),
   });
 };
 const html = async (world: ApiWorld, query = '') => (await run(world, query)).text();

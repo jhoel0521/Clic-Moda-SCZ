@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { detail, stubApi, withWhatsapp } from '../test/api-stub';
 import type { Product } from '../lib/catalog';
 import Product_ from './p/[slug].astro';
+import { testLocals } from '../test/locals';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -13,7 +14,7 @@ const run = async (query = '', ref: string | null = null) => {
   return container.renderToResponse(Product_, {
     params: { slug: 'bota-andes' },
     request,
-    locals: { ref },
+    locals: testLocals({ ref }),
   });
 };
 const html = async (query = '', ref: string | null = null) => (await run(query, ref)).text();

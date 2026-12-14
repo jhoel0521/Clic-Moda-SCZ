@@ -7,6 +7,7 @@ import Catalogo from './catalogo.astro';
 import Contacto from './contacto.astro';
 import Index from './index.astro';
 import Producto from './p/[slug].astro';
+import { testLocals } from '../test/locals';
 
 const settings: StoreSettings = {
   ...FALLBACK_SETTINGS,
@@ -30,7 +31,7 @@ const footerOf = async (component: unknown, params?: Record<string, string>): Pr
   const html = await container.renderToString(component as typeof Index, {
     params,
     request: new Request('https://tienda.test/'),
-    locals: { ref: null },
+    locals: testLocals(),
   });
   return html.slice(html.indexOf('<footer'), html.indexOf('</footer>'));
 };
@@ -84,7 +85,7 @@ describe('portada: cómo comprar', () => {
   it('cierra con los pasos de compra y el botón de WhatsApp', async () => {
     const container = await AstroContainer.create();
 
-    const html = await container.renderToString(Index);
+    const html = await container.renderToString(Index, { locals: testLocals() });
 
     expect(html).toContain('id="como-comprar"');
     expect(html).toContain('Elige tu modelo, talla y color.');

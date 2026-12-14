@@ -1,4 +1,6 @@
 import { defineMiddleware } from 'astro:middleware';
+import { CART_COOKIE, cartPairs, readCart } from './lib/cart';
+import { clientIp } from './lib/client-ip';
 import { REF_COOKIE, resolveRef } from './lib/ref';
 
 // Recuerda el código `ref` del enlace en una cookie de SESIÓN (sin fecha de vencimiento, solo servidor, sin
@@ -14,5 +16,10 @@ export const onRequest = defineMiddleware((context, next) => {
     });
   }
   context.locals.ref = ref;
+  context.locals.clientIp = clientIp(
+    context.request.headers.get('x-forwarded-for'),
+    () => context.clientAddress
+  );
+  context.locals.cartCount = cartPairs(readCart(context.cookies.get(CART_COOKIE)?.value));
   return next();
 });

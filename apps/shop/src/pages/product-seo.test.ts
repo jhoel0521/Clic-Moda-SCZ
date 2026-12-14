@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Product } from '../lib/catalog';
 import { detail, stubApi, withWhatsapp } from '../test/api-stub';
 import Product_ from './p/[slug].astro';
+import { testLocals } from '../test/locals';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -10,7 +11,7 @@ const html = async (query = '', slug = 'bota-andes') => {
   const container = await AstroContainer.create();
   const request = new Request(`https://tienda.test/p/${slug}${query}`);
   return (
-    await container.renderToResponse(Product_, { params: { slug }, request, locals: { ref: null } })
+    await container.renderToResponse(Product_, { params: { slug }, request, locals: testLocals() })
   ).text();
 };
 const world = (product: Product | null | Error) => stubApi({ settings: withWhatsapp(), product });
@@ -86,7 +87,7 @@ describe('detalle: errores', () => {
     const response = await container.renderToResponse(Product_, {
       params: { slug: 'nada' },
       request,
-      locals: { ref: null },
+      locals: testLocals(),
     });
 
     expect(response.status).toBe(404);
@@ -103,7 +104,7 @@ describe('product-seo (2)', () => {
     const response = await container.renderToResponse(Product_, {
       params: { slug: 'bota-andes' },
       request,
-      locals: { ref: null },
+      locals: testLocals(),
     });
 
     expect(response.status).toBe(503);

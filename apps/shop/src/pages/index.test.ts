@@ -5,6 +5,7 @@ import { FALLBACK_SETTINGS, settingsStore, type StoreSettings } from '../lib/set
 import { card, page, stubApi } from '../test/api-stub';
 import Contacto from './contacto.astro';
 import Index from './index.astro';
+import { testLocals } from '../test/locals';
 
 const LOGO = '0a1b2c3d-0000-4000-8000-000000000001';
 
@@ -30,7 +31,8 @@ const withApi = (over: Partial<StoreSettings> = {}) => {
   stubApi({ settings, list: page([card()]) });
 };
 
-const render = async (page: typeof Index) => (await AstroContainer.create()).renderToString(page);
+const render = async (page: typeof Index) =>
+  (await AstroContainer.create()).renderToString(page, { locals: testLocals() });
 
 beforeEach(() => {
   settingsStore.reset();
