@@ -302,7 +302,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/checkout-rules-api.e2e-spec.ts`; 2) `pnpm --dir services/api test:e2e test/orders/orders-wiring.e2e-spec.ts`; 3) el cierre de la tarea.
   - Depende de: 5.5.
 
-- [ ] 6.8 [infrastructure] Límites por IP de los pedidos web.
+- [x] 6.8 [infrastructure] Límites por IP de los pedidos web.
   - Archivos: crea `services/api/test/orders/public-orders-limit.e2e-spec.ts`.
   - Hace: arranca con `startApp({ env: { WEB_ORDER_LIMIT: '6', WEB_ORDER_WINDOW_SECONDS: '600', TRUST_PROXY: 'loopback' } })` y stock suficiente para 8 pedidos de teléfonos distintos. Para el aviso, espía `Logger.prototype.warn` con `vi.spyOn` (o el equivalente del ejecutor de pruebas de la API).
   - Pruebas: WC «Seventh order in the window» (7 pedidos con `X-Forwarded-For: 203.0.113.1`: el séptimo recibe 429 y `SELECT count(*) FROM orders` vale 6); WC «Different IPs» (el pedido con `X-Forwarded-For: 203.0.113.2` no recibe 429); WC «Separate quotas» (con el cupo de `203.0.113.1` agotado, `POST /public/carts` con esa IP responde 201 y `POST /auth/login` no responde 429); WC «Order without the customer IP» (7 pedidos sin `X-Forwarded-For`: ninguno 429 y 7 avisos).
