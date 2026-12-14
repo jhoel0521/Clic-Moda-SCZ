@@ -238,7 +238,7 @@ interface ActionsProps {
 function Actions({ order, phase, onAsk }: ActionsProps) {
   if (!ACTIONABLE.includes(order.status) || phase === 'confirming' || phase === 'slow') return null;
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-4">
       <Button block onClick={() => onAsk('confirm-payment')}>
         Confirmar pago
       </Button>

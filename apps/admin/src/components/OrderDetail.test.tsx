@@ -229,3 +229,13 @@ it('Detalle: línea sin descripción — muestra solo las unidades, sin «null»
   expect(await screen.findByText('1 par')).toBeInTheDocument();
   expect(screen.queryByText(/null/)).not.toBeInTheDocument();
 });
+
+it('Detalle: «Confirmar pago» y «Cancelar pedido» quedan separados por al menos 16 px (gap-4)', async () => {
+  fakeApi({ 'GET orders/o12': raw() });
+  detail();
+
+  const confirm = await screen.findByRole('button', { name: 'Confirmar pago' });
+
+  expect(confirm.parentElement).toHaveClass('gap-4');
+  expect(confirm.parentElement).toContainElement(screen.getByRole('button', { name: 'Cancelar pedido' }));
+});
