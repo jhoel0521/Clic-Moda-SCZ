@@ -8,6 +8,7 @@ import {
   OrderIdempotencyConflictError,
   OrderNotFoundError,
   PairLimitExceededError,
+  WebHoldLimitReachedError,
 } from '../domain/errors/order.errors.js';
 import type { CartsRepository } from '../domain/carts.repository.port.js';
 import type { OrdersRepository } from '../domain/orders.repository.port.js';
@@ -66,6 +67,7 @@ interface CreateSpec {
   key?: string;
   content?: string;
   pairLimit?: number | null;
+  webHoldLimit?: number | null;
   cartCode?: CartCode | null;
 }
 
@@ -73,7 +75,10 @@ interface CreateSpec {
 function createWith(world: OrdersWorld, order: Order, spec: CreateSpec = {}) {
   const key = spec.key ?? newKey();
   const idempotency = { key, requestHash: hashOf(spec.content ?? key) };
-  const guard = { idempotency, pairLimit: spec.pairLimit ?? null, cartCode: spec.cartCode ?? null };
+  const guard = {
+    ...{ idempotency, pairLimit: spec.pairLimit ?? null },
+    ...{ webHoldLimit: spec.webHoldLimit ?? null, cartCode: spec.cartCode ?? null },
+  };
   return world.orders.create(order, guard, NOW);
 }
 
@@ -417,6 +422,84 @@ function codeAndCapCases(make: Factory): void {
   });
 }
 
+// Un pedido WEB de `units` pares con el tope global dado: el pedido y la promesa de crearlo.
+async function webCreate(world: OrdersWorld, units: number, spec: CreateSpec) {
+  const customerId = await world.newCustomer();
+  const order = await placed(world, { customerId, units, source: 'WEB' });
+  return { order, result: createWith(world, order, spec) };
+}
+
+function webHoldRejectCases(make: Factory): void {
+  it('WC «Global limit reached»: con 4 pares WEB RESERVED y tope 4, uno más se rechaza', async () => {
+    const world = await make();
+    await seeded(world, 'RESERVED', {
+      customerId: await world.newCustomer(),
+      units: 4,
+      source: 'WEB',
+    });
+    const { order, result } = await webCreate(world, 1, { webHoldLimit: 4 });
+
+    await expect(result).rejects.toBeInstanceOf(WebHoldLimitReachedError);
+    expect(await exists(world, order)).toBe(false);
+  });
+
+  it('webHoldLimit nulo no cuenta', async () => {
+    const world = await make();
+    await seeded(world, 'RESERVED', {
+      customerId: await world.newCustomer(),
+      units: 9,
+      source: 'WEB',
+    });
+    const { order, result } = await webCreate(world, 5, {});
+
+    expect((await result).order.id).toBe(order.id);
+  });
+}
+
+function webHoldCountCases(make: Factory): void {
+  it('WC «Other orders do not count»: solo cuentan los WEB en RESERVING o RESERVED', async () => {
+    const world = await make();
+    await seeded(world, 'PAID', { customerId: await world.newCustomer(), units: 2, source: 'WEB' });
+    await seeded(world, 'RESERVED', {
+      customerId: await world.newCustomer(),
+      units: 2,
+      source: 'STAFF',
+    });
+    await seeded(world, 'RESERVED', {
+      customerId: await world.newCustomer(),
+      units: 2,
+      source: 'WEB',
+    });
+    const { order, result } = await webCreate(world, 2, { webHoldLimit: 4 });
+
+    expect((await result).order.id).toBe(order.id);
+  });
+}
+
+function webHoldReplayCases(make: Factory): void {
+  it('WC «Retry while the limit is full»: la misma clave y huella devuelven el pedido', async () => {
+    const world = await make();
+    const spec = { key: 'clave-repetida-web', webHoldLimit: 4 };
+    const first = await webCreate(world, 1, spec);
+    await first.result;
+    await seeded(world, 'RESERVED', {
+      customerId: await world.newCustomer(),
+      units: 3,
+      source: 'WEB',
+    });
+    const again = await webCreate(world, 1, spec);
+
+    const replay = await again.result;
+    expect([replay.replayed, replay.order.id]).toEqual([true, first.order.id]);
+  });
+}
+
+function webHoldCases(make: Factory): void {
+  webHoldRejectCases(make);
+  webHoldCountCases(make);
+  webHoldReplayCases(make);
+}
+
 function cartCases(make: Factory): void {
   replayCartCases(make);
   consumeCases(make);
@@ -424,10 +507,11 @@ function cartCases(make: Factory): void {
   codeAndCapCases(make);
 }
 
-// Contrato de las guardas de `create` (D8): el tope de pares y el código del carrito.
+// Contrato de las guardas de `create` (D8): el tope de pares, el tope global de la web y el código.
 export function ordersGuardContract(label: string, make: Factory): void {
   describe(`OrdersRepository, guardas de creación (${label})`, () => {
     capCases(make);
+    webHoldCases(make);
     cartCases(make);
   });
 }

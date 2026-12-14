@@ -7,15 +7,22 @@ import { ReservationId, VariantId } from '../../src/inventory/domain/value-objec
 import { HolderRef } from '../../src/inventory/domain/value-objects/reservation-values.js';
 import type { PlaceOrderCommand } from '../../src/orders/application/dtos/order.dtos.js';
 import { CATALOG_PRICING } from '../../src/orders/application/ports/catalog-pricing.port.js';
+import { ORDER_DESK_READER } from '../../src/orders/domain/order-desk.reader.port.js';
+import { LINE_DESCRIPTIONS } from '../../src/orders/application/ports/line-descriptions.port.js';
 import { CUSTOMER_DIRECTORY } from '../../src/orders/application/ports/customer-directory.port.js';
 import { ORDER_RESERVATIONS } from '../../src/orders/application/ports/order-reservations.port.js';
 import { ORDER_SETTINGS } from '../../src/orders/application/ports/order-settings.js';
 import { SETTLE_WAITER } from '../../src/orders/application/ports/settle-waiter.port.js';
 import { CancelOrderUseCase } from '../../src/orders/application/use-cases/cancel-order.use-case.js';
 import { ConfirmPaymentUseCase } from '../../src/orders/application/use-cases/confirm-payment.use-case.js';
+import { DescribeOrderLinesUseCase } from '../../src/orders/application/use-cases/describe-order-lines.use-case.js';
 import { GetOrderContactUseCase } from '../../src/orders/application/use-cases/get-order-contact.use-case.js';
 import { GetOrderUseCase } from '../../src/orders/application/use-cases/get-order.use-case.js';
 import { IssueCartUseCase } from '../../src/orders/application/use-cases/issue-cart.use-case.js';
+import { ListOrdersUseCase } from '../../src/orders/application/use-cases/list-orders.use-case.js';
+import { PlaceWebOrderUseCase } from '../../src/orders/application/use-cases/place-web-order.use-case.js';
+import { GetCheckoutRulesUseCase } from '../../src/orders/application/use-cases/get-checkout-rules.use-case.js';
+import { GetPublicOrderUseCase } from '../../src/orders/application/use-cases/get-public-order.use-case.js';
 import { PlaceOrderUseCase } from '../../src/orders/application/use-cases/place-order.use-case.js';
 import { ReadCartUseCase } from '../../src/orders/application/use-cases/read-cart.use-case.js';
 import { ReconcileOpenOrdersUseCase } from '../../src/orders/application/use-cases/reconcile-open-orders.use-case.js';
@@ -41,18 +48,20 @@ afterEach(async () => {
 const USE_CASES = [
   ...[PlaceOrderUseCase, ConfirmPaymentUseCase, CancelOrderUseCase, ReconcileOrderUseCase],
   ...[ReconcileOpenOrdersUseCase, GetOrderUseCase, GetOrderContactUseCase, IssueCartUseCase],
-  ReadCartUseCase,
+  ...[ReadCartUseCase, DescribeOrderLinesUseCase, ListOrdersUseCase],
+  ...[PlaceWebOrderUseCase, GetPublicOrderUseCase, GetCheckoutRulesUseCase],
 ];
 
 const TOKENS = [
   ...[ORDERS_REPOSITORY, CARTS_REPOSITORY, CATALOG_PRICING, ORDER_RESERVATIONS],
-  ...[CUSTOMER_DIRECTORY, ORDER_SETTINGS, SETTLE_WAITER],
+  ...[CUSTOMER_DIRECTORY, ORDER_SETTINGS, SETTLE_WAITER, LINE_DESCRIPTIONS],
+  ORDER_DESK_READER,
 ];
 
 const EXPORTED = [PlaceOrderUseCase, ConfirmPaymentUseCase, GetOrderUseCase, ReadCartUseCase];
 
 function providersCases(): void {
-  it('app.get resuelve los nueve casos de uso y todos los tokens de orders', async () => {
+  it('app.get resuelve los casos de uso y todos los tokens de orders', async () => {
     app = await startApp();
     for (const token of [...USE_CASES, ...TOKENS]) expect(app.get(token)).toBeDefined();
   });
@@ -73,7 +82,17 @@ function providersCases(): void {
         cartMaxUnits: 10,
         cartTtlSeconds: 86400,
       },
+      ...{ holdSeconds: 1800, webHoldPairsLimit: 200 },
     });
+  });
+}
+
+function settingsCases(): void {
+  it('ORDER_SETTINGS toma holdSeconds y webHoldPairsLimit de la configuración', async () => {
+    const env = { RESERVATION_TTL_SECONDS: '900', ORDER_RESERVING_TIMEOUT_SECONDS: '5' };
+    app = await startApp({ env: { ...env, WEB_HOLD_PAIRS_LIMIT: '50' } });
+
+    expect(app.get(ORDER_SETTINGS)).toMatchObject({ holdSeconds: 900, webHoldPairsLimit: 50 });
   });
 }
 
@@ -224,6 +243,7 @@ function reconcilerCases(): void {
 
 describe('Cableado de pedidos', () => {
   describe('proveedores y exportaciones', providersCases);
+  describe('valores de configuración', settingsCases);
   describe('espera al crear', placeCases);
   describe('espera al confirmar', confirmCases);
   describe('conciliación apagada', sweepOffCases);

@@ -68,10 +68,45 @@ function priceCases(make: Factory): void {
   });
 }
 
+// El SKU de una variante sembrada se lee con `price`, porque `addVariant` devuelve solo el id.
+async function skuOf(world: PricingWorld, id: string): Promise<string> {
+  return (await world.pricing.price([id])).get(id)?.sku ?? '';
+}
+
+function skuCases(make: Factory): void {
+  it('resuelve un SKU escrito con otras mayúsculas', async () => {
+    const world = await make();
+    const id = await world.addVariant({ priceCents: PRICE });
+    const sku = await skuOf(world, id);
+    const found = await world.pricing.variantIdsBySku([` ${sku.toUpperCase()} `]);
+
+    expect(found.get(sku.toLowerCase())).toBe(id);
+  });
+
+  it('resuelve una variante inactiva y una de producto inactivo', async () => {
+    const world = await make();
+    const inactive = await world.addVariant({ priceCents: PRICE, variantActive: false });
+    const hidden = await world.addVariant({ priceCents: PRICE, productPublished: false });
+    const skus = [await skuOf(world, inactive), await skuOf(world, hidden)];
+    const found = await world.pricing.variantIdsBySku(skus);
+
+    expect([...found.values()].sort()).toEqual([inactive, hidden].sort());
+  });
+
+  it('un SKU desconocido no está en el mapa y una lista vacía da un mapa vacío', async () => {
+    const world = await make();
+    const found = await world.pricing.variantIdsBySku(['no-existe-sku']);
+
+    expect(found.size).toBe(0);
+    expect((await world.pricing.variantIdsBySku([])).size).toBe(0);
+  });
+}
+
 // Contrato del puerto CatalogPricingPort: lo cumplen el fake y `SqlCatalogPricing` con Postgres.
 export function catalogPricingContract(label: string, make: Factory): void {
   describe(`CatalogPricingPort (${label})`, () => {
     publishedCases(make);
     priceCases(make);
+    skuCases(make);
   });
 }

@@ -25,6 +25,14 @@ export class PairLimitExceededError extends ConflictError {
   }
 }
 
+export class WebHoldLimitReachedError extends ConflictError {
+  readonly code: string = 'WEB_HOLD_LIMIT_REACHED';
+
+  constructor() {
+    super('Hay demasiados pares apartados sin pago desde la web');
+  }
+}
+
 export class CartCodeConsumedError extends ConflictError {
   readonly code: string = 'CART_CODE_CONSUMED';
 
@@ -85,5 +93,17 @@ export class CartCodeUnavailableError extends DomainError {
 export class InvalidCartCodeError extends ValidationError {
   constructor() {
     super('El código del carrito debe tener 8 caracteres');
+  }
+}
+
+export class InvalidOrderNumberError extends ValidationError {
+  constructor() {
+    super('El número del pedido debe ser un entero de 1 o más');
+  }
+}
+
+export class InvalidDeskQueryError extends ValidationError {
+  constructor() {
+    super('La búsqueda debe tener de 1 a 60 caracteres');
   }
 }

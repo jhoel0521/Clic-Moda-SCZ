@@ -30,6 +30,9 @@ const PRICE = `
   LEFT JOIN stock_levels s ON s.variant_id = v.id
   WHERE v.id = ANY($1::uuid[])`;
 
+const VARIANT_IDS_BY_SKU = `
+  SELECT lower(v.sku) AS sku, v.id FROM product_variants v WHERE lower(v.sku) = ANY($1::text[])`;
+
 const toPricing = (row: PricingRow): VariantPricing => ({
   variantId: row.id,
   sku: row.sku,
@@ -51,5 +54,15 @@ export class SqlCatalogPricing implements CatalogPricingPort {
     const ids = variantIds.filter((id) => UUID_FORMAT.test(id));
     const rows: PricingRow[] = await this.dataSource.query(PRICE, [ids]);
     return new Map(rows.map((row) => [row.id, toPricing(row)]));
+  }
+
+  // Una sola consulta; no filtra por activo ni por publicado. Lista vacía: mapa vacío sin consultar.
+  async variantIdsBySku(skus: string[]): Promise<Map<string, string>> {
+    const keys = skus.map((sku) => sku.trim().toLowerCase());
+    if (keys.length === 0) return new Map();
+    const rows: { sku: string; id: string }[] = await this.dataSource.query(VARIANT_IDS_BY_SKU, [
+      keys,
+    ]);
+    return new Map(rows.map((row) => [row.sku, row.id]));
   }
 }

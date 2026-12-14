@@ -18,6 +18,8 @@ export interface VariantPricing {
 export interface CatalogPricingPort {
   // Solo trae las variantes que existen: un id desconocido no está en el mapa.
   price(variantIds: string[]): Promise<Map<string, VariantPricing>>;
+  // El id de toda variante que exista, activa o no, publicada o no. La clave es el SKU en minúsculas.
+  variantIdsBySku(skus: string[]): Promise<Map<string, string>>;
 }
 
 export const CATALOG_PRICING = Symbol('CatalogPricingPort');

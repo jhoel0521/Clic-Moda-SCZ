@@ -6,6 +6,7 @@ import {
   OrderIdempotencyConflictError,
   OrderNotFoundError,
   PairLimitExceededError,
+  WebHoldLimitReachedError,
 } from '../domain/errors/order.errors.js';
 import type { CreateGuard, OrdersRepository } from '../domain/orders.repository.port.js';
 import type { CartCode } from '../domain/value-objects/cart-code.vo.js';
@@ -43,6 +44,7 @@ export class InMemoryOrdersRepository implements OrdersRepository {
     const known = this.store.idempotency.get(key);
     if (known) return this.replay(known, requestHash);
     if (guard.pairLimit !== null) this.checkPairLimit(order, guard.pairLimit);
+    if (guard.webHoldLimit !== null) this.checkWebHold(order, guard.webHoldLimit);
     if (guard.cartCode) this.consumeCode(guard.cartCode, order.id, now);
     order.assignNumber(this.store.nextNumber());
     this.save(order);
@@ -115,6 +117,16 @@ export class InMemoryOrdersRepository implements OrdersRepository {
       .filter((other) => (OPEN_STATUSES as readonly string[]).includes(other.status))
       .reduce((total, other) => total + units(other), 0);
     if (held + units(order) > limit) throw new PairLimitExceededError();
+  }
+
+  // Pares de pedidos WEB en RESERVING o RESERVED, más los del nuevo, contra el tope global (D4).
+  private checkWebHold(order: Order, limit: number): void {
+    const units = (list: Order) => list.lines.reduce((total, line) => total + line.units, 0);
+    const held = [...this.store.orders.values()]
+      .filter((other) => other.source === 'WEB')
+      .filter((other) => other.status === 'RESERVING' || other.status === 'RESERVED')
+      .reduce((total, other) => total + units(other), 0);
+    if (held + units(order) > limit) throw new WebHoldLimitReachedError();
   }
 
   // Un código consumido o vencido (`expires_at <= now`) o inexistente lanza su error.
