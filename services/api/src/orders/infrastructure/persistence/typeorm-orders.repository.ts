@@ -13,6 +13,7 @@ import {
   OrderIdempotencyConflictError,
   OrderNotFoundError,
   PairLimitExceededError,
+  WebHoldLimitReachedError,
 } from '../../domain/errors/order.errors.js';
 import type { CreateGuard, OrdersRepository } from '../../domain/orders.repository.port.js';
 import type { CartCode } from '../../domain/value-objects/cart-code.vo.js';
@@ -68,6 +69,9 @@ const SELECT_BY_KEY = `SELECT ${ORDER_COLUMNS} FROM orders WHERE idempotency_key
 const HELD_UNITS = `
   SELECT COALESCE(SUM(l.units), 0)::int AS units FROM order_lines l JOIN orders o ON o.id = l.order_id
   WHERE o.customer_id = $1 AND o.status IN ('RESERVING','RESERVED','CONFIRMING')`;
+const WEB_HELD_UNITS = `
+  SELECT COALESCE(SUM(l.units), 0)::int AS units FROM order_lines l JOIN orders o ON o.id = l.order_id
+  WHERE o.source = 'WEB' AND o.status IN ('RESERVING','RESERVED')`;
 const CONSUME_CODE = `
   UPDATE carts SET consumed_at = $2, order_id = $3
   WHERE code = $1 AND consumed_at IS NULL AND expires_at > $2`;
@@ -114,7 +118,7 @@ export class TypeOrmOrdersRepository implements OrdersRepository {
     private readonly outbox: EventOutbox
   ) {}
 
-  // Todo en una transacción, en el orden de D8: la clave, el tope, el código y el guardado. El índice
+  // Todo en una transacción, en el orden de D8: la clave, el tope, el tope global de la web, el código y el guardado. El índice
   // único de la clave es solo una red: si dispara, la transacción se deshace y el error sale tal cual.
   async create(order: Order, guard: CreateGuard, now: Date): Promise<Created> {
     return this.dataSource.transaction(async (manager): Promise<Created> => {
@@ -123,6 +127,7 @@ export class TypeOrmOrdersRepository implements OrdersRepository {
       const known = await this.findByKey(manager, key, requestHash);
       if (known) return { order: known, replayed: true };
       if (guard.pairLimit !== null) await this.checkPairLimit(manager, order, guard.pairLimit);
+      if (guard.webHoldLimit !== null) await this.checkWebHold(manager, order, guard.webHoldLimit);
       if (guard.cartCode) await this.consumeCode(manager, guard.cartCode, order.id, now);
       await this.insertOrder(manager, order, guard);
       await this.insertLines(manager, order);
@@ -186,6 +191,14 @@ export class TypeOrmOrdersRepository implements OrdersRepository {
     const rows: { units: number }[] = await manager.query(HELD_UNITS, [order.customerId]);
     const wanted = order.lines.reduce((total, line) => total + line.units, 0);
     if (rows[0].units + wanted > limit) throw new PairLimitExceededError();
+  }
+
+  // Tope global de la web (D4): sin candado, es un tope blando. Cuenta los pares de pedidos WEB en
+  // RESERVING o RESERVED más los del pedido nuevo.
+  private async checkWebHold(manager: EntityManager, order: Order, limit: number) {
+    const rows: { units: number }[] = await manager.query(WEB_HELD_UNITS);
+    const wanted = order.lines.reduce((total, line) => total + line.units, 0);
+    if (rows[0].units + wanted > limit) throw new WebHoldLimitReachedError();
   }
 
   // Paso 3: consume el código solo si sigue vigente; si no, lee por qué y lanza su error.

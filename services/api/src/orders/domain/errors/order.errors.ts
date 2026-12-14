@@ -25,6 +25,14 @@ export class PairLimitExceededError extends ConflictError {
   }
 }
 
+export class WebHoldLimitReachedError extends ConflictError {
+  readonly code: string = 'WEB_HOLD_LIMIT_REACHED';
+
+  constructor() {
+    super('Hay demasiados pares apartados sin pago desde la web');
+  }
+}
+
 export class CartCodeConsumedError extends ConflictError {
   readonly code: string = 'CART_CODE_CONSUMED';
 

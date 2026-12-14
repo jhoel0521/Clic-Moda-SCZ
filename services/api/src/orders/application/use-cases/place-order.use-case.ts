@@ -138,6 +138,7 @@ export class PlaceOrderUseCase implements UseCase<PlaceOrderCommand, PlaceOrderR
     const guard = {
       idempotency: { key: command.idempotencyKey as string, requestHash: requestHashOf(command) },
       pairLimit: command.source === 'STAFF' ? null : this.settings.maxPairsPerCustomer,
+      webHoldLimit: null,
       cartCode: source.cartCode,
     };
     return this.orders.create(order, guard, now);

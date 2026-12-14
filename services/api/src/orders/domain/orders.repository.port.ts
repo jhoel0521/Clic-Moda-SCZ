@@ -2,10 +2,12 @@ import type { Order } from './entities/order.entity.js';
 import type { CartCode } from './value-objects/cart-code.vo.js';
 
 // Lo que `create` comprueba bajo su candado, en este orden (D8): la clave de idempotencia, el tope de
-// pares por teléfono (nulo para el origen `STAFF`) y el código del carrito (si lo hay).
+// pares por teléfono (nulo para el origen `STAFF`), el tope global de la web y el código del carrito (si lo hay).
 export interface CreateGuard {
   idempotency: { key: string; requestHash: string };
   pairLimit: number | null;
+  // Tope global de pares apartados sin pago por pedidos WEB (D4); nulo si no se revisa.
+  webHoldLimit: number | null;
   cartCode: CartCode | null;
 }
 
