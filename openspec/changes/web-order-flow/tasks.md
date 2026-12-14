@@ -424,7 +424,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir apps/shop test src/pages/product-page.test.ts src/scripts/picker.test.ts`; 2) el cierre de la tarea.
   - Depende de: 8.3 y 9.4.
 
-- [ ] 9.10 [shop] Pie y `robots.txt`.
+- [x] 9.10 [shop] Pie y `robots.txt`.
   - Archivos: modifica `apps/shop/src/components/StoreFooter.astro`, `apps/shop/src/pages/footer.test.ts`, `apps/shop/src/lib/sitemap.ts` y `apps/shop/src/pages/discovery.test.ts`.
   - Hace (D12): el texto del pie «No guardamos datos personales.» pasa a «Usamos tu nombre y tu WhatsApp para atender tu pedido». `buildRobots` suma las líneas `Disallow: /carrito` y `Disallow: /pedido/`.
   - Pruebas: SCP «Footer data line» en `footer.test.ts`; SCP «Private pages excluded» en `discovery.test.ts`; SCP «Sitemap content» sigue pasando y el sitemap no tiene `/carrito` ni `/pedido`.
