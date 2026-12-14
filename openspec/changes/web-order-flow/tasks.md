@@ -403,7 +403,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir apps/shop test src/pages/checkout.test.ts src/scripts/submit-once.test.ts`; 2) el cierre de la tarea.
   - Depende de: 9.5.
 
-- [ ] 9.7 [shop] Página del pedido.
+- [x] 9.7 [shop] Página del pedido.
   - Archivos: crea `apps/shop/src/pages/pedido/[id].astro`, `apps/shop/src/components/OrderLines.astro`, `apps/shop/src/components/OrderStatusBlock.astro`, `apps/shop/src/components/PayCta.astro` y `apps/shop/src/pages/order-page.test.ts`.
   - Hace (D12, «Página del pedido»): lee `getPublicOrder(id, Astro.locals.clientIp)`; con `null` responde 404 con un enlace al catálogo. Pinta el código grande, las líneas con `photo.thumb` (la tienda ya sirve `/m/`), el total y los precios con `formatBs(centsToDecimal(…))`, la modalidad, «Apartado hasta las HH:MM» con `holdUntil`, el bloque del estado con `ORDER_STATUS_TEXT`, «Pagar por WhatsApp» con `whatsappLink` y `orderMessage` y `rel="noreferrer"`, y el enlace «Actualizar estado» a la misma página. Los bloques que cambian con el estado van en `data-live`. Responde con `X-Robots-Tag: noindex`, `<meta name="robots" content="noindex">`, `Cache-Control: no-store` y `Referrer-Policy: no-referrer`.
   - Pruebas (con `stubApi`): SK «Reserved order page», SK «Unknown order», SK «Paid order», SK «Expired order», SK «Rejected order», SK «Message for one pair» (el `href` de `wa.me` lleva el texto), SK «Shop without WhatsApp», SK «Without JavaScript» y SK «Headers of the order page»; la API recibe la lectura con `X-Forwarded-For` de `locals.clientIp`.

@@ -1,0 +1,75 @@
+---
+import OrderLines from '../../components/OrderLines.astro';
+import OrderStatusBlock from '../../components/OrderStatusBlock.astro';
+import PayCta from '../../components/PayCta.astro';
+import StoreLayout from '../../layouts/StoreLayout.astro';
+import { formatBs } from '../../lib/format';
+import { centsToDecimal } from '../../lib/order-message';
+import { OrdersUnavailableError, getPublicOrder, type OrderReply } from '../../lib/orders';
+import { getSettings } from '../../lib/settings';
+import { hasWhatsapp } from '../../lib/whatsapp';
+
+const { id = '' } = Astro.params;
+// El enlace del pedido es secreto: no se indexa, no se guarda en cachés ni se filtra a otros sitios.
+Astro.response.headers.set('X-Robots-Tag', 'noindex');
+Astro.response.headers.set('Cache-Control', 'no-store');
+Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+
+let reply: OrderReply | null = null;
+let down = false;
+try {
+  reply = await getPublicOrder(id, Astro.locals.clientIp);
+} catch (error) {
+  if (!(error instanceof OrdersUnavailableError)) throw error;
+  down = true;
+}
+const order = reply?.ok ? reply.order : null;
+down = down || (reply !== null && !reply.ok);
+Astro.response.status = order ? 200 : down ? 503 : 404;
+
+const { contact } = await getSettings();
+const whatsapp = hasWhatsapp(contact.whatsapp) ? contact.whatsapp : null;
+const path = `/pedido/${encodeURIComponent(id)}`;
+const link = 'inline-flex min-h-12 items-center py-3 font-semibold text-brand-dark underline';
+---
+
+<StoreLayout title={order ? `Pedido ${order.code}` : 'Tu pedido'} path={path} footerContact={false}>
+  <meta slot="head" name="robots" content="noindex" />
+  {order ? (
+    <div class="flex flex-col gap-5">
+      <header>
+        <p class="text-sm font-semibold text-muted">Tu pedido</p>
+        <h1 class="text-5xl font-bold tracking-tight text-brand-dark">{order.code}</h1>
+      </header>
+      <OrderStatusBlock status={order.status} expiresAt={order.expiresAt} />
+      <PayCta order={order} whatsapp={whatsapp} />
+      <OrderLines lines={order.lines} />
+      <p class="text-xl">
+        Total: <strong>{formatBs(centsToDecimal(order.totalCents))}</strong>
+      </p>
+      <p>{order.deliveryMode === 'PICKUP' ? 'Recojo en el showroom' : 'Entrega a domicilio'}</p>
+      <a href={path} class={link}>
+        Actualizar estado
+      </a>
+    </div>
+  ) : down ? (
+    <div class="flex flex-col items-start gap-3">
+      <h1 class="text-3xl font-bold text-brand-dark">No pudimos leer tu pedido ahora</h1>
+      <p class="text-muted">Intenta de nuevo en un minuto.</p>
+      <a href={path} class={link}>
+        Actualizar estado
+      </a>
+    </div>
+  ) : (
+    <div class="flex flex-col items-start gap-3">
+      <h1 class="text-3xl font-bold text-brand-dark">No encontramos este pedido</h1>
+      <p class="text-muted">Revisa el enlace que te dimos o mira lo que tenemos.</p>
+      <a
+        href="/catalogo"
+        class="inline-flex min-h-12 items-center rounded-xl bg-brand px-5 font-semibold text-on-brand"
+      >
+        Ver el catálogo
+      </a>
+    </div>
+  )}
+</StoreLayout>

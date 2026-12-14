@@ -1,0 +1,27 @@
+---
+import { ORDER_STATUS_TEXT, holdUntil, type OrderStatus } from '../lib/order-status';
+
+interface Props {
+  status: OrderStatus;
+  expiresAt: string | null;
+}
+
+const { status, expiresAt } = Astro.props;
+const text = ORDER_STATUS_TEXT[status];
+---
+
+<!-- El estado va en palabras (no solo en color); `data-status` le dice al refresco si debe seguir. -->
+<div
+  data-live="status"
+  data-status={status}
+  role="status"
+  aria-live="polite"
+  aria-atomic="true"
+  class="flex flex-col gap-1 rounded-2xl border border-line bg-white p-4"
+>
+  <p class="text-xl font-bold text-brand-dark">{text.title}</p>
+  {status === 'RESERVED' && expiresAt && (
+    <p class="font-semibold">Apartado hasta las {holdUntil(expiresAt)}</p>
+  )}
+  <p class="text-muted">{text.next}</p>
+</div>
