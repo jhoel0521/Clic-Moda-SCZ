@@ -1,69 +1,8 @@
-import { experimental_AstroContainer as AstroContainer } from 'astro/container';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { readCart, writeCart, type CartLine } from '../lib/cart';
-import type { CheckoutRules } from '../lib/checkout-rules';
-import type { Product } from '../lib/catalog';
-import { FALLBACK_SETTINGS } from '../lib/settings';
-import { detail, stubApi, type ApiWorld } from '../test/api-stub';
-import { cookieHeader, cookieNamed, setCookies } from '../test/cookies';
-import { testLocals } from '../test/locals';
-import Carrito from './carrito.astro';
+import { cookieNamed } from '../test/cookies';
+import { SANDALIA, cartAfter, get, line, noticeAfter, post, variant } from '../test/cart-harness';
 
 afterEach(() => vi.unstubAllGlobals());
-
-const RULES: CheckoutRules = { maxPairs: 2, maxLines: 5, holdSeconds: 1800 };
-const variant = (
-  sku: string,
-  size: string,
-  availability: 'in_stock' | 'out',
-  price = '280.00'
-) => ({
-  size,
-  color: 'Beige',
-  sku,
-  price,
-  availability,
-});
-const SANDALIA: Product = detail({
-  slug: 'sandalia-mia',
-  name: 'Sandalia Mia',
-  variants: [variant('MIA-37-BEI', '37', 'in_stock'), variant('MIA-38-BEI', '38', 'out')],
-});
-const line = (sku = 'MIA-37-BEI', units = 1): CartLine => ({ slug: 'sandalia-mia', sku, units });
-
-interface Sent {
-  response: Response;
-  cookies: string[];
-}
-
-async function send(request: Request, world: ApiWorld): Promise<Sent> {
-  stubApi({ settings: FALLBACK_SETTINGS, product: SANDALIA, rules: RULES, ...world });
-  const container = await AstroContainer.create();
-  const response = await container.renderToResponse(Carrito, { request, locals: testLocals() });
-  return { response, cookies: setCookies(response) };
-}
-
-const headers = (lines: CartLine[], extra: Record<string, string> = {}) => ({
-  cookie: cookieHeader({ ...(lines.length ? { carrito: writeCart(lines) } : {}), ...extra }),
-});
-
-const post = (fields: Record<string, string>, lines: CartLine[] = [], world: ApiWorld = {}) =>
-  send(
-    new Request('https://tienda.test/carrito', {
-      method: 'POST',
-      headers: headers(lines),
-      body: new URLSearchParams(fields),
-    }),
-    world
-  );
-
-const get = (lines: CartLine[] = [], world: ApiWorld = {}, extra: Record<string, string> = {}) =>
-  send(new Request('https://tienda.test/carrito', { headers: headers(lines, extra) }), world);
-
-const cartAfter = ({ cookies }: Sent): CartLine[] =>
-  readCart(cookieNamed(cookies, 'carrito')?.value);
-const noticeAfter = ({ cookies }: Sent): string =>
-  cookieNamed(cookies, 'carrito_aviso')?.value ?? '';
 
 const add = { accion: 'agregar', slug: 'sandalia-mia', sku: 'MIA-37-BEI' };
 

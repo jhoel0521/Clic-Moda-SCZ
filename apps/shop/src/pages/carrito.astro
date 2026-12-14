@@ -1,5 +1,6 @@
 ---
 import CartLine from '../components/CartLine.astro';
+import CheckoutForm from '../components/CheckoutForm.astro';
 import StoreLayout from '../layouts/StoreLayout.astro';
 import {
   NOTICE_COOKIE,
@@ -11,14 +12,23 @@ import {
 import { CART_COOKIE, readCart, writeCart } from '../lib/cart';
 import { resolveCart, totalDecimal } from '../lib/cart-view';
 import { checkoutRules } from '../lib/checkout-rules';
+import { confirmOrder, readDraft, type Draft } from '../lib/checkout-post';
 import { formatBs } from '../lib/format';
 
 const secure = Astro.url.protocol === 'https:';
 const rules = await checkoutRules();
 
+let draft: Draft | null = null;
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   if (await cartPost(form, Astro.cookies, secure, rules)) return Astro.redirect('/carrito', 303);
+  if (form.get('accion') === 'confirmar') {
+    const lines = readCart(Astro.cookies.get(CART_COOKIE)?.value);
+    const { ref, clientIp } = Astro.locals;
+    const result = await confirmOrder(form, { jar: Astro.cookies, secure, lines, ref, clientIp });
+    if (result.kind === 'redirect') return Astro.redirect(`/pedido/${result.id}`, 303);
+    draft = result.draft;
+  }
 }
 
 // El carrito privado de una clienta no se indexa ni se guarda en cachés.
@@ -45,7 +55,9 @@ if (gone.length > 0) {
         : 'Algunos productos ya no están disponibles y los quitamos de tu carrito',
   });
 }
+const blocked = view.some((item) => item.state === 'out' || item.state === 'error');
 const shown = view.filter((item) => item.state !== 'gone');
+const newDraft: Draft = readDraft(new FormData());
 const lastOrder = Astro.cookies.get('ultimo_pedido')?.value;
 const button =
   'inline-flex min-h-12 items-center justify-center rounded-xl bg-brand px-5 font-semibold text-on-brand';
@@ -106,6 +118,7 @@ const button =
       <p class="text-xl">
         Total: <strong>{formatBs(totalDecimal(shown))}</strong>
       </p>
+      <CheckoutForm rules={rules} draft={draft ?? newDraft} blocked={blocked} />
     </section>
   )}
 </StoreLayout>
