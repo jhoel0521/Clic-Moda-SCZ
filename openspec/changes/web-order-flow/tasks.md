@@ -449,7 +449,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 ## 10. Panel
 
-- [ ] 10.1 [admin] Permisos, menú y proxy.
+- [x] 10.1 [admin] Permisos, menú y proxy.
   - Archivos: modifica `apps/admin/src/lib/session.ts`, `apps/admin/src/lib/session.test.ts`, `apps/admin/src/layouts/AdminLayout.astro`, `apps/admin/src/lib/icons.ts` (icono `receipt`, nuevo) y `apps/admin/src/pages/api/[...path].ts` (importa `allowed` e `isMedia`); crea `apps/admin/src/lib/proxy-paths.ts` y `apps/admin/src/lib/proxy-paths.test.ts`.
   - Hace (D13): `Permission = 'catalog:write' | 'stock:write' | 'orders:write'`; `GRANTS['orders:write'] = ['GERENTE', 'ATENCION']`. Tabla de permisos:
 

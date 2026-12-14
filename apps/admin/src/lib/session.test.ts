@@ -32,6 +32,14 @@ it('permisos por rol — Despacho solo modifica el stock y Atención solo consul
   expect(can(null, 'stock:write')).toBe(false);
 });
 
+it('permisos por rol — Atención opera pedidos y Despacho no', () => {
+  expect(can(session(['ATENCION']), 'orders:write')).toBe(true);
+  expect(can(session(['GERENTE']), 'orders:write')).toBe(true);
+  expect(can(session(['DESPACHO']), 'orders:write')).toBe(false);
+  expect(can(session(['ATENCION']), 'catalog:write')).toBe(false);
+  expect(can(null, 'orders:write')).toBe(false);
+});
+
 it('destino tras iniciar sesión — solo acepta rutas internas', () => {
   expect(safeNext('/productos')).toBe('/productos');
   expect(safeNext('//malo.com')).toBe('/');
