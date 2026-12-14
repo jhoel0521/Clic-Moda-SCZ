@@ -55,7 +55,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 ## 2. Configuración y límites por IP
 
-- [ ] 2.1 [shared] Variables nuevas de la API.
+- [x] 2.1 [shared] Variables nuevas de la API.
   - Archivos: modifica `services/api/src/shared/infrastructure/config/env.schema.ts`, `services/api/src/shared/infrastructure/config/env.schema.spec.ts` (constante `DEFAULTS`) y `services/api/test/config.e2e-spec.ts` (lista `KEYS`).
   - Hace (D14), cada una con un comentario de una línea: `WEB_ORDER_LIMIT: z.coerce.number().int().min(1).max(1000).default(20)`, `WEB_ORDER_WINDOW_SECONDS: z.coerce.number().int().min(1).max(86400).default(600)` y `WEB_HOLD_PAIRS_LIMIT: z.coerce.number().int().min(1).max(10000).default(200)`.
   - Pruebas: `DEFAULTS` suma las tres; WC «Out-of-range web order settings stop the start» con cada valor del escenario (`compileConfig()` rechaza y el texto nombra la variable).

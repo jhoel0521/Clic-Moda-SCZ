@@ -64,6 +64,12 @@ const baseSchema = z.object({
   CART_ISSUE_LIMIT: z.coerce.number().int().min(1).max(1000).default(20),
   // Ventana en segundos del límite de códigos de carrito.
   CART_ISSUE_WINDOW_SECONDS: z.coerce.number().int().min(1).max(86400).default(600),
+  // Pedidos web que una IP puede enviar en la ventana WEB_ORDER_WINDOW_SECONDS.
+  WEB_ORDER_LIMIT: z.coerce.number().int().min(1).max(1000).default(20),
+  // Ventana en segundos del límite de pedidos web por IP.
+  WEB_ORDER_WINDOW_SECONDS: z.coerce.number().int().min(1).max(86400).default(600),
+  // Pares apartados sin pago a la vez por pedidos web, entre todas las clientas.
+  WEB_HOLD_PAIRS_LIMIT: z.coerce.number().int().min(1).max(10000).default(200),
   // Proxies de confianza para leer la IP de la clienta: saltos, true/false o lista de direcciones.
   TRUST_PROXY: z.string().min(1).default('loopback').refine(isValidTrustProxy, {
     message: 'TRUST_PROXY debe ser un número de saltos, true, false o una lista de direcciones',
