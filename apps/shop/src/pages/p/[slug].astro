@@ -93,7 +93,7 @@ const view = product ? priceView(product, chosen) : null;
       <div class="order-1 md:col-start-2 md:row-start-1">
         <a
           href={`/catalogo?categoria=${encodeURIComponent(product.category.slug)}`}
-          class="text-xs font-bold uppercase tracking-wide text-muted hover:underline"
+          class="inline-flex min-h-11 items-center text-xs font-bold uppercase tracking-wide text-muted hover:underline"
         >
           {product.category.name}
         </a>
@@ -120,7 +120,7 @@ const view = product ? priceView(product, chosen) : null;
           <p class="text-sm text-muted">
             Agregas el par al carrito, confirmas tu pedido con tu nombre y tu WhatsApp y tus pares
             quedan apartados{holdMinutes !== null && ` ${holdMinutes} minutos`}. Pagas por WhatsApp
-            con el mensaje listo y coordinamos la entrega a domicilio o el recojo en el almacén.
+            con el mensaje listo y coordinamos la entrega a domicilio o el recojo en el showroom.
           </p>
         )}
         <div data-live="cta" class="hidden flex-col gap-2 md:flex">

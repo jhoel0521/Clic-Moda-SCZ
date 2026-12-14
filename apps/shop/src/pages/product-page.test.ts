@@ -262,7 +262,9 @@ describe('detalle: qué pasa tras tocar el botón', () => {
     const note = page.slice(page.indexOf('Agregas el par al carrito'));
 
     expect(note.slice(0, 340)).toContain('Pagas por WhatsApp con el mensaje listo');
-    expect(note.slice(0, 340)).toContain('coordinamos la entrega a domicilio o el recojo');
+    expect(note.slice(0, 340)).toContain(
+      'coordinamos la entrega a domicilio o el recojo en el showroom'
+    );
     expect(page.slice(page.lastIndexOf('<p', page.indexOf('Agregas el par')))).not.toMatch(
       /^<p class="hidden/
     );
