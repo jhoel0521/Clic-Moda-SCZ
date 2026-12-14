@@ -18,7 +18,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 ## 1. Código del pedido y origen `WEB`
 
-- [ ] 1.1 [domain] Objeto de valor `OrderCode`.
+- [x] 1.1 [domain] Objeto de valor `OrderCode`.
   - Archivos: crea `services/api/src/orders/domain/value-objects/order-code.vo.ts` y `services/api/src/orders/domain/value-objects/order-code.vo.spec.ts`; modifica `services/api/src/orders/domain/errors/order.errors.ts` (`InvalidOrderNumberError`).
   - Hace (D1): `OrderCode.fromNumber(n)`, `OrderCode.parse(texto): OrderCode | null`, `toString()` y `toNumber()`. Con `k = floor((n - 1) / 9999)` y `posición = ((n - 1) mod 9999) + 1`; alfabeto `ABCDEFGHJKLMNPQRSTUVWXYZ`; la serie `k` en numeración biyectiva de base 24 (de 0 a 23 una letra, de 24 a 599 dos, de 600 en adelante tres); la posición con 4 dígitos y un guion. `n < 1` o no entero lanza `InvalidOrderNumberError` (`ValidationError`, «El número del pedido debe ser un entero de 1 o más»). `parse` recorta, pasa a mayúsculas, quita espacios y guiones y acepta solo `^([A-HJ-NP-Z]{1,2})(\d{1,4})$` con posición de 1 a 9999; `toNumber()` da `k * 9999 + posición`.
   - Pruebas: OC «First orders of the first series», OC «Next series», OC «Letters skip I and O», OC «After Z comes AA», OC «After ZZ comes three letters», OC «Different ways to write the same code», OC «Two-letter series» y OC «Not a code», con sus valores exactos; `parse(c.toString()).toNumber()` devuelve el número para 1, 9999, 10000, 239977 y 5999400; `fromNumber(0)` y `fromNumber(1.5)` lanzan `InvalidOrderNumberError`.

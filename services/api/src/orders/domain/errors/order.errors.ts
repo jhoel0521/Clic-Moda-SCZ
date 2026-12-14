@@ -87,3 +87,9 @@ export class InvalidCartCodeError extends ValidationError {
     super('El código del carrito debe tener 8 caracteres');
   }
 }
+
+export class InvalidOrderNumberError extends ValidationError {
+  constructor() {
+    super('El número del pedido debe ser un entero de 1 o más');
+  }
+}
