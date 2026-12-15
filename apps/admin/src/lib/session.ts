@@ -36,12 +36,13 @@ export function readSession(raw: string | undefined, now: number = Date.now()): 
   }
 }
 
-// Qué puede hacer cada rol: el Gerente todo; Despacho opera el almacén; Atención solo consulta.
-export type Permission = 'catalog:write' | 'stock:write';
+// Qué puede hacer cada rol: el Gerente todo; Despacho opera el almacén; Atención opera pedidos.
+export type Permission = 'catalog:write' | 'stock:write' | 'orders:write';
 
 const GRANTS: Record<Permission, RoleName[]> = {
   'catalog:write': ['GERENTE'],
   'stock:write': ['GERENTE', 'DESPACHO'],
+  'orders:write': ['GERENTE', 'ATENCION'],
 };
 
 export const can = (session: Session | null, permission: Permission): boolean =>

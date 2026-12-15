@@ -449,7 +449,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 ## 10. Panel
 
-- [ ] 10.1 [admin] Permisos, menú y proxy.
+- [x] 10.1 [admin] Permisos, menú y proxy.
   - Archivos: modifica `apps/admin/src/lib/session.ts`, `apps/admin/src/lib/session.test.ts`, `apps/admin/src/layouts/AdminLayout.astro`, `apps/admin/src/lib/icons.ts` (icono `receipt`, nuevo) y `apps/admin/src/pages/api/[...path].ts` (importa `allowed` e `isMedia`); crea `apps/admin/src/lib/proxy-paths.ts` y `apps/admin/src/lib/proxy-paths.test.ts`.
   - Hace (D13): `Permission = 'catalog:write' | 'stock:write' | 'orders:write'`; `GRANTS['orders:write'] = ['GERENTE', 'ATENCION']`. Tabla de permisos:
 
@@ -464,21 +464,21 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir apps/admin test src/lib/session.test.ts src/lib/proxy-paths.test.ts`; 2) el cierre de la tarea.
   - Depende de: ninguna.
 
-- [ ] 10.2 [admin] Funciones de pedidos.
+- [x] 10.2 [admin] Funciones de pedidos.
   - Archivos: crea `apps/admin/src/lib/orders.ts` y `apps/admin/src/lib/orders.test.ts`; modifica `apps/admin/src/lib/media.ts` (`variantUrl` recibe `Pick<MediaItem, 'id' | 'revision'>`, que sigue sirviendo a sus llamadas de hoy).
   - Hace (D13): los tipos de la respuesta de `GET /orders` y `GET /orders/:id`; `GROUPS` (`esperando` → `awaiting`, `atencion` → `attention`, `pagados` → `paid`, `todos` → `all`); `STATUS_TEXT` con los textos de estado del requisito «The order page explains each state» de `shop-checkout`; `ATTENTION_TEXT` con los nueve textos de D13, uno por valor de `ATTENTION_REASONS` (`services/api/src/orders/domain/value-objects/order-values.ts`); `lineText(order)` («Sandalia Mia, talla 37, beige» y « +1 más» si hay más líneas); `timeLeft(expiresAt, now)` («Quedan 12 min»); `webHoldText(webHold)` («Apartados sin pago desde la web: X de N pares, en Y pedidos»); `expiredWithPaymentNotice(order)` (el texto del aviso de D13 si el pedido es `EXPIRED` con `paymentClaimedAt`, si no `null`); `chatLink(order)` (`https://wa.me/<dígitos>?text=` y `encodeURIComponent` de «Hola <nombre>, te escribimos por tu pedido <código>», con el nombre de la clienta, o el de quien recibe, o sin nombre); `CHAT_HINT = 'Escríbele solo si ella te escribió primero'`; `photoUrl(photo)` (`null` o `variantUrl(photo, 'thumb')`).
   - Pruebas: AO «Reserved order row» (textos), AO «More than one line», AO «Order with an open case», AO «Web hold line», AO «Expired order with the payment noted» (texto del aviso), AO «Open the chat» (URL y texto exactos), AO «Order without a name» y AO «Name with symbols» (`Ana & Lu?` codificado como `Ana%20%26%20Lu%3F`); un texto para cada uno de los nueve motivos.
   - Verifica: 1) `pnpm --dir apps/admin test src/lib/orders.test.ts src/lib/media.test.ts`; 2) el cierre de la tarea.
   - Depende de: ninguna.
 
-- [ ] 10.3 [admin] Lista, pestañas, búsqueda, volumen y refresco.
+- [x] 10.3 [admin] Lista, pestañas, búsqueda, volumen y refresco.
   - Archivos: crea `apps/admin/src/pages/pedidos.astro`, `apps/admin/src/components/OrdersBoard.tsx` y `apps/admin/src/components/OrdersBoard.test.tsx`.
   - Hace (D13): la página pasa a la isla si el rol tiene `orders:write`. Pestañas en la URL (`?grupo=`), buscador `<form role="search">` en `?q=` (al buscar no manda `group` y marca «Todos»; Despacho sigue en «Pagados»), lista con filas que abren el detalle, paginación, la línea `webHoldText` arriba de la lista para Atención y Gerente, el aviso `expiredWithPaymentNotice` destacado en su fila, estados de carga, vacío y error con «Reintentar». Refresco: cada 15 s solo con `document.visibilityState === 'visible'`; al ocultarse para; al volver a verse pide una vez y retoma; conserva pestaña, búsqueda, página, desplazamiento y foco, y anuncia «N pedido(s) nuevo(s)» en una región `aria-live`. Sin `orders:write`, solo «Pagados». Usa `modern-web-guidance` y los componentes de `apps/admin/src/components/ui.tsx`.
   - Pruebas (con `fakeApi`, como `apps/admin/src/components/InventoryBoard.test.tsx`): AO «Open the screen», AO «Shareable tab», AO «Web hold line» (se ve para Atención), AO «The customer says she ordered a sandal» (manda `q` sin `group` y marca «Todos»), AO «Nothing found», AO «Expired order with the payment noted» (aviso en la fila), AO «A web order arrives» (con temporizadores falsos), AO «Hidden tab», AO «Dispatch opens Orders» (solo «Pagados», sin la línea del volumen) y AO «API error».
   - Verifica: 1) `pnpm --dir apps/admin test src/components/OrdersBoard.test.tsx`; 2) el cierre de la tarea.
   - Depende de: 10.1 y 10.2.
 
-- [ ] 10.4 [admin] Detalle, confirmar pago, cancelar y abrir chat.
+- [x] 10.4 [admin] Detalle, confirmar pago, cancelar y abrir chat.
   - Archivos: crea `apps/admin/src/components/OrderDetail.tsx`, `apps/admin/src/components/ConfirmDialog.tsx` (nuevo, con `<dialog>` modal como `apps/admin/src/components/MovementSheet.tsx`) y `apps/admin/src/components/OrderDetail.test.tsx`; modifica `apps/admin/src/components/OrdersBoard.tsx` (abre el detalle con `?pedido=`).
   - Hace (D13): el detalle que pide el requisito «The order detail shows what is needed to charge» de `admin-orders`, con el aviso `expiredWithPaymentNotice` destacado. «Confirmar pago» y «Cancelar pedido» solo en `RESERVING`, `RESERVED` y `EXPIRED` y solo con `orders:write`; el diálogo muestra el código y el total; el botón se desactiva mientras se envía. Confirmar: 200 pinta el pedido; 202 muestra «Confirmando…», lee `GET /orders/:id` cada 2 s mientras esté `RESERVING` o `CONFIRMING` y, si a los 30 s sigue así, para y dice «Sigue confirmando; revisa en un momento»; 409 vuelve a leer `GET /orders/:id`, muestra su estado y dice «Este pedido ya no admite esa acción». Cancelar: igual, con «Cancelado». «Abrir chat» con `chatLink`, `target="_blank"`, `rel="noreferrer"` y `CHAT_HINT` al lado, para todos los roles.
   - Pruebas (con `fakeApi`): AO «Confirm a reserved order» (202 y después `PAID`), AO «Payment confirmed at once» (200 `PAID`, sin «Confirmando…»), AO «Still confirming after 30 seconds» (con temporizadores falsos), AO «Double click», AO «Order no longer payable» (vuelve a leer el pedido), AO «Late payment with the pair free» (la API responde el pedido `RESERVED` con `PAYMENT_TO_CONFIRM` y, al confirmar otra vez, `PAID`), AO «Late payment without stock» (la API responde `EXPIRED` con `LATE_PAYMENT_NO_STOCK`), AO «Expired order with the payment noted» (aviso en el detalle), AO «Cancel a reserved order», AO «Paid order cannot be cancelled», AO «Open the chat» (el enlace y la indicación) y AO «Dispatch opens Orders» (nombre, teléfono y «Abrir chat», sin acciones).
