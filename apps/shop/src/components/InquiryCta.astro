@@ -7,10 +7,12 @@ interface Props {
   href: string | null;
   /** En la barra fija del teléfono: ancho según el texto, no toda la fila. */
   compact?: boolean;
+  /** Enlace con borde y sin relleno: la consulta que acompaña a «Agregar al carrito». */
+  secondary?: boolean;
   class?: string;
 }
 
-const { state, href, compact = false, class: className = '' } = Astro.props;
+const { state, href, compact = false, secondary = false, class: className = '' } = Astro.props;
 const base = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 font-semibold';
 const width = compact ? 'shrink-0' : 'w-full';
 ---
@@ -27,7 +29,12 @@ const width = compact ? 'shrink-0' : 'w-full';
   <a
     href={href ?? '#'}
     rel="noreferrer"
-    class:list={[base, width, 'bg-brand text-on-brand', className]}
+    class:list={[
+      base,
+      width,
+      secondary ? 'border-2 border-brand-dark text-brand-dark' : 'bg-brand text-on-brand',
+      className,
+    ]}
   >
     <SocialIcon network="whatsapp" />
     {state === 'restock' ? 'Preguntar cuándo vuelve' : 'Consultar por WhatsApp'}

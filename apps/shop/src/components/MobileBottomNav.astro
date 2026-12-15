@@ -1,7 +1,8 @@
 ---
-import { NAV_LINKS, isActive } from '../lib/nav';
+import { CART_HREF, NAV_LINKS, isActive } from '../lib/nav';
 import type { StoreSettings } from '../lib/settings';
 import { hasWhatsapp, whatsappLink } from '../lib/whatsapp';
+import CartNavLink from './CartNavLink.astro';
 import SocialIcon from './SocialIcon.astro';
 
 interface Props {
@@ -24,6 +25,8 @@ const tab =
 >
   <div class="flex h-[4.5rem] items-center justify-around gap-2 px-2">
     {NAV_LINKS.map((link) => {
+      if (link.href === CART_HREF)
+        return <CartNavLink link={link} pathname={pathname} variant="tab" />;
       const active = isActive(pathname, link.href);
       return (
         <a

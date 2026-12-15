@@ -6,6 +6,7 @@ export type IconName =
   | 'contact'
   | 'home'
   | 'catalog'
+  | 'bag'
   | 'search'
   | 'pin'
   | 'clock';

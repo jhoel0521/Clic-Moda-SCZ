@@ -8,6 +8,8 @@ import {
 } from '../lib/catalog';
 import { FALLBACK_SETTINGS, settingsStore, type StoreSettings } from '../lib/settings';
 import { forgetMaps } from '../lib/maps';
+import { rulesStore, type CheckoutRules } from '../lib/checkout-rules';
+import type { PublicOrder } from '../lib/orders';
 
 // Respuestas simuladas de la API por ruta. `null` en una ruta = 404; un Error = la API no responde.
 export interface ApiWorld {
@@ -16,30 +18,69 @@ export interface ApiWorld {
   filters?: Filters;
   product?: Product | null | Error;
   slugs?: { slug: string; updatedAt: string }[];
+  rules?: CheckoutRules | Error;
+  /** Pedidos públicos por id; un id ausente (o null) responde 404. */
+  orders?: Record<string, PublicOrder | null | Error>;
+  /** Respuesta de POST /public/orders: un estado con su cuerpo, o un Error si la API no responde. */
+  placeOrder?: { status: number; body: unknown } | Error;
+}
+
+// Lo que la API simulada recibió.
+export interface RecordedRequest {
+  method: string;
+  pathname: string;
+  headers: Record<string, string>;
+  body: unknown;
 }
 
 export const EMPTY_FILTERS: Filters = { categories: [], sizes: [] };
 
-export function stubApi(world: ApiWorld): void {
+export function stubApi(world: ApiWorld): RecordedRequest[] {
   settingsStore.reset();
+  rulesStore.reset();
   catalog.reset();
   forgetMaps();
+  const received: RecordedRequest[] = [];
   vi.stubGlobal(
     'fetch',
-    vi.fn((input: string | URL) => {
-      const { pathname } = new URL(String(input));
-      return Promise.resolve(answer(pathname, world));
+    vi.fn((input: string | URL, init?: RequestInit) => {
+      const request = record(input, init);
+      received.push(request);
+      return Promise.resolve(answer(request, world));
     })
   );
+  return received;
 }
 
-function answer(pathname: string, world: ApiWorld): Response {
+function record(input: string | URL, init?: RequestInit): RecordedRequest {
+  const headers = Object.fromEntries(
+    [...new Headers(init?.headers).entries()].map(([name, value]) => [name.toLowerCase(), value])
+  );
+  const raw = typeof init?.body === 'string' ? init.body : null;
+  return {
+    method: init?.method ?? 'GET',
+    pathname: new URL(String(input)).pathname,
+    headers,
+    body: raw === null ? null : (JSON.parse(raw) as unknown),
+  };
+}
+
+function answer({ pathname, method }: RecordedRequest, world: ApiWorld): Response {
   if (pathname === '/store-settings') return Response.json(world.settings ?? FALLBACK_SETTINGS);
   if (pathname === '/public/catalog') return reply(world.list);
   if (pathname === '/public/catalog/filters') return reply(world.filters ?? EMPTY_FILTERS);
   if (pathname === '/public/catalog/slugs') return reply(world.slugs ?? []);
   if (pathname.startsWith('/public/catalog/products/')) return reply(world.product);
+  if (pathname === '/public/checkout-rules') return reply(world.rules);
+  if (pathname.startsWith('/public/orders/')) return reply(world.orders?.[pathname.split('/')[3]!]);
+  if (pathname === '/public/orders' && method === 'POST') return placed(world.placeOrder);
   return new Response(null, { status: 404 });
+}
+
+function placed(value: ApiWorld['placeOrder']): Response {
+  if (value instanceof Error) throw value;
+  if (!value) return new Response(null, { status: 404 });
+  return Response.json(value.body, { status: value.status });
 }
 
 function reply(value: unknown): Response {

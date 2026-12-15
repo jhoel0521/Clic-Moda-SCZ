@@ -1,0 +1,36 @@
+---
+import { formatBs } from '../lib/format';
+import { centsToDecimal } from '../lib/order-message';
+import type { PublicOrderLine } from '../lib/orders';
+
+interface Props {
+  lines: PublicOrderLine[];
+}
+
+const { lines } = Astro.props;
+const THUMB = 'h-24 w-20 shrink-0 rounded-xl bg-brand-soft object-cover';
+const unitsText = (units: number): string => `${units} ${units === 1 ? 'par' : 'pares'}`;
+---
+
+<ul class="flex flex-col gap-3">
+  {lines.map((line) => (
+    <li class="flex gap-3 rounded-2xl border border-line bg-white p-4">
+      {line.photo ? (
+        <img src={line.photo.thumb} alt="" width="80" height="100" loading="lazy" class={THUMB} />
+      ) : (
+        <div class={THUMB} aria-hidden="true" />
+      )}
+      <div class="flex min-w-0 flex-1 flex-col gap-1">
+        <h2 class="text-base font-bold wrap-anywhere">{line.productName}</h2>
+        {(line.size || line.color) && (
+          <p class="text-sm text-muted">
+            {[line.size && `Talla ${line.size}`, line.color].filter(Boolean).join(', ')}
+          </p>
+        )}
+        <p class="text-sm">
+          {unitsText(line.units)} × {formatBs(centsToDecimal(line.priceCents))}
+        </p>
+      </div>
+    </li>
+  ))}
+</ul>

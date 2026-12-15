@@ -10,6 +10,21 @@ export default defineConfig([
     files: ['*.config.{js,mjs,ts}'],
     languageOptions: { globals: { process: 'readonly' } },
   },
+  {
+    // Los scripts de comprobación se ejecutan en Node.
+    files: ['scripts/**/*.mjs'],
+    languageOptions: {
+      globals: {
+        process: 'readonly',
+        console: 'readonly',
+        fetch: 'readonly',
+        setTimeout: 'readonly',
+        clearTimeout: 'readonly',
+        URL: 'readonly',
+        AbortSignal: 'readonly',
+      },
+    },
+  },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   ...astro.configs.recommended,

@@ -326,14 +326,14 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 ## 8. Tienda: piezas puras
 
-- [ ] 8.1 [shop] Carrito en la cookie.
+- [x] 8.1 [shop] Carrito en la cookie.
   - Archivos: crea `apps/shop/src/lib/cart.ts` y `apps/shop/src/lib/cart.test.ts`.
   - Hace (D12): `CART_COOKIE = 'carrito'`; `CART_COOKIE_OPTIONS = { httpOnly: true, sameSite: 'lax', path: '/', maxAge: 604800 }` (la página suma `secure` cuando la URL es `https`); `readCart(raw: string | undefined)` valida con una función propia (lista de hasta 50 objetos con `slug` y `sku` de texto y `units` entero de 1 a 50) y da `[]` ante cualquier otra cosa; `writeCart(lines)`; `cartPairs(lines)`; `addLine`, `setUnits` y `removeLine` reciben las reglas `{ maxPairs, maxLines }` y devuelven `{ lines, outcome }` con `outcome` `added`, `over-pairs`, `over-lines` o `unchanged`.
   - Pruebas: SC «What the cookie holds» (el JSON solo tiene `slug`, `sku` y `units`); SC «Tampered cookie» (texto, objeto, unidades negativas y más de 50 líneas dan `[]`); SC «Add the same pair twice»; SC «Third pair» (`over-pairs` y carrito igual); una línea nueva por encima de `maxLines` da `over-lines`; `setUnits` a 0 quita la línea.
   - Verifica: 1) `pnpm --dir apps/shop test src/lib/cart.test.ts`; 2) el cierre de la tarea.
   - Depende de: ninguna.
 
-- [ ] 8.2 [shop] Teléfono, mensaje y estados.
+- [x] 8.2 [shop] Teléfono, mensaje y estados.
   - Archivos: crea `apps/shop/src/lib/phone.ts`, `apps/shop/src/lib/phone.test.ts`, `apps/shop/src/lib/order-message.ts`, `apps/shop/src/lib/order-message.test.ts`, `apps/shop/src/lib/order-status.ts` y `apps/shop/src/lib/order-status.test.ts`.
   - Hace (D12):
     - `toE164Bo(raw)` quita espacios, guiones y paréntesis; `^(\+?591)?([67]\d{7})$` da `+591` y los 8 dígitos; otra cosa da `null`.
@@ -345,14 +345,14 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir apps/shop test src/lib/phone.test.ts src/lib/order-message.test.ts src/lib/order-status.test.ts`; 2) el cierre de la tarea.
   - Depende de: ninguna.
 
-- [ ] 8.3 [shop] Clientes de la API: reglas y pedidos.
+- [x] 8.3 [shop] Clientes de la API: reglas y pedidos.
   - Archivos: crea `apps/shop/src/lib/checkout-rules.ts`, `apps/shop/src/lib/checkout-rules.test.ts`, `apps/shop/src/lib/orders.ts` y `apps/shop/src/lib/orders.test.ts`; modifica `apps/shop/src/test/api-stub.ts` (`ApiWorld.rules`, `ApiWorld.orders` y `ApiWorld.placeOrder`, y la lista de peticiones recibidas con método, cabeceras y cuerpo).
   - Hace (D12): `checkoutRules()` lee `GET /public/checkout-rules` con caché de 15 s, como `apps/shop/src/lib/settings.ts`, y da `null` si nunca se pudo leer. `placeWebOrder(body, key, clientIp: string | null)` llama a `POST /public/orders` con `Idempotency-Key` y, solo si `clientIp` no es nulo, `X-Forwarded-For: <clientIp>`, con un tiempo máximo de 8 s (cubre la espera de 5 s de la API). `getPublicOrder(id, clientIp: string | null)` llama a `GET /public/orders/<id>` sin caché y con la misma regla de `X-Forwarded-For`. Las dos devuelven `{ ok: true, status, order } | { ok: false, status, body }` o lanzan `OrdersUnavailableError` si la API no responde; `getPublicOrder` con 404 devuelve `null`.
   - Pruebas: las reglas se cachean 15 s; `placeWebOrder` manda `Idempotency-Key` y `X-Forwarded-For` y devuelve `{ ok: false, status: 409, body }` ante un 409; con `clientIp` nulo no manda `X-Forwarded-For` (parte de cliente de SK «Unknown IP»); `getPublicOrder` manda `X-Forwarded-For` con la IP; una API caída lanza `OrdersUnavailableError`; `getPublicOrder` con 404 devuelve `null`.
   - Verifica: 1) `pnpm --dir apps/shop test src/lib/checkout-rules.test.ts src/lib/orders.test.ts`; 2) el cierre de la tarea.
   - Depende de: ninguna.
 
-- [ ] 8.4 [shop] La IP de la clienta.
+- [x] 8.4 [shop] La IP de la clienta.
   - Archivos: crea `apps/shop/src/lib/client-ip.ts` y `apps/shop/src/lib/client-ip.test.ts`.
   - Hace (D8): `clientIp(forwardedFor: string | null, socket: () => string): string | null`. Con `forwardedFor` no vacío, devuelve el último valor no vacío de la lista separada por comas, recortado. Sin cabecera, devuelve `socket()`; si `socket` lanza o da `''`, devuelve `null`.
   - Pruebas: `'198.51.100.9, 203.0.113.7'` da `203.0.113.7` (parte de lógica de SK «Invented IP»); `'203.0.113.7'` da `203.0.113.7`; sin cabecera da lo que da `socket`; sin cabecera y con `socket` que lanza, o que da `''`, da `null`.
@@ -361,77 +361,77 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 ## 9. Tienda: páginas
 
-- [ ] 9.1 [shop] Protección de origen detrás del proxy.
+- [x] 9.1 [shop] Protección de origen detrás del proxy.
   - Archivos: crea `apps/shop/src/lib/allowed-domains.ts` y `apps/shop/src/lib/allowed-domains.test.ts`; modifica `apps/shop/astro.config.mjs` y `apps/shop/Dockerfile` (`ARG SITE_URL` en la etapa de construcción, antes de `pnpm build`).
   - Hace (D8): `allowedDomainsFrom(siteUrl: string | undefined)` devuelve `[{ protocol: 'https', hostname }]` para un `SITE_URL` válido, `[]` para uno vacío o ausente, y lanza `Error('SITE_URL no es una URL válida')` para uno inválido. Nunca agrega `localhost`. `astro.config.mjs` importa `./src/lib/allowed-domains.ts` y declara `security: { checkOrigin: true, allowedDomains: allowedDomainsFrom(process.env.SITE_URL) }`.
   - Pruebas: la función con `https://tienda.example.bo`, con `''`, con `undefined` y con `no es url`.
   - Verifica: 1) `pnpm --dir apps/shop test src/lib/allowed-domains.test.ts`; 2) `SITE_URL=https://tienda.example.bo pnpm --dir apps/shop build` termina sin errores (si Astro no puede importar el `.ts` desde su configuración, la tarea se detiene y lo informa); 3) el cierre de la tarea.
   - Depende de: ninguna.
 
-- [ ] 9.2 [shop] IP de la clienta y `locals` de prueba.
+- [x] 9.2 [shop] IP de la clienta y `locals` de prueba.
   - Archivos: modifica `apps/shop/src/middleware.ts`, `apps/shop/src/env.d.ts` (`cartCount: number` y `clientIp: string | null`, obligatorios) y las cinco pruebas que pintan páginas con el contenedor: `apps/shop/src/pages/catalog-page.test.ts`, `apps/shop/src/pages/footer.test.ts`, `apps/shop/src/pages/product-page.test.ts`, `apps/shop/src/pages/product-seo.test.ts` y `apps/shop/src/pages/index.test.ts`; crea `apps/shop/src/test/locals.ts`.
   - Hace (D8, D12): el middleware deja `locals.clientIp = clientIp(context.request.headers.get('x-forwarded-for'), () => context.clientAddress)` y `locals.cartCount = cartPairs(readCart(context.cookies.get(CART_COOKIE)?.value))`. `testLocals(over)` devuelve `{ ref: null, cartCount: 0, clientIp: null, ...over }`. Toda llamada de esas cinco pruebas que pinta una página con el contenedor pasa `locals: testLocals(…)`, también las que hoy no pasan `locals` (como `renderToString(page)` en `index.test.ts` y `container.renderToString(Index)` en `footer.test.ts`). Antes de cerrar, `grep -rln "renderToString\|renderToResponse" apps/shop/src` no debe dar otro archivo que esos cinco; si da otro, también pasa `testLocals`. El cableado del middleware lo comprueba `check:proxy` (9.11), porque el contenedor no corre el middleware: la tarea confirma que, sin `locals`, `Astro.locals.cartCount` llega indefinido en una prueba de página; si no es así, se detiene y lo informa (D12, «Comprobación detrás del proxy»).
   - Pruebas: `pnpm --dir apps/shop test` pasa entero con los `locals` nuevos; SPI «What is stored»: `apps/shop/src/lib/ref.test.ts` sigue pasando sin cambios (la cookie de referencia guarda solo el código).
   - Verifica: 1) `pnpm --dir apps/shop test`; 2) `pnpm --dir apps/shop lint`; 3) el cierre de la tarea.
   - Depende de: 8.1 y 8.4.
 
-- [ ] 9.3 [shop] Carrito en la navegación.
+- [x] 9.3 [shop] Carrito en la navegación.
   - Archivos: modifica `apps/shop/src/lib/nav.ts`, `apps/shop/src/lib/nav.test.ts`, `apps/shop/src/components/icons.ts` (icono `bag`), `apps/shop/src/components/StoreHeader.astro`, `apps/shop/src/components/MobileBottomNav.astro` y `apps/shop/src/pages/index.test.ts`; crea `apps/shop/src/components/CartNavLink.astro`.
   - Hace (D12): `NAV_LINKS` suma `{ label: 'Carrito', href: '/carrito', icon: 'bag' }` entre Catálogo y Contacto. `CartNavLink` muestra «Carrito» con una insignia con `Astro.locals.cartCount`, y su nombre accesible es «Carrito, 1 par» con 1 y «Carrito, N pares» con otro número (también con 0). `isActive` marca `/carrito` y `/pedido/…` como Carrito. La barra inferior queda con 5 pestañas.
   - Pruebas: SC «Count in the navigation» y SC «One pair in the navigation» en `index.test.ts` con `locals: testLocals({ cartCount: 2 })` y `testLocals({ cartCount: 1 })`; SCP «Primary actions within reach» (la barra inferior tiene 5 enlaces en ese orden); `isActive('/pedido/abc')` marca Carrito.
   - Verifica: 1) `pnpm --dir apps/shop test src/lib/nav.test.ts src/pages/index.test.ts`; 2) el cierre de la tarea.
   - Depende de: 9.2.
 
-- [ ] 9.4 [shop] `/carrito`: agregar, cambiar, quitar y la lista.
+- [x] 9.4 [shop] `/carrito`: agregar, cambiar, quitar y la lista.
   - Archivos: crea `apps/shop/src/pages/carrito.astro`, `apps/shop/src/components/CartLine.astro`, `apps/shop/src/test/cookies.ts` y `apps/shop/src/pages/cart-page.test.ts`.
   - Hace (D12, «Carrito»): `POST` lee `accion`: `agregar` (con `slug` y `sku`), `cambiar` (con `sku` y `unidades`) y `quitar` (con `sku`); cambia la cookie `carrito` con `CART_COOKIE_OPTIONS` (más `secure` si la URL es `https`), escribe el aviso en la cookie `carrito_aviso` (`httpOnly`, `sameSite: 'lax'`, `path: '/'`, `maxAge: 60`, `secure` si es `https`) y responde `Astro.redirect('/carrito', 303)`. `GET` lee y borra `carrito_aviso`, pinta las líneas con `catalog.product(slug)`, quita con aviso las que ya no existen, marca «Agotada», muestra el total, el estado vacío con «Ver tu pedido» (enlace a `/pedido/<id>`) si existe la cookie `ultimo_pedido`, y responde con `<meta name="robots" content="noindex">`, `X-Robots-Tag: noindex` y `Cache-Control: no-store`. `setCookies(response)` envuelve `App.getSetCookieFromResponse` de `astro/app`; si el contenedor sí pone `Set-Cookie` en la respuesta, la tarea se detiene y lo informa. Usa `modern-web-guidance` para los formularios.
   - Pruebas (con `stubApi`, `locals: testLocals(…)`, la cookie del carrito en la cabecera `cookie` de la petición y las cookies de la respuesta leídas con `setCookies`): SC «Add without JavaScript», SC «Sold-out variant posted by hand», SC «Third pair», SC «Rules unavailable», SC «Remove a line», SC «Back button after a change» (la respuesta del `POST` es 303), SC «Price changed since adding», SC «Product unpublished», SC «Line sold out», SC «Empty after ordering» y SC «Not indexed»; la cookie `carrito` lleva `HttpOnly` y `SameSite=Lax`.
   - Verifica: 1) `pnpm --dir apps/shop test src/pages/cart-page.test.ts`; 2) el cierre de la tarea.
   - Depende de: 8.3, 9.1 y 9.3.
 
-- [ ] 9.5 [shop] Confirmar el pedido: formulario y pedido creado.
+- [x] 9.5 [shop] Confirmar el pedido: formulario y pedido creado.
   - Archivos: modifica `apps/shop/src/pages/carrito.astro`; crea `apps/shop/src/components/CheckoutForm.astro` y `apps/shop/src/pages/checkout.test.ts`.
   - Hace (D12, «Confirmar»): el formulario lleva nombre, WhatsApp (`type="tel"`, `autocomplete="tel"`), la modalidad como dos opciones de radio («A domicilio» `DELIVERY` y «Recojo en el showroom» `PICKUP`), el texto del apartado con `holdSeconds` en minutos, el campo oculto `clave` (un `GET` lo crea con `crypto.randomUUID()`) y el botón «Confirmar pedido». `accion=confirmar` normaliza el teléfono con `toE164Bo` (si da `null`, error en el campo sin llamar a la API), arma `{ customer: { phone, name }, lines: [{ sku, units }], deliveryMode, ref: Astro.locals.ref }` y llama a `placeWebOrder(body, clave, Astro.locals.clientIp)`. Con 201, 200 o 202: escribe `ultimo_pedido` con el id (`httpOnly`, `sameSite: 'lax'`, `path: '/'`, `maxAge: 604800`, `secure` si es `https`), vacía la cookie `carrito` si el estado es `RESERVED` o `RESERVING` y redirige con 303 a `/pedido/<id>`.
   - Pruebas (con `stubApi`): SK «Confirm a cart» (con `locals: testLocals({ ref: 'live-nov', clientIp: '203.0.113.7' })`: cuerpo, `Idempotency-Key`, `X-Forwarded-For: 203.0.113.7` y `ref`), SK «What she reads before confirming», SK «Not a Bolivian mobile number» (sin llamada a la API), SK «Reserved order» (303 y, con `setCookies`, `ultimo_pedido` y carrito vacío), SK «Order without stock» (carrito conservado), SK «Two customers behind the store server» (dos confirmaciones con `clientIp` distintos en `locals` llegan cada una con su `X-Forwarded-For`) y SK «Unknown IP» (con `clientIp` nulo, la API no recibe `X-Forwarded-For`).
   - Verifica: 1) `pnpm --dir apps/shop test src/pages/checkout.test.ts`; 2) el cierre de la tarea.
   - Depende de: 8.2 y 9.4.
 
-- [ ] 9.6 [shop] Confirmar el pedido: errores, límites y un solo envío.
+- [x] 9.6 [shop] Confirmar el pedido: errores, límites y un solo envío.
   - Archivos: modifica `apps/shop/src/pages/carrito.astro`, `apps/shop/src/components/CheckoutForm.astro` y `apps/shop/src/pages/checkout.test.ts`; crea `apps/shop/src/scripts/submit-once.ts` y `apps/shop/src/scripts/submit-once.test.ts`.
   - Hace (D12, la tabla de «Confirmar»): ante un error vuelve a pintar `/carrito` con lo escrito y el carrito. 422: cada problema de `customer.*` junto a su campo y cada uno de `lines[i].*` junto a la línea `i`, con la misma clave. 409 `PAIR_LIMIT_EXCEEDED`: «Este número ya tiene el máximo de <maxPairs> pares apartados a la vez. Intenta más tarde o escríbenos por WhatsApp». 409 `WEB_HOLD_LIMIT_REACHED`: «Hay muchos pedidos en este momento. Intenta en unos minutos o escríbenos por WhatsApp», con el enlace `whatsappLink` de la tienda o, sin número, a `/contacto`. 409 `ORDER_IDEMPOTENCY_CONFLICT`: «Tu carrito cambió. Revisa tu pedido y confirma otra vez», con una clave nueva. 429: «Hiciste varios pedidos seguidos. Intenta de nuevo en unos minutos». Otro 4xx, 5xx u `OrdersUnavailableError`: «No pudimos confirmar tu pedido» con el botón «Reintentar», con la misma clave. `submit-once.ts`, con JavaScript, desactiva el botón `[data-submit-once]` al enviar y anuncia «Confirmando…» en una región `aria-live`.
   - Pruebas (con `stubApi`): SK «Error on a line» (422 en `lines[0].sku`), SK «API down», SK «Pair cap reached», SK «Shop busy», SK «Too many orders from the same place», SK «Key used with another cart», SK «Retry after the API did not answer» (misma clave) y SK «Double tap» (dos `POST` con la misma `clave` llegan a la API con la misma `Idempotency-Key` y los dos redirigen al mismo `/pedido/<id>`; el botón lleva `data-submit-once`); en `submit-once.test.ts`, enviar el formulario desactiva el botón.
   - Verifica: 1) `pnpm --dir apps/shop test src/pages/checkout.test.ts src/scripts/submit-once.test.ts`; 2) el cierre de la tarea.
   - Depende de: 9.5.
 
-- [ ] 9.7 [shop] Página del pedido.
+- [x] 9.7 [shop] Página del pedido.
   - Archivos: crea `apps/shop/src/pages/pedido/[id].astro`, `apps/shop/src/components/OrderLines.astro`, `apps/shop/src/components/OrderStatusBlock.astro`, `apps/shop/src/components/PayCta.astro` y `apps/shop/src/pages/order-page.test.ts`.
   - Hace (D12, «Página del pedido»): lee `getPublicOrder(id, Astro.locals.clientIp)`; con `null` responde 404 con un enlace al catálogo. Pinta el código grande, las líneas con `photo.thumb` (la tienda ya sirve `/m/`), el total y los precios con `formatBs(centsToDecimal(…))`, la modalidad, «Apartado hasta las HH:MM» con `holdUntil`, el bloque del estado con `ORDER_STATUS_TEXT`, «Pagar por WhatsApp» con `whatsappLink` y `orderMessage` y `rel="noreferrer"`, y el enlace «Actualizar estado» a la misma página. Los bloques que cambian con el estado van en `data-live`. Responde con `X-Robots-Tag: noindex`, `<meta name="robots" content="noindex">`, `Cache-Control: no-store` y `Referrer-Policy: no-referrer`.
   - Pruebas (con `stubApi`): SK «Reserved order page», SK «Unknown order», SK «Paid order», SK «Expired order», SK «Rejected order», SK «Message for one pair» (el `href` de `wa.me` lleva el texto), SK «Shop without WhatsApp», SK «Without JavaScript» y SK «Headers of the order page»; la API recibe la lectura con `X-Forwarded-For` de `locals.clientIp`.
   - Verifica: 1) `pnpm --dir apps/shop test src/pages/order-page.test.ts`; 2) el cierre de la tarea.
   - Depende de: 8.2, 8.3 y 9.3.
 
-- [ ] 9.8 [shop] La página del pedido se actualiza sola.
+- [x] 9.8 [shop] La página del pedido se actualiza sola.
   - Archivos: crea `apps/shop/src/scripts/order-live.ts` y `apps/shop/src/scripts/order-live.test.ts`; modifica `apps/shop/src/pages/pedido/[id].astro` (carga el script).
   - Hace (D12): con `document.visibilityState === 'visible'`, cada 10 s pide la misma página con `fetch` y reemplaza los bloques `data-live` como `apps/shop/src/scripts/picker.ts`, sin mover el foco. Sigue mientras el estado (un atributo `data-status` del bloque) sea `RESERVING`, `RESERVED` o `CONFIRMING`; deja de pedir con `PAID`, `CANCELLED`, `REJECTED` o `EXPIRED`. Con la pestaña oculta no pide; al volver a verse pide una vez y retoma. Usa `modern-web-guidance`.
   - Pruebas (como `apps/shop/src/scripts/picker.test.ts`, con temporizadores falsos y un `fetch` falso): SK «Reserving becomes reserved»; SK «Refresh stops on a final state» (con `PAID` deja de pedir); con `CONFIRMING` sigue pidiendo; con la pestaña oculta no pide.
   - Verifica: 1) `pnpm --dir apps/shop test src/scripts/order-live.test.ts`; 2) el cierre de la tarea.
   - Depende de: 9.7.
 
-- [ ] 9.9 [shop] El detalle del producto agrega al carrito.
+- [x] 9.9 [shop] El detalle del producto agrega al carrito.
   - Archivos: crea `apps/shop/src/components/AddToCartForm.astro`; modifica `apps/shop/src/pages/p/[slug].astro`, `apps/shop/src/components/InquiryCta.astro` (variante secundaria: enlace con borde) y `apps/shop/src/pages/product-page.test.ts`.
   - Hace (D12, «Detalle del producto…»): «Agregar al carrito» (formulario `POST /carrito` con `accion=agregar`, `slug` y `sku`) como acción principal en el bloque `data-live="cta"` y en la barra fija (`data-live="bar"`), así `picker.ts` lo actualiza al cambiar la talla. «Consultar por WhatsApp» como enlace secundario, que no se muestra sin talla. Sin talla, la acción principal es «Elige tu talla», que lleva al selector. Con todo agotado, la acción principal es «Preguntar cuándo vuelve» (la consulta de siempre, ahora principal) y no hay formulario de agregar. La explicación de lo que ocurre al pedir usa `checkoutRules()`: con reglas dice los minutos de `holdSeconds`; sin reglas omite el tiempo.
   - Pruebas: SCP «Size chosen», SCP «No size chosen yet», SCP «Everything sold out», SCP «The cart form follows the choice» (el HTML con `?talla=38` lleva el SKU de la 38 en el formulario, que es lo que `picker.ts` inserta), SCP «Call to action always reachable on a phone» (la barra lleva el formulario), SCP «Phone product page», SCP «Hold time from the rules», SCP «Rules unavailable on the product page», SPI «No size chosen», SPI «Sold out product», y SPI «Message content», SPI «Selection from the URL», SPI «Shop without WhatsApp» y SCP «Low stock wording» siguen pasando con el enlace secundario.
   - Verifica: 1) `pnpm --dir apps/shop test src/pages/product-page.test.ts src/scripts/picker.test.ts`; 2) el cierre de la tarea.
   - Depende de: 8.3 y 9.4.
 
-- [ ] 9.10 [shop] Pie y `robots.txt`.
+- [x] 9.10 [shop] Pie y `robots.txt`.
   - Archivos: modifica `apps/shop/src/components/StoreFooter.astro`, `apps/shop/src/pages/footer.test.ts`, `apps/shop/src/lib/sitemap.ts` y `apps/shop/src/pages/discovery.test.ts`.
   - Hace (D12): el texto del pie «No guardamos datos personales.» pasa a «Usamos tu nombre y tu WhatsApp para atender tu pedido». `buildRobots` suma las líneas `Disallow: /carrito` y `Disallow: /pedido/`.
   - Pruebas: SCP «Footer data line» en `footer.test.ts`; SCP «Private pages excluded» en `discovery.test.ts`; SCP «Sitemap content» sigue pasando y el sitemap no tiene `/carrito` ni `/pedido`.
   - Verifica: 1) `pnpm --dir apps/shop test src/pages/footer.test.ts src/pages/discovery.test.ts src/lib/sitemap.test.ts`; 2) el cierre de la tarea.
   - Depende de: 9.2.
 
-- [ ] 9.11 [shop] Comprobación detrás del proxy.
+- [x] 9.11 [shop] Comprobación detrás del proxy.
   - Archivos: crea `apps/shop/scripts/check-proxy.mjs`; modifica `apps/shop/package.json` (script `"check:proxy": "node scripts/check-proxy.mjs"`) y `apps/shop/eslint.config.mjs` (un bloque `files: ['scripts/**/*.mjs']` con `languageOptions.globals` de solo lectura para `process`, `console`, `fetch`, `setTimeout`, `clearTimeout`, `URL` y `AbortSignal`).
   - Hace (D12, «Comprobación detrás del proxy»): si falta `apps/shop/dist/server/entry.mjs`, sale con código 1 y «Falta el build: corre SITE_URL=https://tienda.example.bo pnpm --dir apps/shop build». Levanta una API de mentira con `node:http` en un puerto libre (responde `/store-settings`, `/public/checkout-rules`, `/public/catalog/products/<slug>` y `POST /public/orders`, y guarda las cabeceras que recibe), arranca `node dist/server/entry.mjs` con `API_URL` hacia ella y otro puerto libre, y comprueba, saliendo con código distinto de 0 y un mensaje si algo falla:
     1. `GET /contacto` con la cookie del carrito de 1 par pinta «Carrito, 1 par» (el middleware está cableado).

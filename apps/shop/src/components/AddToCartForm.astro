@@ -1,0 +1,23 @@
+---
+interface Props {
+  slug: string;
+  sku: string;
+  /** En la barra fija del teléfono: ancho según el texto, no toda la fila. */
+  compact?: boolean;
+}
+
+const { slug, sku, compact = false } = Astro.props;
+---
+
+<!-- Funciona sin JavaScript: POST /carrito y 303 de vuelta. El SKU lo pone el servidor con la talla elegida. -->
+<form method="post" action="/carrito" class:list={[compact ? 'shrink-0' : 'w-full']}>
+  <input type="hidden" name="accion" value="agregar" />
+  <input type="hidden" name="slug" value={slug} />
+  <input type="hidden" name="sku" value={sku} />
+  <button
+    type="submit"
+    class="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-brand px-5 font-semibold text-on-brand"
+  >
+    Agregar al carrito
+  </button>
+</form>

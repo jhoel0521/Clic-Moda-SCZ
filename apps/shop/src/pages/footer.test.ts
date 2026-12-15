@@ -7,6 +7,7 @@ import Catalogo from './catalogo.astro';
 import Contacto from './contacto.astro';
 import Index from './index.astro';
 import Producto from './p/[slug].astro';
+import { testLocals } from '../test/locals';
 
 const settings: StoreSettings = {
   ...FALLBACK_SETTINGS,
@@ -30,17 +31,22 @@ const footerOf = async (component: unknown, params?: Record<string, string>): Pr
   const html = await container.renderToString(component as typeof Index, {
     params,
     request: new Request('https://tienda.test/'),
-    locals: { ref: null },
+    locals: testLocals(),
   });
   return html.slice(html.indexOf('<footer'), html.indexOf('</footer>'));
 };
+
+// SCP Footer data line: el pie dice para qué se usan el nombre y el WhatsApp, y ya no promete no guardar nada.
+const PRIVACY = 'Usamos tu nombre y tu WhatsApp para atender tu pedido';
+const OLD_PRIVACY = 'No guardamos datos personales.';
 
 describe('pie: una sola superficie sin repetir', () => {
   it('muestra WhatsApp una sola vez y la línea de privacidad', async () => {
     const footer = await footerOf(Index);
 
     expect(footer.match(/wa\.me/g)).toHaveLength(1);
-    expect(footer).toContain('No guardamos datos personales.');
+    expect(footer).toContain(PRIVACY);
+    expect(footer).not.toContain(OLD_PRIVACY);
   });
 
   it('no repite la banda de WhatsApp ni los pasos de compra (eso es de la portada)', async () => {
@@ -66,7 +72,7 @@ describe('pie: según la página', () => {
     expect(footer).not.toContain('Av. Banzer 123');
     expect(footer).not.toContain('Recojo:');
     expect(footer).not.toContain('wa.me');
-    expect(footer).toContain('No guardamos datos personales.');
+    expect(footer).toContain(PRIVACY);
   });
 
   it('en la ficha del producto reserva el espacio de las dos barras fijas', async () => {
@@ -84,7 +90,7 @@ describe('portada: cómo comprar', () => {
   it('cierra con los pasos de compra y el botón de WhatsApp', async () => {
     const container = await AstroContainer.create();
 
-    const html = await container.renderToString(Index);
+    const html = await container.renderToString(Index, { locals: testLocals() });
 
     expect(html).toContain('id="como-comprar"');
     expect(html).toContain('Elige tu modelo, talla y color.');

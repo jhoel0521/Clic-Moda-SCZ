@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { detail, stubApi, withWhatsapp } from '../test/api-stub';
 import type { Product } from '../lib/catalog';
 import Product_ from './p/[slug].astro';
+import { testLocals } from '../test/locals';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -13,7 +14,7 @@ const run = async (query = '', ref: string | null = null) => {
   return container.renderToResponse(Product_, {
     params: { slug: 'bota-andes' },
     request,
-    locals: { ref },
+    locals: testLocals({ ref }),
   });
 };
 const html = async (query = '', ref: string | null = null) => (await run(query, ref)).text();
@@ -254,14 +255,17 @@ describe('detalle: precio por variante', () => {
 });
 
 describe('detalle: qué pasa tras tocar el botón', () => {
-  it('explica el final del flujo para todos los anchos, no solo en escritorio', async () => {
+  it('SCP Phone product page: explica el final del flujo para todos los anchos', async () => {
     world(detail());
 
     const page = await html('?talla=38&color=Negro');
-    const note = page.slice(page.indexOf('Se abre el chat de WhatsApp'));
+    const note = page.slice(page.indexOf('Agregas el par al carrito'));
 
-    expect(note.slice(0, 260)).toContain('coordinamos el pago y la entrega');
-    expect(page.slice(page.lastIndexOf('<p', page.indexOf('Se abre el chat')))).not.toMatch(
+    expect(note.slice(0, 340)).toContain('Pagas por WhatsApp con el mensaje listo');
+    expect(note.slice(0, 340)).toContain(
+      'coordinamos la entrega a domicilio o el recojo en el showroom'
+    );
+    expect(page.slice(page.lastIndexOf('<p', page.indexOf('Agregas el par')))).not.toMatch(
       /^<p class="hidden/
     );
   });
@@ -269,6 +273,112 @@ describe('detalle: qué pasa tras tocar el botón', () => {
   it('sin número de WhatsApp no promete un chat', async () => {
     world(detail(), '');
 
-    expect(await html('?talla=38&color=Negro')).not.toContain('Se abre el chat de WhatsApp');
+    expect(await html('?talla=38&color=Negro')).not.toContain('Pagas por WhatsApp');
   });
 });
+
+const RULES = { maxPairs: 2, maxLines: 5, holdSeconds: 1800 };
+const withRules = (product: Product, rules: typeof RULES | Error = RULES) =>
+  stubApi({ settings: withWhatsapp(), product, rules });
+const block = (page: string, name: string): string =>
+  page.split(`data-live="${name}"`)[1]?.split('data-live=')[0] ?? '';
+const soldOut = (): Product =>
+  detail({
+    availability: 'out',
+    variants: detail().variants.map((variant) => ({ ...variant, availability: 'out' as const })),
+  });
+
+function primaryActionCases(): void {
+  it('SCP Size chosen: Agregar al carrito principal y Consultar por WhatsApp secundario', async () => {
+    world(detail());
+
+    const page = await html('?talla=38&color=Negro');
+
+    expect(block(page, 'cta')).toContain('Agregar al carrito');
+    expect(block(page, 'cta')).not.toContain('Consultar por WhatsApp');
+    expect(block(page, 'inquiry')).toContain('Consultar por WhatsApp');
+    expect(block(page, 'inquiry')).toContain('border-2 border-brand-dark');
+  });
+
+  it('SCP No size chosen yet: Elige tu talla lleva al selector y no hay consulta', async () => {
+    world(detail());
+
+    const page = await html();
+
+    expect(block(page, 'cta')).toContain('href="#talla"');
+    expect(page).not.toContain('Agregar al carrito');
+    expect(page).not.toContain('Consultar por WhatsApp');
+  });
+
+  it('SCP Everything sold out: sin formulario de agregar y con Preguntar cuándo vuelve', async () => {
+    world(soldOut());
+
+    const page = await html();
+
+    expect(page).not.toContain('Agregar al carrito');
+    expect(page).not.toContain('value="agregar"');
+    expect(block(page, 'cta')).toContain('Preguntar cuándo vuelve');
+  });
+}
+
+function cartFormCases(): void {
+  it('SCP The cart form follows the choice: el SKU del formulario es el de la talla elegida', async () => {
+    world(detail());
+
+    for (const [size, sku] of [
+      ['38', 'BOT-38-NEG'],
+      ['39', 'BOT-39-NEG'],
+    ] as const) {
+      const page = await html(`?talla=${size}&color=Negro`);
+      for (const name of ['cta', 'bar']) {
+        expect(block(page, name)).toContain(`name="sku" value="${sku}"`);
+        expect(block(page, name)).toContain('name="slug" value="bota-andes"');
+        expect(block(page, name)).toContain('action="/carrito"');
+      }
+    }
+  });
+
+  it('SCP Call to action always reachable on a phone: la barra lleva el formulario', async () => {
+    world(detail());
+
+    const bar = block(await html('?talla=38&color=Negro'), 'bar');
+
+    expect(bar).toContain('Agregar al carrito');
+    expect(bar).toContain('name="accion" value="agregar"');
+    expect(bar).not.toContain('Consultar por WhatsApp');
+  });
+}
+
+function withoutChatCases(): void {
+  it('sin número de WhatsApp igual se puede agregar y la barra existe', async () => {
+    world(detail(), '');
+
+    const page = await html('?talla=38&color=Negro');
+
+    expect(block(page, 'bar')).toContain('Agregar al carrito');
+    expect(page).not.toContain('Consultar por WhatsApp');
+  });
+}
+
+function holdTimeCases(): void {
+  it('SCP Hold time from the rules: dice los minutos de holdSeconds', async () => {
+    withRules(detail());
+
+    expect(await html('?talla=38&color=Negro')).toContain('quedan apartados 30 minutos');
+  });
+
+  it('SCP Rules unavailable on the product page: lo dice sin nombrar un tiempo', async () => {
+    withRules(detail(), new Error('reglas caídas'));
+
+    const page = await html('?talla=38&color=Negro');
+    const note = page.slice(page.indexOf('Agregas el par al carrito'));
+
+    expect(note.slice(0, 220)).toContain('quedan apartados. Pagas por WhatsApp');
+    expect(note.slice(0, 220)).not.toContain('minutos');
+  });
+}
+
+describe('detalle: acción principal', primaryActionCases);
+describe('detalle: formulario del carrito', cartFormCases);
+describe('detalle: sin WhatsApp', withoutChatCases);
+describe('detalle: tiempo del apartado', holdTimeCases);

@@ -45,9 +45,16 @@ describe('sitemap (2)', () => {
 });
 
 describe('buildRobots', () => {
-  it('permite todo y referencia el sitemap con la URL absoluta', () => {
+  it('excluye el carrito y los pedidos y referencia el sitemap con la URL absoluta', () => {
     expect(buildRobots(ORIGIN)).toBe(
-      'User-agent: *\nAllow: /\n\nSitemap: https://tienda.test/sitemap.xml\n'
+      'User-agent: *\nAllow: /\nDisallow: /carrito\nDisallow: /pedido/\n\nSitemap: https://tienda.test/sitemap.xml\n'
     );
+  });
+
+  it('el sitemap no tiene /carrito ni /pedido', () => {
+    const xml = buildSitemap(ORIGIN, [{ slug: 'a', updatedAt: '2026-11-02T00:00:00.000Z' }]);
+
+    expect(xml).not.toContain('/carrito');
+    expect(xml).not.toContain('/pedido');
   });
 });

@@ -18,4 +18,4 @@ export function buildSitemap(origin: string, slugs: readonly SlugEntry[]): strin
 }
 
 export const buildRobots = (origin: string): string =>
-  `User-agent: *\nAllow: /\n\nSitemap: ${new URL('/sitemap.xml', origin.endsWith('/') ? origin : `${origin}/`).toString()}\n`;
+  `User-agent: *\nAllow: /\nDisallow: /carrito\nDisallow: /pedido/\n\nSitemap: ${new URL('/sitemap.xml', origin.endsWith('/') ? origin : `${origin}/`).toString()}\n`;

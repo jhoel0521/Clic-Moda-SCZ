@@ -1,0 +1,43 @@
+---
+import { whatsappLink } from '../lib/whatsapp';
+import { orderMessage } from '../lib/order-message';
+import type { PublicOrder } from '../lib/orders';
+
+interface Props {
+  order: PublicOrder;
+  /** Número de WhatsApp válido de la tienda, o null si no tiene. */
+  whatsapp: string | null;
+}
+
+const { order, whatsapp } = Astro.props;
+const retry = ['EXPIRED', 'REJECTED', 'CANCELLED'].includes(order.status);
+---
+
+<!-- Solo un pedido apartado se paga; los que terminaron sin pago llevan al catálogo; sin número, la clienta recibe el código y el enlace a Contacto. -->
+<div data-live="pay" class="flex flex-col gap-2">
+  {order.status === 'RESERVED' && whatsapp && (
+    <a
+      href={whatsappLink(whatsapp, orderMessage(order))}
+      rel="noreferrer"
+      class="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-brand px-5 font-semibold text-on-brand"
+    >
+      Pagar por WhatsApp
+    </a>
+  )}
+  {retry && (
+    <a
+      href="/catalogo"
+      class="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-brand px-5 font-semibold text-on-brand"
+    >
+      Ver el catálogo
+    </a>
+  )}
+  {order.status === 'RESERVED' && !whatsapp && (
+    <p class="font-semibold">
+      Escríbenos con tu código {order.code}.
+      <a href="/contacto" class="ms-1 inline-block min-h-12 py-3 text-brand-dark underline">
+        Ver cómo contactarnos
+      </a>
+    </p>
+  )}
+</div>

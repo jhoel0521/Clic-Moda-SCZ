@@ -15,7 +15,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "astro check",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check:proxy": "node scripts/check-proxy.mjs"
   },
   "dependencies": {
     "@astrojs/node": "11.1.11",
