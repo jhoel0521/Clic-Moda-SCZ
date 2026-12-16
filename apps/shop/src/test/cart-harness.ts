@@ -58,12 +58,13 @@ export const post = (
   fields: Record<string, string>,
   lines: CartLine[] = [],
   world: ApiWorld = {},
-  locals: Partial<TestLocals> = {}
+  locals: Partial<TestLocals> = {},
+  extra: Record<string, string> = {}
 ) =>
   send(
     new Request('https://tienda.test/carrito', {
       method: 'POST',
-      headers: headers(lines),
+      headers: headers(lines, extra),
       body: new URLSearchParams(fields),
     }),
     world,

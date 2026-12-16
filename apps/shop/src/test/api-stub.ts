@@ -10,6 +10,9 @@ import { FALLBACK_SETTINGS, settingsStore, type StoreSettings } from '../lib/set
 import { forgetMaps } from '../lib/maps';
 import { rulesStore, type CheckoutRules } from '../lib/checkout-rules';
 import type { PublicOrder } from '../lib/orders';
+import type { PrivacyTerms } from '../lib/privacy-terms';
+import { optionsStore, type Account } from '../lib/account-api';
+import type { CartLine } from '../lib/cart';
 
 // Respuestas simuladas de la API por ruta. `null` en una ruta = 404; un Error = la API no responde.
 export interface ApiWorld {
@@ -19,16 +22,38 @@ export interface ApiWorld {
   product?: Product | null | Error;
   slugs?: { slug: string; updatedAt: string }[];
   rules?: CheckoutRules | Error;
+  /** Plazos de GET /public/privacy-terms; `null` responde 503 y ausente 404. */
+  privacyTerms?: PrivacyTerms | null;
   /** Pedidos públicos por id; un id ausente (o null) responde 404. */
   orders?: Record<string, PublicOrder | null | Error>;
   /** Respuesta de POST /public/orders: un estado con su cuerpo, o un Error si la API no responde. */
   placeOrder?: { status: number; body: unknown } | Error;
+  /** La cuenta con sesión; `null` (o ausente) = sin sesión: las rutas que la exigen dan 401. */
+  account?: Account | null;
+  /** Respuesta de GET /public/account-options. Ausente = Google apagado. */
+  accountOptions?: { google: boolean };
+  /** Carrito guardado en la cuenta. */
+  savedCart?: CartLine[];
+  /** Lista de deseos: los slugs guardados y las tarjetas que la API sabe pintar. */
+  wishlist?: { slugs: string[]; cards: CardProduct[] };
+  /** Pedidos de la cuenta, del más nuevo al más viejo; la API los pagina de a 20. */
+  accountOrders?: PublicOrder[];
+  /** `"<MÉTODO> <ruta>"` → respuesta forzada, que gana sobre lo anterior. `status: 0` = la API no responde. */
+  accountReplies?: Record<string, AccountOverride>;
+}
+
+export interface AccountOverride {
+  status: number;
+  body?: unknown;
+  setCookie?: string | string[];
 }
 
 // Lo que la API simulada recibió.
 export interface RecordedRequest {
   method: string;
   pathname: string;
+  /** La consulta con su `?`, o vacía. */
+  search: string;
   headers: Record<string, string>;
   body: unknown;
 }
@@ -40,13 +65,15 @@ export function stubApi(world: ApiWorld): RecordedRequest[] {
   rulesStore.reset();
   catalog.reset();
   forgetMaps();
+  optionsStore.reset();
+  const state = startState(world);
   const received: RecordedRequest[] = [];
   vi.stubGlobal(
     'fetch',
     vi.fn((input: string | URL, init?: RequestInit) => {
       const request = record(input, init);
       received.push(request);
-      return Promise.resolve(answer(request, world));
+      return Promise.resolve(answer(request, world, state));
     })
   );
   return received;
@@ -60,21 +87,31 @@ function record(input: string | URL, init?: RequestInit): RecordedRequest {
   return {
     method: init?.method ?? 'GET',
     pathname: new URL(String(input)).pathname,
+    search: new URL(String(input)).search,
     headers,
     body: raw === null ? null : (JSON.parse(raw) as unknown),
   };
 }
 
-function answer({ pathname, method }: RecordedRequest, world: ApiWorld): Response {
+function answer(request: RecordedRequest, world: ApiWorld, state: AccountState): Response {
+  const { pathname, method } = request;
+  const account = answerAccount(request, world, state);
+  if (account) return account;
   if (pathname === '/store-settings') return Response.json(world.settings ?? FALLBACK_SETTINGS);
   if (pathname === '/public/catalog') return reply(world.list);
   if (pathname === '/public/catalog/filters') return reply(world.filters ?? EMPTY_FILTERS);
   if (pathname === '/public/catalog/slugs') return reply(world.slugs ?? []);
   if (pathname.startsWith('/public/catalog/products/')) return reply(world.product);
   if (pathname === '/public/checkout-rules') return reply(world.rules);
+  if (pathname === '/public/privacy-terms') return terms(world.privacyTerms);
   if (pathname.startsWith('/public/orders/')) return reply(world.orders?.[pathname.split('/')[3]!]);
   if (pathname === '/public/orders' && method === 'POST') return placed(world.placeOrder);
   return new Response(null, { status: 404 });
+}
+
+function terms(value: ApiWorld['privacyTerms']): Response {
+  if (value === null) return new Response(null, { status: 503 });
+  return reply(value);
 }
 
 function placed(value: ApiWorld['placeOrder']): Response {
@@ -149,3 +186,172 @@ export const withWhatsapp = (number = '59171234567'): StoreSettings => ({
   ...FALLBACK_SETTINGS,
   contact: { ...FALLBACK_SETTINGS.contact, whatsapp: number },
 });
+
+// ---- Rutas de cuenta ----
+
+export const SESSION_COOKIE =
+  'clic_customer_sid=abc; Max-Age=2592000; Path=/; HttpOnly; SameSite=Lax';
+export const SESSION_CLEARED = 'clic_customer_sid=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax';
+const GOOGLE_COOKIE = 'oidc_tx=tx1; Max-Age=600; Path=/; HttpOnly; SameSite=Lax';
+const GOOGLE_CLEARED = 'oidc_tx=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax';
+const ORDERS_PAGE_SIZE = 20;
+
+export const account = (over: Partial<Account> = {}): Account => ({
+  id: '0a1b2c3d-0000-4000-8000-0000000000a1',
+  email: 'ana@example.com',
+  name: 'Ana',
+  phone: '+59171234567',
+  phoneValidated: false,
+  hasPassword: true,
+  hasGoogle: false,
+  profileComplete: true,
+  ...over,
+});
+
+interface AccountState {
+  account: Account | null;
+  cart: CartLine[];
+  slugs: string[];
+}
+
+const startState = (world: ApiWorld): AccountState => ({
+  account: world.account ?? null,
+  cart: [...(world.savedCart ?? [])],
+  slugs: [...(world.wishlist?.slugs ?? [])],
+});
+
+function accountResponse(status: number, body?: unknown, cookies: string[] = []): Response {
+  const headers = new Headers();
+  for (const cookie of cookies) headers.append('set-cookie', cookie);
+  if (body === undefined) return new Response(null, { status, headers });
+  return Response.json(body, { status, headers });
+}
+
+const failure = (status: number, error: string, message: string): Response =>
+  accountResponse(status, { statusCode: status, error, message });
+
+interface Call {
+  request: RecordedRequest;
+  world: ApiWorld;
+  state: AccountState;
+  slug: string;
+}
+
+type Handler = (call: Call) => Response;
+
+const bodyOf = (call: Call): Record<string, unknown> =>
+  (call.request.body ?? {}) as Record<string, unknown>;
+
+function signUp(call: Call): Response {
+  const email = String(bodyOf(call)['email'] ?? '');
+  const base =
+    call.world.account ?? account({ email, name: null, phone: null, profileComplete: false });
+  call.state.account = base;
+  return accountResponse(201, base, [SESSION_COOKIE]);
+}
+
+function signIn(call: Call): Response {
+  if (!call.state.account) {
+    return failure(401, 'INVALID_CREDENTIALS', 'El correo o la contraseña no coinciden');
+  }
+  return accountResponse(200, call.state.account, [SESSION_COOKIE]);
+}
+
+function googleFinish(call: Call): Response {
+  if (!call.state.account) return failure(400, 'OIDC_FAILED', 'No se pudo entrar con Google');
+  return accountResponse(200, { account: call.state.account }, [SESSION_COOKIE, GOOGLE_CLEARED]);
+}
+
+function patchMe(call: Call): Response {
+  const current = call.state.account!;
+  const { name, phone } = bodyOf(call) as { name?: string; phone?: string };
+  const next = { ...current, name: name ?? current.name, phone: phone ?? current.phone };
+  if (phone !== undefined && phone !== current.phone) next.phoneValidated = false;
+  call.state.account = { ...next, profileComplete: !!next.name && !!next.phone };
+  return accountResponse(200, call.state.account);
+}
+
+function putCart(call: Call): Response {
+  call.state.cart = ((bodyOf(call)['lines'] ?? []) as CartLine[]).map((line) => ({ ...line }));
+  return accountResponse(200, { lines: call.state.cart });
+}
+
+function listWishlist({ world, state }: Call): Response {
+  const cards = (world.wishlist?.cards ?? []).filter((card) => state.slugs.includes(card.slug));
+  return accountResponse(200, { items: cards });
+}
+
+function saveSlug({ state, slug }: Call): Response {
+  if (!state.slugs.includes(slug)) state.slugs.unshift(slug);
+  return accountResponse(200, { saved: true });
+}
+
+function removeSlug({ state, slug }: Call): Response {
+  state.slugs = state.slugs.filter((saved) => saved !== slug);
+  return accountResponse(204);
+}
+
+function listOrders({ world, request }: Call): Response {
+  const page = Number(new URLSearchParams(request.search).get('page') ?? '1') || 1;
+  const all = world.accountOrders ?? [];
+  const from = (page - 1) * ORDERS_PAGE_SIZE;
+  return accountResponse(200, {
+    items: all.slice(from, from + ORDERS_PAGE_SIZE),
+    total: all.length,
+    page,
+  });
+}
+
+const ROUTES: Record<string, Handler> = {
+  'POST /customer/auth/signup': signUp,
+  'POST /customer/auth/login': signIn,
+  'POST /customer/auth/logout': () => accountResponse(204, undefined, [SESSION_CLEARED]),
+  'GET /customer/auth/google/login': () =>
+    accountResponse(200, { url: 'https://accounts.google.test/auth?state=s1' }, [GOOGLE_COOKIE]),
+  'GET /customer/auth/google/callback': googleFinish,
+  'POST /customer/auth/reset': () => accountResponse(204),
+  'GET /customer/me': ({ state }) => accountResponse(200, state.account),
+  'PATCH /customer/me': patchMe,
+  'PUT /customer/me/password': ({ state }) =>
+    accountResponse(200, state.account, [SESSION_COOKIE.replace('=abc', '=nueva')]),
+  'GET /customer/cart': ({ state }) => accountResponse(200, { lines: state.cart }),
+  'PUT /customer/cart': putCart,
+  'GET /customer/wishlist': listWishlist,
+  'GET /customer/wishlist/:slug': ({ state, slug }) =>
+    accountResponse(200, { saved: state.slugs.includes(slug) }),
+  'PUT /customer/wishlist/:slug': saveSlug,
+  'DELETE /customer/wishlist/:slug': removeSlug,
+  'GET /customer/orders': listOrders,
+  'POST /customer/orders/claim': (call) =>
+    accountResponse(200, { orderId: bodyOf(call)['orderId'] }),
+};
+
+const OPEN = /^(GET|POST) \/customer\/auth\//;
+
+function forced({ method, pathname }: RecordedRequest, world: ApiWorld): Response | null {
+  const hit = world.accountReplies?.[`${method} ${pathname}`];
+  if (!hit) return null;
+  if (hit.status === 0) throw new Error('API caída');
+  const cookies = [hit.setCookie ?? []].flat();
+  return accountResponse(hit.status, hit.body, cookies);
+}
+
+function answerAccount(
+  request: RecordedRequest,
+  world: ApiWorld,
+  state: AccountState
+): Response | null {
+  const { method, pathname } = request;
+  if (pathname !== '/public/account-options' && !pathname.startsWith('/customer/')) return null;
+  const override = forced(request, world);
+  if (override) return override;
+  if (pathname === '/public/account-options') {
+    return accountResponse(200, { google: world.accountOptions?.google ?? false });
+  }
+  const slug = pathname.startsWith('/customer/wishlist/') ? pathname.split('/')[3]! : '';
+  const key = `${method} ${slug ? '/customer/wishlist/:slug' : pathname}`;
+  const handler = ROUTES[key];
+  if (!handler) return new Response(null, { status: 404 });
+  if (!state.account && !OPEN.test(key)) return failure(401, 'UNAUTHENTICATED', 'Sin sesión');
+  return handler({ request, world, state, slug: decodeURIComponent(slug) });
+}

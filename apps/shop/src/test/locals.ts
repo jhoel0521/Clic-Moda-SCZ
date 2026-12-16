@@ -4,11 +4,13 @@ export interface TestLocals {
   ref: string | null;
   cartCount: number;
   clientIp: string | null;
+  signedIn: boolean;
 }
 
 export const testLocals = (over: Partial<TestLocals> = {}): TestLocals => ({
   ref: null,
   cartCount: 0,
   clientIp: null,
+  signedIn: false,
   ...over,
 });

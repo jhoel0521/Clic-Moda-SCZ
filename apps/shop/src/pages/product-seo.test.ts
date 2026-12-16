@@ -51,6 +51,28 @@ describe('detalle: etiquetas de búsqueda y compartir', () => {
   });
 });
 
+describe('detalle: título de compartir con el precio', () => {
+  it('og:title y twitter:title llevan el nombre y el precio; <title> no cambia', async () => {
+    world(detail());
+
+    const page = await html();
+
+    expect(page).toContain('property="og:title" content="Bota Andes · Bs 349,90"');
+    expect(page).toContain('name="twitter:title" content="Bota Andes · Bs 349,90"');
+    expect(page).toMatch(/<title>Bota Andes · [^<]+<\/title>/);
+    expect(page).not.toContain('<title>Bota Andes · Bs');
+  });
+
+  it('con precios distintos por variante dice «Desde» con el más bajo', async () => {
+    world(detail({ price: '305.00', priceVaries: true }));
+
+    const page = await html();
+
+    expect(page).toContain('property="og:title" content="Bota Andes · Desde Bs 305,00"');
+    expect(page).toContain('name="twitter:title" content="Bota Andes · Desde Bs 305,00"');
+  });
+});
+
 describe('detalle: datos estructurados', () => {
   it('trae un bloque JSON-LD Product válido con la oferta y la disponibilidad', async () => {
     world(detail());

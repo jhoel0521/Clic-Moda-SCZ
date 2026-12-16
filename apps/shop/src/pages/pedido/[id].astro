@@ -1,4 +1,5 @@
 ---
+import AccountInvite from '../../components/AccountInvite.astro';
 import OrderLines from '../../components/OrderLines.astro';
 import OrderStatusBlock from '../../components/OrderStatusBlock.astro';
 import PayCta from '../../components/PayCta.astro';
@@ -41,7 +42,12 @@ const link = 'inline-flex min-h-12 items-center py-3 font-semibold text-brand-da
         <p class="text-sm font-semibold text-muted">Tu pedido</p>
         <h1 class="text-5xl font-bold tracking-tight text-brand-dark">{order.code}</h1>
       </header>
-      <OrderStatusBlock status={order.status} expiresAt={order.expiresAt} />
+      <OrderStatusBlock
+        status={order.status}
+        expiresAt={order.expiresAt}
+        deliveryStatus={order.deliveryStatus}
+        deliveryMode={order.deliveryMode}
+      />
       <PayCta order={order} whatsapp={whatsapp} />
       <OrderLines lines={order.lines} />
       <p class="text-xl">
@@ -51,6 +57,7 @@ const link = 'inline-flex min-h-12 items-center py-3 font-semibold text-brand-da
       <a href={path} class={link}>
         Actualizar estado
       </a>
+      {!Astro.cookies.get('cuenta')?.value && <AccountInvite path={path} />}
       <script>
         import { initOrderLive } from '../../scripts/order-live';
         initOrderLive();

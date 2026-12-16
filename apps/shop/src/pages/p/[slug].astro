@@ -3,6 +3,7 @@ import AvailabilityBadge from '../../components/AvailabilityBadge.astro';
 import InquiryCta from '../../components/InquiryCta.astro';
 import ProductActions from '../../components/ProductActions.astro';
 import ProductGallery from '../../components/ProductGallery.astro';
+import SaveToListForm from '../../components/SaveToListForm.astro';
 import VariantPicker from '../../components/VariantPicker.astro';
 import StoreLayout from '../../layouts/StoreLayout.astro';
 import { CatalogUnavailableError, catalog, type Product } from '../../lib/catalog';
@@ -18,6 +19,9 @@ import { cardPrice, priceView } from '../../lib/pricing';
 import { siteOrigin } from '../../lib/seo';
 import { getSettings } from '../../lib/settings';
 import { checkoutRules } from '../../lib/checkout-rules';
+import { contextOf } from '../../lib/account-page';
+import { noticeText } from '../../lib/account-notices';
+import { loadSaved, returnPath } from '../../lib/product-saved';
 import { hasWhatsapp } from '../../lib/whatsapp';
 
 const { slug = '' } = Astro.params;
@@ -31,6 +35,15 @@ try {
   if (!(error instanceof CatalogUnavailableError)) throw error;
   Astro.response.status = 503;
 }
+
+// Con cookie de sesión la página es privada y pregunta si el producto está guardado; sin ella, nada cambia.
+const account = contextOf(Astro);
+const saved =
+  product && account.session ? await loadSaved(account, product.slug, Astro.cookies) : null;
+if (account.session) Astro.response.headers.set('Cache-Control', 'private, no-store');
+const noticeCode = Astro.url.searchParams.get('aviso');
+const listNotice =
+  noticeCode === 'lista-llena' || noticeCode === 'lista-error' ? noticeText(noticeCode) : null;
 
 // La elección de talla y color vive en la URL: el servidor arma el botón de WhatsApp con ella.
 const origin = siteOrigin(Astro.url.origin);
@@ -62,11 +75,13 @@ const description = product
   : undefined;
 // El precio dice siempre a qué aplica (la talla y color elegidos, o todas las variantes).
 const view = product ? priceView(product, chosen) : null;
+const backPath = product ? returnPath(product.slug, size, color) : '/catalogo';
 ---
 
 {product ? (
   <StoreLayout
     title={product.name}
+    shareTitle={`${product.name} · ${cardPrice(product)}`}
     description={description}
     path={productPath(product.slug)}
     kind="product"
@@ -129,6 +144,12 @@ const view = product ? priceView(product, chosen) : null;
         <div data-live="inquiry" class="flex flex-col">
           {state === 'ready' && href && <InquiryCta state="ready" href={href} secondary={true} />}
         </div>
+        <SaveToListForm
+          slug={product.slug}
+          saved={saved === true}
+          back={backPath}
+          notice={listNotice}
+        />
       </div>
     </div>
     {hasAction && (

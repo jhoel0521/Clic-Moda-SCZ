@@ -1,6 +1,10 @@
 import { experimental_AstroContainer as AstroContainer } from 'astro/container';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { detail, stubApi, withWhatsapp } from '../test/api-stub';
+import { account, card, detail, stubApi, withWhatsapp } from '../test/api-stub';
+import { cookieHeader } from '../test/cookies';
+import { callsTo, visit } from '../test/account-harness';
+import Catalogo from './catalogo.astro';
+import Deseos from './cuenta/deseos.astro';
 import type { Product } from '../lib/catalog';
 import Product_ from './p/[slug].astro';
 import { testLocals } from '../test/locals';
@@ -243,7 +247,8 @@ describe('detalle: precio por variante', () => {
     const page = await html('?talla=37&color=Rojo');
 
     expect(page).toContain('Talla 37 · Rojo');
-    expect(page).not.toContain('Desde Bs 305,00');
+    // El título para compartir sí lleva «Desde»: se mira solo lo que ve la visita.
+    expect(page.slice(page.indexOf('<body'))).not.toContain('Desde Bs 305,00');
     expect(productLink(page)).toContain('Precio: Bs 350,00');
   });
 
@@ -382,3 +387,106 @@ describe('detalle: acción principal', primaryActionCases);
 describe('detalle: formulario del carrito', cartFormCases);
 describe('detalle: sin WhatsApp', withoutChatCases);
 describe('detalle: tiempo del apartado', holdTimeCases);
+
+// ---- Guardar en mi lista ----
+
+const sessionRun = async (slugs: string[], query = '') => {
+  const api = stubApi({
+    settings: withWhatsapp(),
+    product: detail(),
+    account: account(),
+    wishlist: { slugs, cards: [card()] },
+  });
+  const container = await AstroContainer.create();
+  const response = await container.renderToResponse(Product_, {
+    params: { slug: 'bota-andes' },
+    request: new Request(`${ORIGIN}/p/bota-andes${query}`, {
+      headers: { cookie: cookieHeader({ cuenta: 'abc' }) },
+    }),
+    locals: testLocals({ signedIn: true }),
+  });
+  return { response, api, page: await response.text() };
+};
+
+function saveToListCases(): void {
+  it('SCP Product page with a session: pregunta a la API y responde private, no-store', async () => {
+    const { response, api } = await sessionRun([]);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(callsTo(api, 'GET', '/customer/wishlist/bota-andes')).toHaveLength(1);
+  });
+
+  it('SCP Save with a session: guardado ofrece «Quitar de mi lista», si no «Guardar en mi lista»', async () => {
+    const saved = await sessionRun(['bota-andes']);
+    expect(saved.page).toContain('Quitar de mi lista');
+    expect(saved.page).toContain('name="accion" value="quitar"');
+    const free = await sessionRun([]);
+    expect(free.page).toContain('Guardar en mi lista');
+    expect(free.page).toMatch(/<form[^>]*method="post"[^>]*action="\/cuenta\/deseos"/);
+    expect(free.page).toContain('name="volver" value="/p/bota-andes"');
+  });
+
+  it('SCP Save without a session: el POST lleva a entrar con volver y no guarda nada', async () => {
+    const form = { accion: 'guardar', slug: 'bota-andes', volver: '/p/bota-andes' };
+    const seen = await visit(Deseos, '/cuenta/deseos', { method: 'POST', form });
+    expect(seen.location).toBe('/cuenta/entrar?volver=/p/bota-andes');
+    expect(callsTo(seen.api, 'PUT', '/customer/wishlist/bota-andes')).toHaveLength(0);
+  });
+}
+
+function secondaryCases(): void {
+  it('SCP Secondary action: «Guardar en mi lista» usa el estilo secundario, no el principal', async () => {
+    const { page } = await sessionRun([], '?talla=38&color=Negro');
+    const button = /<button[^>]*>\s*Guardar en mi lista/.exec(page)?.[0] ?? '';
+    for (const cls of ['border-2', 'border-brand-dark', 'text-brand-dark']) {
+      expect(button.split(/[\s"]/)).toContain(cls);
+    }
+    expect(button).not.toContain('bg-brand');
+    expect(page).toContain('Agregar al carrito');
+  });
+
+  it('SCP List full on the product page: el aviso sale junto al botón', async () => {
+    const { page } = await sessionRun([], '?aviso=lista-llena');
+    expect(page).toContain('Tu lista llegó a 100 productos. Quita alguno para guardar otro');
+  });
+}
+
+function noCookieCases(): void {
+  it('SAP Catalog without a cookie: ni el catálogo ni el detalle llaman a /customer/', async () => {
+    const api = stubApi({ settings: withWhatsapp(), product: detail() });
+    const container = await AstroContainer.create();
+    for (const [page, path, params] of [
+      [Catalogo, '/catalogo', undefined],
+      [Product_, '/p/bota-andes', { slug: 'bota-andes' }],
+    ] as const) {
+      const response = await container.renderToResponse(page, {
+        ...(params ? { params } : {}),
+        request: new Request(`${ORIGIN}${path}`),
+        locals: testLocals(),
+      });
+      expect(response.headers.get('cache-control')).not.toBe('private, no-store');
+    }
+    expect(api.filter((request) => request.pathname.startsWith('/customer/'))).toHaveLength(0);
+  });
+}
+
+function saveFailCases(): void {
+  it('un 503 al guardar desde el detalle vuelve con el aviso y el detalle lo muestra junto al botón', async () => {
+    const accountReplies = { 'PUT /customer/wishlist/bota-andes': { status: 503 } };
+    const form = { accion: 'guardar', slug: 'bota-andes', volver: '/p/bota-andes?talla=38' };
+    const seen = await visit(Deseos, '/cuenta/deseos', {
+      method: 'POST',
+      cookies: { cuenta: 'abc' },
+      world: { account: account(), accountReplies },
+      form,
+    });
+    expect(seen.location).toBe('/p/bota-andes?talla=38&aviso=lista-error');
+    const { page } = await sessionRun([], '?talla=38&aviso=lista-error');
+    expect(page).toContain('No pudimos cambiar tu lista. Intenta otra vez');
+    expect(page).toContain('role="alert"');
+  });
+}
+
+describe('detalle: guardar en mi lista', saveToListCases);
+describe('detalle: falla al guardar', saveFailCases);
+describe('detalle: acción secundaria', secondaryCases);
+describe('detalle y catálogo sin cookie', noCookieCases);
