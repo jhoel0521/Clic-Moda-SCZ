@@ -1,0 +1,75 @@
+---
+import AccountField from '../../components/AccountField.astro';
+import AccountLayout from '../../layouts/AccountLayout.astro';
+import { contextOf, markPrivate } from '../../lib/account-page';
+import { submitReset } from '../../lib/reset-post';
+import { getSettings } from '../../lib/settings';
+import { hasWhatsapp, whatsappLink } from '../../lib/whatsapp';
+
+markPrivate(Astro.response);
+// El enlace trae el código en la dirección: no se filtra a otros sitios.
+Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+let token = Astro.url.searchParams.get('t') ?? '';
+let expired = !token;
+let banner: string | null = null;
+let passwordError: string | null = null;
+// El GET solo pinta: WhatsApp abre el enlace para la vista previa y no debe gastarlo.
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  token = String(form.get('t') ?? '');
+  const outcome = await submitReset(contextOf(Astro), form);
+  if (outcome.kind === 'done') return Astro.redirect('/cuenta/entrar?aviso=clave-nueva', 303);
+  expired = outcome.kind === 'expired';
+  if (outcome.kind === 'repaint') ({ banner, passwordError } = outcome);
+}
+const { brandName, contact } = await getSettings();
+const chatHref = hasWhatsapp(contact.whatsapp)
+  ? whatsappLink(contact.whatsapp, `Hola ${brandName}, necesito otro enlace para mi contraseña`)
+  : '/contacto';
+const link =
+  'inline-flex min-h-12 items-center justify-center rounded-xl bg-brand px-5 font-semibold text-on-brand';
+---
+
+<AccountLayout title="Contraseña nueva" path="/cuenta/nueva-clave">
+  <h1 class="text-3xl font-bold text-brand-dark">Elige tu contraseña nueva</h1>
+  {expired ? (
+    <section class="mt-6 flex max-w-md flex-col items-start gap-4">
+      <p role="alert" class="rounded-xl border border-danger p-3 font-semibold text-danger">
+        El enlace venció o ya se usó. Pídenos otro por WhatsApp.
+      </p>
+      <a href={chatHref} rel="noreferrer" class={link}>
+        Escribir a la tienda
+      </a>
+    </section>
+  ) : (
+    <form
+      method="post"
+      action="/cuenta/nueva-clave"
+      class="mt-6 flex max-w-md flex-col gap-5 rounded-2xl border border-line bg-white p-4"
+    >
+      {banner && (
+        <p
+          role="alert"
+          class="rounded-xl border border-danger p-3 text-sm font-semibold text-danger"
+        >
+          {banner}
+        </p>
+      )}
+      <input type="hidden" name="t" value={token} />
+      <AccountField
+        id="clave"
+        name="clave"
+        label="Tu contraseña nueva"
+        type="password"
+        autocomplete="new-password"
+        minlength={8}
+        maxlength={128}
+        help="De 8 a 128 caracteres."
+        error={passwordError}
+      />
+      <button type="submit" class="min-h-12 rounded-xl bg-brand px-5 font-semibold text-on-brand">
+        Guardar contraseña
+      </button>
+    </form>
+  )}
+</AccountLayout>

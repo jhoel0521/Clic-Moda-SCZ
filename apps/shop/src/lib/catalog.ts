@@ -54,6 +54,8 @@ export interface SlugEntry {
 
 export interface ListParams {
   page?: number;
+  /** Tarjetas por página; la API entrega 12 si no se manda. */
+  pageSize?: number;
   category?: string;
   size?: string;
   q?: string;
@@ -80,6 +82,7 @@ export function listQuery(params: ListParams): string {
   const search = new URLSearchParams();
   const entries: [string, string | undefined][] = [
     ['page', params.page && params.page > 1 ? String(params.page) : undefined],
+    ['pageSize', params.pageSize && params.pageSize !== 12 ? String(params.pageSize) : undefined],
     ['category', params.category],
     ['size', params.size],
     ['q', params.q],

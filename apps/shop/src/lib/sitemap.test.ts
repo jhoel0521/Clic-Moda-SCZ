@@ -13,6 +13,7 @@ describe('buildSitemap', () => {
       'https://tienda.test/',
       'https://tienda.test/catalogo',
       'https://tienda.test/contacto',
+      'https://tienda.test/privacidad',
     ]) {
       expect(xml).toContain(`<loc>${loc}</loc>`);
     }
@@ -45,10 +46,14 @@ describe('sitemap (2)', () => {
 });
 
 describe('buildRobots', () => {
-  it('excluye el carrito y los pedidos y referencia el sitemap con la URL absoluta', () => {
+  it('SCP Private pages excluded: excluye el carrito, los pedidos y la cuenta y referencia el sitemap con la URL absoluta', () => {
     expect(buildRobots(ORIGIN)).toBe(
-      'User-agent: *\nAllow: /\nDisallow: /carrito\nDisallow: /pedido/\n\nSitemap: https://tienda.test/sitemap.xml\n'
+      'User-agent: *\nAllow: /\nDisallow: /carrito\nDisallow: /pedido/\nDisallow: /cuenta\nDisallow: /catalogo/mas\n\nSitemap: https://tienda.test/sitemap.xml\n'
     );
+  });
+
+  it('SF Robots excludes the fragment: robots.txt excluye /catalogo/mas', () => {
+    expect(buildRobots(ORIGIN)).toContain('Disallow: /catalogo/mas\n');
   });
 
   it('el sitemap no tiene /carrito ni /pedido', () => {
@@ -56,5 +61,6 @@ describe('buildRobots', () => {
 
     expect(xml).not.toContain('/carrito');
     expect(xml).not.toContain('/pedido');
+    expect(xml).not.toContain('/cuenta');
   });
 });

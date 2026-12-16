@@ -1,15 +1,13 @@
 ---
 import CartLine from '../components/CartLine.astro';
+import AccountInvite from '../components/AccountInvite.astro';
 import CheckoutForm from '../components/CheckoutForm.astro';
 import StoreLayout from '../layouts/StoreLayout.astro';
-import {
-  NOTICE_COOKIE,
-  cartOptions,
-  cartPost,
-  decodeNotice,
-  type Notice,
-} from '../lib/cart-actions';
-import { CART_COOKIE, readCart, writeCart } from '../lib/cart';
+import { NOTICE_COOKIE, cartOptions, decodeNotice, type Notice } from '../lib/cart-actions';
+import { accountDraft, cartPostFor, dropSession, openCart } from '../lib/cart-session';
+import { noticeText } from '../lib/account-notices';
+import { contextOf } from '../lib/account-page';
+import { CART_COOKIE, writeCart } from '../lib/cart';
 import { resolveCart, totalDecimal } from '../lib/cart-view';
 import { getSettings } from '../lib/settings';
 import { hasWhatsapp, whatsappLink } from '../lib/whatsapp';
@@ -19,13 +17,18 @@ import { formatBs } from '../lib/format';
 
 const secure = Astro.url.protocol === 'https:';
 const rules = await checkoutRules();
+const base = contextOf(Astro);
 
 let draft: Draft | null = null;
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
-  if (await cartPost(form, Astro.cookies, secure, rules)) return Astro.redirect('/carrito', 303);
+  const mine = base.session ? base : null;
+  if (await cartPostFor(form, Astro.cookies, secure, rules, mine)) {
+    return Astro.redirect('/carrito', 303);
+  }
   if (form.get('accion') === 'confirmar') {
-    const lines = readCart(Astro.cookies.get(CART_COOKIE)?.value);
+    const opened = await openCart(Astro.cookies, secure, base.session ? base : null);
+    const lines = opened.lines;
     const { ref, clientIp } = Astro.locals;
     const result = await confirmOrder(form, {
       jar: Astro.cookies,
@@ -34,6 +37,7 @@ if (Astro.request.method === 'POST') {
       ref,
       clientIp,
       rules,
+      account: opened.ctx,
     });
     if (result.kind === 'redirect') return Astro.redirect(`/pedido/${result.id}`, 303);
     draft = result.draft;
@@ -45,13 +49,16 @@ Astro.response.headers.set('X-Robots-Tag', 'noindex');
 Astro.response.headers.set('Cache-Control', 'no-store');
 
 const notices: Notice[] = [];
+const fromSignIn = noticeText(Astro.url.searchParams.get('aviso'), rules?.maxPairs);
+if (fromSignIn) notices.push({ kind: 'info', text: fromSignIn });
 const saved = decodeNotice(Astro.cookies.get(NOTICE_COOKIE)?.value);
 if (saved) {
   notices.push(saved);
   Astro.cookies.delete(NOTICE_COOKIE, { path: '/' });
 }
 
-const view = await resolveCart(readCart(Astro.cookies.get(CART_COOKIE)?.value));
+const cart = await openCart(Astro.cookies, secure, base.session ? base : null);
+const view = await resolveCart(cart.lines);
 const gone = view.filter((item) => item.state === 'gone');
 if (gone.length > 0) {
   const kept = view.filter((item) => item.state !== 'gone').map((item) => item.line);
@@ -67,6 +74,12 @@ if (gone.length > 0) {
 const blocked = view.some((item) => item.state === 'out' || item.state === 'error');
 const shown = view.filter((item) => item.state !== 'gone');
 const newDraft: Draft = readDraft(new FormData());
+// Con sesión el formulario llega con los datos de la cuenta, editables; sin ellos, vacío.
+if (cart.ctx) {
+  const me = await accountDraft(cart.ctx);
+  if (me === 'expired') dropSession(Astro.cookies);
+  else if (me) ({ name: newDraft.name, phone: newDraft.phone } = me);
+}
 const { contact } = await getSettings();
 const chatHref = hasWhatsapp(contact.whatsapp) ? whatsappLink(contact.whatsapp) : '/contacto';
 const lastOrder = Astro.cookies.get('ultimo_pedido')?.value;
@@ -134,6 +147,7 @@ const button =
         Total: <strong>{formatBs(totalDecimal(shown))}</strong>
       </p>
       <CheckoutForm rules={rules} draft={draft ?? newDraft} blocked={blocked} chatHref={chatHref} />
+      {!cart.ctx && <AccountInvite path="/carrito" />}
     </section>
   )}
 </StoreLayout>

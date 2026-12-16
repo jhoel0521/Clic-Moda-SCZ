@@ -9,4 +9,5 @@ export type IconName =
   | 'bag'
   | 'search'
   | 'pin'
-  | 'clock';
+  | 'clock'
+  | 'user';

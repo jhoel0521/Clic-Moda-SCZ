@@ -1,0 +1,32 @@
+---
+interface Props {
+  /** Con destino, el recuadro entero es un solo enlace; sin él es una sección informativa. */
+  href?: string;
+  rel?: string;
+  /** Encabezado que nombra la sección informativa (solo sin `href`). */
+  labelledby?: string;
+  /** Fondo suave de la marca en vez de blanco (para las fotos que faltan). */
+  soft?: boolean;
+  /** Clases de ubicación en la cuadrícula (`.bento`) y de alto; el recuadro pone el resto. */
+  class?: string;
+}
+
+const { href, rel, labelledby, soft = false, class: placement = '' } = Astro.props;
+const Tag = href ? 'a' : 'section';
+---
+
+<Tag
+  href={href}
+  rel={href ? rel : undefined}
+  aria-labelledby={href ? undefined : labelledby}
+  class:list={[
+    'group relative flex min-h-12 flex-col overflow-hidden rounded-3xl ring-1 ring-black/5',
+    soft ? 'bg-brand-soft' : 'bg-white',
+    'shadow-[0_20px_30px_-22px_rgba(36,21,28,0.35)]',
+    href &&
+      'transition duration-300 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+    placement,
+  ]}
+>
+  <slot />
+</Tag>

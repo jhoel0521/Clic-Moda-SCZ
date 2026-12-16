@@ -60,6 +60,28 @@ const ORDER = {
   lines: [],
 };
 
+const SESSION = 'clic_customer_sid=abc; Max-Age=2592000; Path=/; HttpOnly; SameSite=Lax';
+const ACCOUNT = {
+  id: '0a1b2c3d-0000-4000-8000-0000000000a1',
+  email: 'ana@example.com',
+  name: 'Ana',
+  phone: '+59171234567',
+  phoneValidated: false,
+  hasPassword: true,
+  hasGoogle: false,
+  profileComplete: true,
+};
+const ACCOUNT_PAGES = [
+  'entrar',
+  'crear',
+  'perfil',
+  'google',
+  'datos',
+  'deseos',
+  'nueva-clave',
+  'salir',
+];
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function fail(message) {
@@ -77,8 +99,24 @@ function freePort() {
   });
 }
 
+// Las rutas de cuenta de la API de mentira; `null` si la ruta no es de cuenta.
+function accountRoute(method, path) {
+  if (path === '/public/account-options') return { status: 200, body: { google: false } };
+  if (method === 'POST' && path === '/customer/auth/login') {
+    return { status: 200, body: ACCOUNT, headers: { 'Set-Cookie': SESSION } };
+  }
+  if (method === 'GET' && path === '/customer/me') return { status: 200, body: ACCOUNT };
+  if (path === '/customer/cart') return { status: 200, body: { lines: [] } };
+  if (method === 'POST' && path === '/customer/orders/claim') {
+    return { status: 200, body: { orderId: ORDER.id } };
+  }
+  return null;
+}
+
 function route(request) {
   const path = new URL(request.url, 'http://api').pathname;
+  const mine = accountRoute(request.method, path);
+  if (mine) return mine;
   if (path === '/store-settings') return { status: 200, body: SETTINGS };
   if (path === '/public/checkout-rules') {
     return { status: 200, body: { maxPairs: 2, maxLines: 5, holdSeconds: 1800 } };
@@ -93,8 +131,8 @@ async function startFakeApi() {
   const received = [];
   const server = http.createServer((request, response) => {
     received.push({ method: request.method, path: request.url, headers: request.headers });
-    const { status, body } = route(request);
-    response.writeHead(status, { 'Content-Type': 'application/json' });
+    const { status, body, headers = {} } = route(request);
+    response.writeHead(status, { 'Content-Type': 'application/json', ...headers });
     response.end(JSON.stringify(body));
     request.resume();
   });
@@ -199,10 +237,76 @@ async function checkCrossSite(port, received) {
   );
 }
 
+const signIn = (port, path, extra) =>
+  send(port, {
+    method: 'POST',
+    path,
+    headers: proxyHeaders({ 'X-Forwarded-For': '203.0.113.7', ...extra }),
+    body: formBody({ correo: 'ana@example.com', clave: 'secreta123' }),
+  });
+
+async function checkSessionCookie(port, received) {
+  const reply = await signIn(port, '/cuenta/entrar');
+  if (reply.status !== 303) fail(`POST /cuenta/entrar respondió ${reply.status}, no 303`);
+  const cookie = (reply.headers['set-cookie'] ?? []).find((item) => item.startsWith('cuenta='));
+  if (!cookie) fail('POST /cuenta/entrar no puso la cookie `cuenta`');
+  const flags = cookie.toLowerCase();
+  for (const flag of ['httponly', 'samesite=lax', 'secure', 'path=/', 'max-age=2592000']) {
+    if (!flags.includes(flag)) fail(`la cookie \`cuenta\` no trae «${flag}»: ${cookie}`);
+  }
+  const login = received.find((item) => item.path === '/customer/auth/login');
+  const ip = login?.headers['x-forwarded-for'];
+  if (ip !== '203.0.113.7') fail(`el login recibió X-Forwarded-For «${ip}», no «203.0.113.7»`);
+  console.log(
+    'ok  4. entrar detrás del proxy pone `cuenta` con sus atributos y la IP de la clienta'
+  );
+}
+
+async function checkForeignReturn(port) {
+  const path = `/cuenta/entrar?volver=${encodeURIComponent('https://otro.sitio')}`;
+  const reply = await signIn(port, path);
+  const where = reply.headers['location'];
+  if (reply.status !== 303 || where !== '/cuenta') {
+    fail(`volver externo respondió ${reply.status} a «${where}», no 303 a /cuenta`);
+  }
+  console.log('ok  5. un `volver` de otro sitio termina en /cuenta');
+}
+
+async function checkAccountPage(port, received) {
+  const headers = { Host: SITE, 'X-Forwarded-Proto': 'https', 'X-Forwarded-For': '203.0.113.7' };
+  await send(port, { path: '/cuenta/datos', headers: { ...headers, Cookie: 'cuenta=abc' } });
+  const asked = received.filter((item) => item.method === 'GET' && item.path === '/customer/me');
+  const last = asked.at(-1);
+  if (!last?.headers.cookie?.includes('clic_customer_sid=abc')) fail('la API no recibió la sesión');
+  if (last.headers['x-forwarded-for'] !== '203.0.113.7')
+    fail('la API no recibió la IP de la clienta');
+  console.log('ok  6. /cuenta/datos llega a la API con la cookie y la IP de la clienta');
+}
+
+// Un envío de otro sitio a cada formulario de cuenta da 403 y no llega a la API (D18).
+async function checkAccountCrossSite(port, received) {
+  const before = received.length;
+  for (const page of ACCOUNT_PAGES) {
+    const reply = await send(port, {
+      method: 'POST',
+      path: `/cuenta/${page}`,
+      headers: proxyHeaders({ 'Sec-Fetch-Site': 'cross-site', Cookie: 'cuenta=abc' }),
+      body: formBody({ accion: 'quitar', slug: 'x', correo: 'a@b.co', clave: 'x' }),
+    });
+    if (reply.status !== 403) fail(`/cuenta/${page} desde otro sitio respondió ${reply.status}`);
+  }
+  if (received.length !== before) fail('un envío de otro sitio a /cuenta llegó a la API');
+  console.log('ok  7. los formularios de /cuenta rechazan otro sitio con 403 y sin tocar la API');
+}
+
 async function runChecks(port, received) {
   await checkMiddleware(port);
   await checkBehindProxy(port, received);
   await checkCrossSite(port, received);
+  await checkSessionCookie(port, received);
+  await checkForeignReturn(port);
+  await checkAccountPage(port, received);
+  await checkAccountCrossSite(port, received);
 }
 
 async function main() {

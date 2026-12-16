@@ -1,0 +1,22 @@
+---
+import { signOut } from '../../lib/account-api';
+import { contextOf, markPrivate } from '../../lib/account-page';
+import { CART_COOKIE } from '../../lib/cart';
+
+markPrivate(Astro.response);
+
+// Solo `POST`: cerrar sesión cambia cookies, así que un enlace no debe hacerlo.
+if (Astro.request.method !== 'POST') {
+  return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+}
+try {
+  await signOut(contextOf(Astro));
+} catch {
+  // Si la API no responde, la clienta igual sale de este navegador; la sesión vence sola a los 30 días.
+  console.error('salir: la API no cerró la sesión');
+}
+for (const name of ['cuenta', CART_COOKIE, 'ultimo_pedido']) {
+  Astro.cookies.delete(name, { path: '/' });
+}
+return Astro.redirect('/', 303);
+---

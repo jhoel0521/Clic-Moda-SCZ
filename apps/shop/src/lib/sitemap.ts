@@ -4,7 +4,7 @@ import { productUrl } from './inquiry';
 const escapeXml = (text: string): string =>
   text.replace(/[<>&'"]/g, (char) => `&#${String(char.charCodeAt(0))};`);
 
-const STATIC_PATHS = ['/', '/catalogo', '/contacto'];
+const STATIC_PATHS = ['/', '/catalogo', '/contacto', '/privacidad'];
 
 const urlEntry = (loc: string, lastmod?: string): string =>
   `<url><loc>${escapeXml(loc)}</loc>${lastmod ? `<lastmod>${escapeXml(lastmod)}</lastmod>` : ''}</url>`;
@@ -18,4 +18,4 @@ export function buildSitemap(origin: string, slugs: readonly SlugEntry[]): strin
 }
 
 export const buildRobots = (origin: string): string =>
-  `User-agent: *\nAllow: /\nDisallow: /carrito\nDisallow: /pedido/\n\nSitemap: ${new URL('/sitemap.xml', origin.endsWith('/') ? origin : `${origin}/`).toString()}\n`;
+  `User-agent: *\nAllow: /\nDisallow: /carrito\nDisallow: /pedido/\nDisallow: /cuenta\nDisallow: /catalogo/mas\n\nSitemap: ${new URL('/sitemap.xml', origin.endsWith('/') ? origin : `${origin}/`).toString()}\n`;

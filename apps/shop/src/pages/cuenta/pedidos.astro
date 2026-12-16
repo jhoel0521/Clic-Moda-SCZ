@@ -1,0 +1,86 @@
+---
+import AccountUnavailable from '../../components/AccountUnavailable.astro';
+import Pagination from '../../components/Pagination.astro';
+import AccountLayout from '../../layouts/AccountLayout.astro';
+import { loadOrders, pageNumber, totalOrderPages } from '../../lib/account-lists';
+import { isUnavailable, loadAccount, markPrivate } from '../../lib/account-page';
+import { formatBs } from '../../lib/format';
+import { orderStatusText } from '../../lib/order-status';
+import { centsToDecimal } from '../../lib/order-message';
+import { withReturn } from '../../lib/return-to';
+
+markPrivate(Astro.response);
+const loaded = await loadAccount(Astro, '/cuenta/pedidos');
+if (loaded instanceof Response) return loaded;
+const page = pageNumber(Astro.url.searchParams.get('pagina'));
+const orders = isUnavailable(loaded) ? null : await loadOrders(loaded.ctx, page);
+if (orders?.kind === 'expired') {
+  Astro.cookies.delete('cuenta', { path: '/' });
+  return Astro.redirect(
+    `${withReturn('/cuenta/entrar', '/cuenta/pedidos')}&aviso=sesion-vencida`,
+    303
+  );
+}
+const data = orders?.kind === 'ok' ? orders.data : null;
+const pages = data ? totalOrderPages(data.total) : 1;
+const href = (n: number) => (n === 1 ? '/cuenta/pedidos' : `/cuenta/pedidos?pagina=${n}`);
+const DATE = new Intl.DateTimeFormat('es-BO', {
+  timeZone: 'America/La_Paz',
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+});
+const button =
+  'inline-flex min-h-12 items-center justify-center rounded-xl bg-brand px-5 font-semibold text-on-brand';
+---
+
+<AccountLayout title="Mis pedidos" path="/cuenta/pedidos">
+  {isUnavailable(loaded) || !data ? (
+    <AccountUnavailable path="/cuenta/pedidos" />
+  ) : (
+    <>
+      <h1 class="text-3xl font-bold text-brand-dark">Mis pedidos</h1>
+      {data.items.length === 0 ? (
+        <section class="mt-6 flex max-w-md flex-col items-start gap-4">
+          <p class="text-lg">Todavía no tienes pedidos.</p>
+          <a href="/catalogo" class={button}>
+            Ver el catálogo
+          </a>
+        </section>
+      ) : (
+        <ul class="mt-6 flex max-w-md flex-col gap-2">
+          {data.items.map((order) => (
+            <li>
+              <a
+                href={`/pedido/${encodeURIComponent(order.id)}`}
+                class="flex min-h-12 flex-col gap-0.5 rounded-xl border border-line bg-white px-4 py-3 text-ink"
+              >
+                <span class="flex justify-between gap-3 font-semibold">
+                  <span>{order.code}</span>
+                  <span>{formatBs(centsToDecimal(order.totalCents))}</span>
+                </span>
+                <span class="text-sm">
+                  {orderStatusText(order.status, order.deliveryStatus, order.deliveryMode).title}
+                </span>
+                <span class="text-sm text-muted">{DATE.format(new Date(order.createdAt))}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Pagination
+        page={page}
+        pages={pages}
+        prevHref={page > 1 ? href(page - 1) : null}
+        nextHref={page < pages ? href(page + 1) : null}
+        label="Páginas de tus pedidos"
+      />
+      <a
+        href="/cuenta"
+        class="mt-6 inline-flex min-h-12 items-center font-semibold text-brand-dark underline"
+      >
+        Volver a mi cuenta
+      </a>
+    </>
+  )}
+</AccountLayout>

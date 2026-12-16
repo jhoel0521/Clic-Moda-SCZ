@@ -1,13 +1,21 @@
 ---
-import { ORDER_STATUS_TEXT, holdUntil, type OrderStatus } from '../lib/order-status';
+import {
+  orderStatusText,
+  holdUntil,
+  type DeliveryMode,
+  type DeliveryStatus,
+  type OrderStatus,
+} from '../lib/order-status';
 
 interface Props {
   status: OrderStatus;
   expiresAt: string | null;
+  deliveryStatus?: DeliveryStatus;
+  deliveryMode: DeliveryMode;
 }
 
-const { status, expiresAt } = Astro.props;
-const text = ORDER_STATUS_TEXT[status];
+const { status, expiresAt, deliveryStatus, deliveryMode } = Astro.props;
+const text = orderStatusText(status, deliveryStatus, deliveryMode);
 ---
 
 <!-- El estado va en palabras (no solo en color); `data-status` le dice al refresco si debe seguir. -->

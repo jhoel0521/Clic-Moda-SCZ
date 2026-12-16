@@ -42,6 +42,16 @@ describe('listQuery', () => {
   });
 });
 
+describe('listQuery: pageSize', () => {
+  it('lo escribe después de page y solo si no es 12', () => {
+    expect(listQuery({ page: 2, pageSize: 24, category: 'botas' })).toBe(
+      '?page=2&pageSize=24&category=botas'
+    );
+    expect(listQuery({ page: 2, pageSize: 12, category: 'botas' })).toBe('?page=2&category=botas');
+    expect(listQuery({ pageSize: 24 })).toBe('?pageSize=24');
+  });
+});
+
 describe('caché del catálogo', () => {
   it('dentro de 15 s no vuelve a pedirlo a la API', async () => {
     const { client, fetcher, clock } = world();

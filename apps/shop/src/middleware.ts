@@ -1,4 +1,5 @@
 import { defineMiddleware } from 'astro:middleware';
+import { ACCOUNT_COOKIE } from './lib/account-cookies';
 import { CART_COOKIE, cartPairs, readCart } from './lib/cart';
 import { clientIp } from './lib/client-ip';
 import { REF_COOKIE, resolveRef } from './lib/ref';
@@ -21,5 +22,7 @@ export const onRequest = defineMiddleware((context, next) => {
     () => context.clientAddress
   );
   context.locals.cartCount = cartPairs(readCart(context.cookies.get(CART_COOKIE)?.value));
+  // Solo mira si existe la cookie de sesión; no llama a la API.
+  context.locals.signedIn = !!context.cookies.get(ACCOUNT_COOKIE)?.value;
   return next();
 });

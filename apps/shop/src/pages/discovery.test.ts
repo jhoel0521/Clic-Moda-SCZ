@@ -52,6 +52,8 @@ describe('discovery (2)', () => {
 
     expect(text).toContain('Disallow: /carrito\n');
     expect(text).toContain('Disallow: /pedido/\n');
+    expect(text).toContain('Disallow: /cuenta\n');
+    expect(text).toContain('Disallow: /catalogo/mas\n');
     expect(text).toContain('Sitemap: https://tienda.test/sitemap.xml');
   });
 });

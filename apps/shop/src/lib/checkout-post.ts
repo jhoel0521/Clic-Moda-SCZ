@@ -1,3 +1,4 @@
+import { putSavedCart, type AccountCallContext } from './account-api';
 import { CART_COOKIE, type CartLine } from './cart';
 import { cartOptions } from './cart-actions';
 import type { CheckoutRules } from './checkout-rules';
@@ -55,6 +56,8 @@ export interface CheckoutContext {
   ref: string | null;
   clientIp: string | null;
   rules: CheckoutRules | null;
+  /** La sesión de la clienta, si la hay: el pedido nace en su cuenta. */
+  account?: AccountCallContext | null;
 }
 
 const KEY_FORMAT = /^[A-Za-z0-9-]{8,64}$/;
@@ -81,11 +84,26 @@ export function localErrors(draft: Draft): DraftErrors | null {
   return errors.name || errors.phone || errors.mode ? errors : null;
 }
 
+// Con sesión, vaciar el carrito de la cuenta no puede romper el pedido ya creado.
+async function emptyAccountCart(account: AccountCallContext): Promise<void> {
+  try {
+    await putSavedCart(account, []);
+  } catch {
+    console.error('confirmar: no se pudo vaciar el carrito de la cuenta');
+  }
+}
+
 // Un pedido creado se recuerda 7 días y vacía el carrito solo si quedó apartado o apartándose.
-function accept(reply: Extract<OrderReply, { ok: true }>, ctx: CheckoutContext): Confirmation {
+async function accept(
+  reply: Extract<OrderReply, { ok: true }>,
+  ctx: CheckoutContext
+): Promise<Confirmation> {
   const { id, status } = reply.order;
   ctx.jar.set(LAST_ORDER_COOKIE, id, { ...cartOptions(ctx.secure), maxAge: 604800 });
-  if (status === 'RESERVED' || status === 'RESERVING') ctx.jar.delete(CART_COOKIE, { path: '/' });
+  if (status === 'RESERVED' || status === 'RESERVING') {
+    ctx.jar.delete(CART_COOKIE, { path: '/' });
+    if (ctx.account?.session) await emptyAccountCart(ctx.account);
+  }
   return { kind: 'redirect', id };
 }
 
@@ -113,12 +131,18 @@ function fromIssues(draft: Draft, issues: Issue[]): Confirmation {
   return repaint(draft, errors);
 }
 
+const pairsOf = (rules: CheckoutRules | null): string =>
+  rules ? `${rules.maxPairs} pares` : 'pares';
 const PAIR_CAP = (rules: CheckoutRules | null): string =>
-  `Este número ya tiene el máximo de ${rules ? `${rules.maxPairs} pares` : 'pares'} apartados a la vez. Intenta más tarde o escríbenos por WhatsApp`;
+  `Este número ya tiene el máximo de ${pairsOf(rules)} apartados a la vez. Intenta más tarde o escríbenos por WhatsApp`;
+const ACCOUNT_PAIR_CAP = (rules: CheckoutRules | null): string =>
+  `Tu cuenta ya tiene el máximo de ${pairsOf(rules)} apartados a la vez. Paga o espera a que venzan, o escríbenos por WhatsApp`;
 
 function conflict(draft: Draft, code: string, rules: CheckoutRules | null): Confirmation {
   if (code === 'PAIR_LIMIT_EXCEEDED')
     return repaint(draft, { banner: banner(PAIR_CAP(rules), false, true) });
+  if (code === 'ACCOUNT_PAIR_LIMIT_EXCEEDED')
+    return repaint(draft, { banner: banner(ACCOUNT_PAIR_CAP(rules), false, true) });
   if (code === 'WEB_HOLD_LIMIT_REACHED') {
     const text =
       'Hay muchos pedidos en este momento. Intenta en unos minutos o escríbenos por WhatsApp';
@@ -168,7 +192,12 @@ function bodyFor(draft: Draft, ctx: CheckoutContext): WebOrderBody {
 
 async function send(draft: Draft, ctx: CheckoutContext): Promise<OrderReply | null> {
   try {
-    return await placeWebOrder(bodyFor(draft, ctx), draft.clave, ctx.clientIp);
+    return await placeWebOrder(
+      bodyFor(draft, ctx),
+      draft.clave,
+      ctx.clientIp,
+      ctx.account?.session ?? null
+    );
   } catch (error) {
     if (error instanceof OrdersUnavailableError) return null;
     throw error;

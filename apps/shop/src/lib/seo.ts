@@ -12,6 +12,8 @@ export interface SeoImage {
 export interface SeoInput {
   siteName: string;
   title: string;
+  /** Título de og:title y twitter:title (p. ej. con el precio); sin él se usa `title`. */
+  shareTitle?: string;
   description: string;
   /** Ruta de la página (p. ej. /p/bota-andes). */
   path: string;
@@ -62,15 +64,17 @@ function imageTags(image: SeoImage, origin: string): MetaTag[] {
 export function buildSeo(input: SeoInput): SeoResult {
   const canonical = absoluteUrl(input.path, input.origin);
   const image = input.image ?? input.fallbackImage;
+  const shareTitle = input.shareTitle ?? input.title;
   const meta: MetaTag[] = [
     { name: 'description', content: input.description },
     property('og:type', input.kind ?? 'website'),
     property('og:site_name', input.siteName),
-    property('og:title', input.title),
+    property('og:title', shareTitle),
     property('og:description', input.description),
     property('og:url', canonical),
     ...(image ? imageTags(image, input.origin) : []),
     { name: 'twitter:card', content: image ? 'summary_large_image' : 'summary' },
+    { name: 'twitter:title', content: shareTitle },
   ];
   // No se repite el nombre de la tienda si el título ya lo trae (p. ej. el título SEO de la configuración).
   const title = input.title.includes(input.siteName)

@@ -1,0 +1,24 @@
+---
+// Una página del catálogo para la carga continua: solo las tarjetas, el total y el enlace a la siguiente.
+// Sin cabecera ni pie, fuera de los buscadores y sin `Cache-Control` propio (como /catalogo).
+import CatalogChunk from '../../components/CatalogChunk.astro';
+import { CatalogUnavailableError, catalog, type CatalogPage } from '../../lib/catalog';
+import { parseCatalogState, totalPages, toListParams, withFilter } from '../../lib/catalog-url';
+
+export const partial = true;
+
+const state = parseCatalogState(Astro.url.searchParams);
+let result: CatalogPage | null = null;
+try {
+  result = await catalog.list(toListParams(state));
+} catch (error) {
+  if (!(error instanceof CatalogUnavailableError)) throw error;
+}
+if (!result) return new Response(null, { status: 503 });
+// Una página después de la última responde 200 con la lista vacía y sin enlace siguiente.
+const more = state.page < totalPages(result.total, result.pageSize);
+const next = more ? withFilter(state, { page: state.page + 1 }) : null;
+Astro.response.headers.set('X-Robots-Tag', 'noindex');
+---
+
+<CatalogChunk items={result.items} total={result.total} next={next} />

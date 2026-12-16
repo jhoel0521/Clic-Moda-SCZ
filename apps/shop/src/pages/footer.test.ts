@@ -87,12 +87,20 @@ describe('pie: según la página', () => {
 });
 
 describe('portada: cómo comprar', () => {
-  it('cierra con los pasos de compra y el botón de WhatsApp', async () => {
+  it('cierra con los pasos de compra en su recuadro', async () => {
     const container = await AstroContainer.create();
 
     const html = await container.renderToString(Index, { locals: testLocals() });
 
     expect(html).toContain('id="como-comprar"');
-    expect(html).toContain('Elige tu modelo, talla y color.');
+    expect(html).toContain('Elige el modelo, la talla y el color.');
+  });
+});
+
+describe('pie: privacidad', () => {
+  it('SAP Footer link: todas las páginas enlazan a /privacidad', async () => {
+    for (const page of [Index, Catalogo, Contacto]) {
+      expect(await footerOf(page)).toMatch(/<a href="\/privacidad"[^>]*>\s*Privacidad\s*<\/a>/);
+    }
   });
 });

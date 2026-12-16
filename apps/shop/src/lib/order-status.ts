@@ -47,6 +47,40 @@ export const ORDER_STATUS_TEXT: Record<OrderStatus, StatusText> = {
   },
 };
 
+export type DeliveryStatus = 'PENDING' | 'PREPARED' | 'DELIVERED';
+export type DeliveryMode = 'DELIVERY' | 'PICKUP';
+
+const PREPARED_TEXT: Record<DeliveryMode, StatusText> = {
+  PICKUP: {
+    title: 'Listo para recoger',
+    next: 'Ya puedes recogerlo en el showroom. Muestra tu código al llegar.',
+  },
+  DELIVERY: {
+    title: 'Listo para enviar',
+    next: 'Te escribimos por WhatsApp cuando salga.',
+  },
+};
+
+const DELIVERED_TEXT: StatusText = {
+  title: 'Entregado',
+  next: 'Ya tienes tu pedido. Gracias por tu compra. Si algo no está bien, escríbenos por WhatsApp con tu código.',
+};
+
+// Texto del estado: un PAID preparado o entregado nombra su paso; sin paso se lee como por preparar.
+export function orderStatusText(
+  status: OrderStatus,
+  deliveryStatus: DeliveryStatus | undefined,
+  deliveryMode: DeliveryMode
+): StatusText {
+  // Un estado que esta tienda no conoce (API más nueva) se muestra tal cual.
+  const known: Partial<Record<string, StatusText>> = ORDER_STATUS_TEXT;
+  if (status !== 'PAID') return known[status] ?? { title: status, next: '' };
+  const step = deliveryStatus ?? 'PENDING';
+  if (step === 'DELIVERED') return DELIVERED_TEXT;
+  if (step === 'PREPARED') return PREPARED_TEXT[deliveryMode];
+  return ORDER_STATUS_TEXT.PAID;
+}
+
 // Mientras el pedido está en uno de estos estados la página lo vuelve a leer sola.
 export const OPEN_STATUSES: readonly OrderStatus[] = ['RESERVING', 'RESERVED', 'CONFIRMING'];
 

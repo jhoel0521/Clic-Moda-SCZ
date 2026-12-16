@@ -1,0 +1,29 @@
+---
+interface Props {
+  /** La página desde la que se crea la cuenta; al terminar vuelve a ella. */
+  path: string;
+}
+
+const { path } = Astro.props;
+const href = `/cuenta/crear?volver=${encodeURIComponent(path).replace(/%2F/gi, '/')}`;
+---
+
+<!-- Invitación secundaria, siempre después de la acción principal; nunca impide confirmar. -->
+<section
+  aria-labelledby="invitacion-titulo"
+  class="flex flex-col gap-2 rounded-2xl border border-line p-4"
+>
+  <h2 id="invitacion-titulo" class="text-lg font-bold">
+    Crea tu cuenta y guarda tus pedidos
+  </h2>
+  <p class="text-sm text-muted">
+    Con tu cuenta ves tus pedidos, guardas tu lista y tu carrito, y no vuelves a escribir tus datos.
+    Comprar sin cuenta sigue siendo posible.
+  </p>
+  <a
+    href={href}
+    class="inline-flex min-h-12 items-center justify-center rounded-xl border border-neutral-500 bg-white px-5 font-semibold text-ink"
+  >
+    Crear cuenta
+  </a>
+</section>

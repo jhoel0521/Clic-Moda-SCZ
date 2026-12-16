@@ -24,7 +24,7 @@ const ICON = {
 
 {!(quiet && availability === 'in_stock') && (
   <span
-    class={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${STYLE[availability]}`}
+    class={`inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${STYLE[availability]}`}
   >
     <svg
       viewBox="0 0 24 24"
@@ -34,10 +34,10 @@ const ICON = {
       stroke-linecap="round"
       stroke-linejoin="round"
       aria-hidden="true"
-      class="size-3.5"
+      class="size-3.5 shrink-0"
     >
       <path d={ICON[availability]} />
     </svg>
-    {AVAILABILITY_LABEL[availability]}
+    <span class="min-w-0 wrap-break-word">{AVAILABILITY_LABEL[availability]}</span>
   </span>
 )}

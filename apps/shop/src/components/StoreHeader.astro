@@ -2,6 +2,7 @@
 import { CART_HREF, NAV_LINKS, isActive } from '../lib/nav';
 import type { StoreSettings } from '../lib/settings';
 import { hasWhatsapp, whatsappLink } from '../lib/whatsapp';
+import AccountNavLink from './AccountNavLink.astro';
 import CartNavLink from './CartNavLink.astro';
 import SocialIcon from './SocialIcon.astro';
 import StoreBrand from './StoreBrand.astro';
@@ -22,7 +23,7 @@ const iconButton =
 ---
 
 <header class="sticky top-0 z-40 w-full border-b border-line bg-white/90 shadow-md backdrop-blur-md">
-  <div class="mx-auto flex h-14 w-full max-w-[1200px] items-center justify-between gap-3 px-4 md:px-8 lg:h-16">
+  <div class="mx-auto flex min-h-14 w-full max-w-[1200px] flex-wrap items-center justify-between gap-x-3 px-4 md:px-8 lg:min-h-16">
     <div class="flex min-w-0 items-center gap-1">
       <StoreBrand settings={settings} />
     </div>
@@ -54,10 +55,11 @@ const iconButton =
         );
       })}
     </nav>
-    <div class="flex shrink-0 items-center gap-1 sm:gap-2">
+    <div class="flex shrink-0 items-center gap-2">
       <a href="/catalogo" aria-label="Buscar en el catálogo" class={iconButton}>
         <SocialIcon network="search" class="size-5 lg:size-6" />
       </a>
+      <AccountNavLink pathname={pathname} class={iconButton} />
       {whatsapp && (
         <a
           href={whatsapp}

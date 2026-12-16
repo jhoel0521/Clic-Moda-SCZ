@@ -1,5 +1,6 @@
+import { apiCookieHeader } from './account-cookies';
 import { apiBase } from './api-server';
-import type { OrderStatus } from './order-status';
+import type { DeliveryStatus, OrderStatus } from './order-status';
 
 // Vista pública de un pedido (GET /public/orders/:id): sin teléfono, nombres ni datos del pago.
 export interface PublicOrderLine {
@@ -20,6 +21,8 @@ export interface PublicOrder {
   code: string;
   status: OrderStatus;
   deliveryMode: 'DELIVERY' | 'PICKUP';
+  // Opcional para leer una API anterior; ausente = por preparar.
+  deliveryStatus?: DeliveryStatus;
   totalCents: number;
   expiresAt: string | null;
   createdAt: string;
@@ -66,12 +69,16 @@ async function send(url: string, init: RequestInit, timeoutMs: number): Promise<
 export function placeWebOrder(
   body: WebOrderBody,
   key: string,
-  clientIp: string | null
+  clientIp: string | null,
+  session: string | null = null
 ): Promise<OrderReply> {
+  const cookie = apiCookieHeader({ session });
   const headers = {
     'Content-Type': 'application/json',
     'Idempotency-Key': key,
     ...forwarded(clientIp),
+    // Con sesión, el pedido nace en la cuenta; sin ella (o con una cookie desconocida) nace sin cuenta.
+    ...(cookie ? { cookie } : {}),
   };
   const init = { method: 'POST', headers, body: JSON.stringify(body) };
   return send(`${apiBase()}/public/orders`, init, PLACE_TIMEOUT_MS);

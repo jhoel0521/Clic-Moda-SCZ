@@ -54,6 +54,20 @@ describe('placeWebOrder', () => {
   });
 });
 
+describe('placeWebOrder con sesión', () => {
+  it('SK Order sent with the session: con sesión manda la cookie de clienta', async () => {
+    const sent = stubApi({ placeOrder: { status: 201, body: ORDER } });
+    await placeWebOrder(BODY, 'k', null, 'abc');
+    expect(sent[0]?.headers['cookie']).toBe('clic_customer_sid=abc');
+  });
+
+  it('sin sesión no manda cookie', async () => {
+    const sent = stubApi({ placeOrder: { status: 201, body: ORDER } });
+    await placeWebOrder(BODY, 'k', null);
+    expect(sent[0]?.headers).not.toHaveProperty('cookie');
+  });
+});
+
 describe('getPublicOrder', () => {
   it('manda X-Forwarded-For con la IP', async () => {
     const sent = stubApi({ orders: { abc: ORDER } });

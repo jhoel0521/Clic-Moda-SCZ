@@ -16,7 +16,9 @@
     "format:check": "prettier --check .",
     "typecheck": "astro check",
     "test": "vitest run",
-    "check:proxy": "node scripts/check-proxy.mjs"
+    "check:proxy": "node scripts/check-proxy.mjs",
+    "lighthouse": "node scripts/lighthouse.mjs",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@astrojs/node": "11.1.11",
@@ -29,9 +31,13 @@
   "devDependencies": {
     "@astrojs/check": "0.9.12",
     "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.0",
     "@types/node": "26.6.6",
+    "chrome-launcher": "1.2.3",
     "eslint": "10.14.0",
     "eslint-plugin-astro": "3.2.1",
+    "lighthouse": "13.8.0",
+    "playwright": "1.65.0",
     "prettier": "3.9.10",
     "prettier-plugin-astro": "1.1.2",
     "prettier-plugin-tailwindcss": "0.8.1",

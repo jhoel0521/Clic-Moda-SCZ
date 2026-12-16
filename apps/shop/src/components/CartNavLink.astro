@@ -46,6 +46,6 @@ const badge =
       <SocialIcon network={link.icon} class={active ? 'size-6 stroke-[2.6]' : 'size-6'} />
       {count > 0 && <span class:list={[badge, 'absolute -top-2 left-3']}>{count}</span>}
     </span>
-    <span>{link.label}</span>
+    <span class="@max-[19rem]:sr-only">{link.label}</span>
   </a>
 )}

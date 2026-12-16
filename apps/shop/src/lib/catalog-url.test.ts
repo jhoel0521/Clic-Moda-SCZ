@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Filters } from './catalog';
 import {
   activeChips,
+  CATALOG_PAGE_SIZE,
+  catalogChunkHref,
   catalogHref,
   parseCatalogState,
   toListParams,
@@ -83,12 +85,28 @@ describe('withFilter y toListParams', () => {
   it('traduce al lenguaje de la API', () => {
     expect(toListParams(parse('categoria=botas&orden=precio-asc&disponibles=1'))).toEqual({
       page: 1,
+      pageSize: 24,
       category: 'botas',
       size: undefined,
       q: undefined,
       available: true,
       sort: 'price_asc',
     });
+  });
+});
+
+describe('catalogChunkHref y CATALOG_PAGE_SIZE', () => {
+  it('conserva los filtros y la página, con la ruta del fragmento', () => {
+    const state = parse('categoria=botas&talla=38&orden=precio-asc&pagina=2');
+
+    expect(catalogChunkHref(state)).toBe(
+      '/catalogo/mas?categoria=botas&talla=38&orden=precio-asc&pagina=2'
+    );
+    expect(catalogChunkHref(parse(''))).toBe('/catalogo/mas');
+  });
+
+  it('SCP Page size: cada página trae 24 modelos', () => {
+    expect(CATALOG_PAGE_SIZE).toBe(24);
   });
 });
 

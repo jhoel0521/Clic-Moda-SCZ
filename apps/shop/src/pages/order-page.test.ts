@@ -85,7 +85,53 @@ function stateCases(): void {
     expect(html).toContain('El equipo te escribe por WhatsApp');
     expect(html).not.toContain('Pagar por WhatsApp');
   });
+}
 
+function deliveryStepCases(): void {
+  it('SK Ready for pickup: dice Listo para recoger y que muestre su código', async () => {
+    const { html } = await show({ status: 'PAID', expiresAt: null, deliveryStatus: 'PREPARED' });
+    expect(html).toContain('Listo para recoger');
+    expect(html).toContain('Ya puedes recogerlo en el showroom. Muestra tu código al llegar.');
+    expect(html).not.toContain('El equipo te escribe por WhatsApp');
+  });
+
+  it('SK Ready to send: dice Listo para enviar y que escriben cuando salga', async () => {
+    const { html } = await show({
+      status: 'PAID',
+      expiresAt: null,
+      deliveryMode: 'DELIVERY',
+      deliveryStatus: 'PREPARED',
+    });
+    expect(html).toContain('Listo para enviar');
+    expect(html).toContain('Te escribimos por WhatsApp cuando salga.');
+  });
+}
+
+function deliveredPageCases(): void {
+  it('SK Delivered: dice Entregado, también si fue a domicilio', async () => {
+    for (const deliveryMode of ['PICKUP', 'DELIVERY'] as const) {
+      const { html } = await show({
+        status: 'PAID',
+        expiresAt: null,
+        deliveryMode,
+        deliveryStatus: 'DELIVERED',
+      });
+      expect(html).toContain('Entregado');
+      expect(html).toContain('Ya tienes tu pedido. Gracias por tu compra.');
+      expect(html).toContain('escríbenos por WhatsApp con tu código');
+    }
+  });
+
+  it('SK Paid order without the step: dice Pagado, igual que por preparar', async () => {
+    const { html } = await show({ status: 'PAID', expiresAt: null });
+    expect(html).toContain('Pagado');
+    expect(html).toContain('El equipo te escribe por WhatsApp');
+    expect(html).not.toContain('Listo para');
+    expect(html).not.toContain('Entregado');
+  });
+}
+
+function endStateCases(): void {
   it('SK Expired order: invita a armar el pedido otra vez y a escribir con el código', async () => {
     const { html } = await show({ status: 'EXPIRED', expiresAt: null });
     expect(html).toContain('Venció el apartado');
@@ -159,6 +205,9 @@ function nullLineCases(): void {
 describe('página del pedido: apartado', reservedCases);
 describe('página del pedido: pago', whatsappCases);
 describe('página del pedido: estados', stateCases);
+describe('página del pedido: paso de entrega', deliveryStepCases);
+describe('página del pedido: entregado', deliveredPageCases);
+describe('página del pedido: vencido y rechazado', endStateCases);
 describe('página del pedido: lectura', readCases);
 describe('página del pedido: línea sin descripción', nullLineCases);
 describe('página del pedido: petición', requestCases);

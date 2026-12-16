@@ -68,7 +68,7 @@ const errorId = `error-${line.sku}`;
   )}
   <div class="flex flex-wrap items-end gap-2">
     {state !== 'out' && maxPairs !== null && (
-      <form method="post" action="/carrito" class="flex items-end gap-2">
+      <form method="post" action="/carrito" class="flex flex-wrap items-end gap-2">
         <input type="hidden" name="accion" value="cambiar" />
         <input type="hidden" name="sku" value={line.sku} />
         <div class="flex flex-col gap-1.5">

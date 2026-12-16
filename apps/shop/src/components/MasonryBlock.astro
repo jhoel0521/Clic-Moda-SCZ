@@ -1,0 +1,27 @@
+---
+import type { CardProduct } from '../lib/catalog';
+import { shapeAt } from '../lib/masonry';
+import ProductCard from './ProductCard.astro';
+
+interface Props {
+  /** De 1 a 4 modelos, en el orden del catálogo. */
+  items: CardProduct[];
+  /** Las dos primeras tarjetas del catálogo cargan sus fotos de inmediato. */
+  priority?: boolean;
+}
+
+const { items, priority = false } = Astro.props;
+---
+
+<li class="masonry-block">
+  <div class="masonry-grid" data-count={items.length}>
+    {items.map((product, index) => (
+      <ProductCard
+        as="div"
+        product={product}
+        shape={shapeAt(index)}
+        priority={priority && index < 2}
+      />
+    ))}
+  </div>
+</li>

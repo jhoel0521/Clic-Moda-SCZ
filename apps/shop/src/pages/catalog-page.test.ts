@@ -180,3 +180,112 @@ describe('catálogo: páginas, canónica y fallos', () => {
     expect(out).toContain('Reintentar');
   });
 });
+
+const many = (n: number) =>
+  Array.from({ length: n }, (_, i) => card({ slug: `m${i}`, name: `Modelo ${i}` }));
+const SIZE = 24;
+
+// La API de mentira entrega la página que se le pide, con 24 modelos por página.
+function paginate(all: ReturnType<typeof many>): void {
+  const base = fetch;
+  vi.stubGlobal('fetch', (input: string | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.pathname !== '/public/catalog') return base(input, init);
+    const at = Number(url.searchParams.get('page') ?? '1');
+    const items = all.slice((at - 1) * SIZE, at * SIZE);
+    return Promise.resolve(
+      Response.json(page(items, { total: all.length, page: at, pageSize: SIZE }))
+    );
+  });
+}
+
+const nextOf = (out: string): string | null =>
+  (/<a href="([^"]+)" rel="next"/.exec(out)?.[1] ?? null)?.replaceAll('&#38;', '&') ?? null;
+
+async function walk(all: ReturnType<typeof many>): Promise<string[][]> {
+  stubApi({ settings: withWhatsapp(), filters: FILTERS });
+  paginate(all);
+  const container = await AstroContainer.create();
+  const pages: string[][] = [];
+  for (let href: string | null = '/catalogo'; href;) {
+    const out = await (
+      await container.renderToResponse(Catalogo, {
+        request: new Request(`https://tienda.test${href}`),
+        locals: testLocals(),
+      })
+    ).text();
+    pages.push([...out.matchAll(/Modelo \d+/g)].map((match) => match[0]));
+    href = nextOf(out);
+  }
+  return pages;
+}
+
+function pagingCases(): void {
+  it('SCP Page size: con 30 productos la página trae 24 tarjetas y «Siguiente» a ?pagina=2', async () => {
+    const out = await html({ list: page(many(24), { total: 30, pageSize: 24 }) });
+
+    expect(out.match(/<h3/g)).toHaveLength(24);
+    expect(nextOf(out)).toBe('/catalogo?pagina=2');
+    const calls = (fetch as unknown as { mock: { calls: [string][] } }).mock.calls;
+    expect(calls.some(([url]) => String(url).includes('pageSize=24'))).toBe(true);
+  });
+
+  it('SF Earlier models: desde la página 2 hay «Ver modelos anteriores» hacia /catalogo', async () => {
+    const out = await html(
+      { list: page(many(6), { total: 30, page: 2, pageSize: 24 }) },
+      '?pagina=2'
+    );
+
+    expect(out).toMatch(/<a\s+href="\/catalogo"[^>]*>\s*Ver modelos anteriores/);
+  });
+
+  it('la página 1 no ofrece «Ver modelos anteriores»', async () => {
+    expect(await html({ list: page(many(2), { total: 30, pageSize: 24 }) })).not.toContain(
+      'Ver modelos anteriores'
+    );
+  });
+}
+
+function walkCases(): void {
+  it('SF Walk every page: con 50 productos, 3 páginas con las 50 tarjetas una sola vez', async () => {
+    const pages = await walk(many(50));
+
+    expect(pages.map((names) => names.length)).toEqual([24, 24, 2]);
+    expect(new Set(pages.flat()).size).toBe(50);
+  });
+
+  it('la última página no tiene «Siguiente»', async () => {
+    const out = await html(
+      { list: page(many(2), { total: 50, page: 3, pageSize: 24 }) },
+      '?pagina=3'
+    );
+
+    expect(nextOf(out)).toBeNull();
+  });
+}
+
+function serverMarkupCases(): void {
+  it('la región de estado y la paginación de respaldo están en el HTML del servidor', async () => {
+    const out = await html({ list: page(many(24), { total: 30, pageSize: 24 }) });
+
+    expect(out.match(/role="status"/g)).toHaveLength(1);
+    expect(out).toMatch(/<p[^>]*role="status"[^>]*data-status/);
+    expect(out).toContain('data-fallback');
+    expect(out).toContain('Página 1 de 2');
+    expect(out).toContain('data-catalog-more');
+    expect(out).toContain('id="catalogo"');
+  });
+
+  it('con filtros, el final de la lista ofrece quitarlos', async () => {
+    const out = await html(
+      { list: page(many(2), { total: 30, pageSize: 24 }) },
+      '?categoria=botas'
+    );
+
+    expect(out).toContain('Quitar filtros');
+  });
+}
+
+describe('catálogo: páginas de 24 y modelos anteriores', pagingCases);
+describe('catálogo: recorrido por enlaces sin JavaScript', walkCases);
+describe('catálogo: marcado de la carga continua', serverMarkupCases);
