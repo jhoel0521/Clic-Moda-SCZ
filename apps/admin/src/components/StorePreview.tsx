@@ -2,6 +2,7 @@ import { useState, type CSSProperties } from 'react';
 import { checkContrast, derivePalette } from '../lib/palette';
 import { variantUrl, type MediaItem } from '../lib/media';
 import type { SettingsForm } from '../lib/settings';
+import BrandMark from './BrandMark';
 import { Card } from './ui';
 
 interface Props {
@@ -25,6 +26,16 @@ function brandVars(color: string): CSSProperties {
   } as CSSProperties;
 }
 
+// Sin logo: el icono de la marca (decorativo) junto al nombre.
+function NameWithMark({ name }: { name: string }) {
+  return (
+    <span className="flex min-w-0 items-center gap-2" style={{ color: 'var(--brand-dark)' }}>
+      <BrandMark className="h-6 w-7 shrink-0" strokeWidth={58} />
+      <span className="min-w-0 truncate text-lg font-bold">{name || 'Nombre de la tienda'}</span>
+    </span>
+  );
+}
+
 function Header({ form, logo }: Props) {
   return (
     <header className="flex items-center justify-between gap-3 border-b border-neutral-200 bg-white px-4 py-3">
@@ -37,9 +48,7 @@ function Header({ form, logo }: Props) {
           className="h-10 w-auto max-w-[60%] object-contain"
         />
       ) : (
-        <span className="min-w-0 truncate text-lg font-bold" style={{ color: 'var(--brand-dark)' }}>
-          {form.brandName || 'Nombre de la tienda'}
-        </span>
+        <NameWithMark name={form.brandName} />
       )}
       <span
         className="shrink-0 rounded-full px-3 py-1 text-sm font-semibold"

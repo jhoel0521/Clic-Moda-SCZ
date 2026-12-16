@@ -1,7 +1,7 @@
 import { defineMiddleware } from 'astro:middleware';
 import { readSession, SESSION_COOKIE } from './lib/session';
 
-const PUBLIC_PATHS = ['/login', '/api/login', '/favicon.svg'];
+const PUBLIC_PATHS = ['/login', '/api/login', '/favicon.svg', '/favicon.ico', '/apple-touch-icon.png'];
 const isPublic = (path: string): boolean => PUBLIC_PATHS.includes(path) || path.startsWith('/_');
 
 // Exige sesión en todo el panel. Las pantallas redirigen al inicio de sesión (con el destino) y las
