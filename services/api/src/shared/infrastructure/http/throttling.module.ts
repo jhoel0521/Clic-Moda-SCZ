@@ -9,6 +9,9 @@ export const CART_ISSUE_THROTTLER_NAME = 'cart-issue';
 export const WEB_ORDER_THROTTLER_NAME = 'web-order';
 export const WEB_ORDER_NO_IP_THROTTLER_NAME = 'web-order-no-ip';
 export const WEB_ORDER_READ_THROTTLER_NAME = 'web-order-read';
+export const CUSTOMER_AUTH_THROTTLER_NAME = 'customer-auth';
+export const CUSTOMER_LOGIN_THROTTLER_NAME = 'customer-login';
+export const WEB_ORDER_ACCOUNT_THROTTLER_NAME = 'web-order-account';
 
 // Redes de seguridad fijas (D7): el cupo de los pedidos web sin IP y el de lectura por IP.
 export const WEB_ORDER_NO_IP_LIMIT = 200;
@@ -37,12 +40,16 @@ export function throttlerOptions(config: ConfigService<Env, true>): ThrottlerOpt
   const read = (key: keyof Env): number => config.get(key, { infer: true }) as number;
   const cartWindow = read('CART_ISSUE_WINDOW_SECONDS') * 1000;
   const webWindow = read('WEB_ORDER_WINDOW_SECONDS') * 1000;
+  const accountWindow = read('CUSTOMER_AUTH_WINDOW_SECONDS') * 1000;
   return [
     LOGIN_THROTTLER,
     named(CART_ISSUE_THROTTLER_NAME, cartWindow, read('CART_ISSUE_LIMIT')),
     named(WEB_ORDER_THROTTLER_NAME, webWindow, read('WEB_ORDER_LIMIT')),
     named(WEB_ORDER_NO_IP_THROTTLER_NAME, webWindow, WEB_ORDER_NO_IP_LIMIT),
     named(WEB_ORDER_READ_THROTTLER_NAME, WEB_ORDER_READ_WINDOW_MS, WEB_ORDER_READ_LIMIT),
+    named(CUSTOMER_AUTH_THROTTLER_NAME, accountWindow, read('CUSTOMER_AUTH_LIMIT')),
+    named(CUSTOMER_LOGIN_THROTTLER_NAME, accountWindow, read('CUSTOMER_LOGIN_LIMIT')),
+    named(WEB_ORDER_ACCOUNT_THROTTLER_NAME, webWindow, read('WEB_ORDER_LIMIT')),
   ];
 }
 

@@ -34,6 +34,17 @@ export async function truncateAll(dataSource: DataSource): Promise<void> {
   const tables = rows.map((row) => `"${row.tablename}"`).join(', ');
   await retryOnDeadlock(() => dataSource.query(`TRUNCATE ${tables} RESTART IDENTITY CASCADE`));
   await reseedMovementTypes(dataSource);
+  if (rows.some((row) => row.tablename === 'channel_settings')) {
+    await reseedChannelSettings(dataSource);
+  }
+}
+
+// La fila única del interruptor del agente la deja la migración del canal de chat: tras vaciar todo se
+// vuelve a insertar con el agente encendido, como en una base recién migrada.
+export async function reseedChannelSettings(dataSource: DataSource): Promise<void> {
+  await dataSource.query(
+    'INSERT INTO channel_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING'
+  );
 }
 
 // Los tipos con los que nace el sistema son datos de referencia (los deja la migración): tras vaciar

@@ -9,6 +9,7 @@ const compileConfig = () =>
   }).compile();
 
 const KEYS = [
+  'NODE_ENV',
   'PORT',
   'DB_PASSWORD',
   'AUTH_JWT_KEY',
@@ -28,6 +29,41 @@ const KEYS = [
   'WEB_ORDER_WINDOW_SECONDS',
   'WEB_HOLD_PAIRS_LIMIT',
   'TRUST_PROXY',
+  'GOOGLE_CLIENT_ID',
+  'GOOGLE_CLIENT_SECRET',
+  'GOOGLE_ISSUER',
+  'SHOP_PUBLIC_URL',
+  'CUSTOMER_LOGIN_LIMIT',
+  'CUSTOMER_AUTH_LIMIT',
+  'CUSTOMER_AUTH_WINDOW_SECONDS',
+  'CHANNEL_ADAPTER',
+  'CONVERSATION_WORKER',
+  'CONVERSATION_POLL_MS',
+  'CONVERSATION_LEASE_SECONDS',
+  'CHANNEL_ATTACHMENT_MAX_BYTES',
+  'COLLECTION_HOLD_MAX_SECONDS',
+  'ATTACHMENT_EXTENSION_SECONDS',
+  'AGENT_MODEL',
+  'AGENT_MODE',
+  'DEEPSEEK_API_KEY',
+  'DEEPSEEK_BASE_URL',
+  'DEEPSEEK_MODEL',
+  'DEEPSEEK_PRICE_INPUT_PER_M',
+  'DEEPSEEK_PRICE_CACHED_PER_M',
+  'DEEPSEEK_PRICE_OUTPUT_PER_M',
+  'AGENT_MODEL_TIMEOUT_MS',
+  'AGENT_RESPONSE_BUDGET_MS',
+  'AGENT_MAX_TOOL_STEPS',
+  'AGENT_DAILY_MESSAGES_PER_CHAT',
+  'AGENT_MODEL_CALLS_PER_MINUTE',
+  'AGENT_MONTHLY_BUDGET_USD',
+  'AGENT_BUDGET_ALERT_PERCENT',
+  'RETENTION_AGENT_LOG_DAYS',
+  'RETENTION_NEVER_PAID_DAYS',
+  'RETENTION_IDLE_ACCOUNT_DAYS',
+  'RETENTION_PURGE',
+  'BACKUP_KEEP_DAYS',
+  'ERASURE_LOG_PATH',
 ] as const;
 
 // Guarda las variables que toca la prueba y devuelve la función que las restaura.
@@ -97,7 +133,6 @@ const reservationCases: Case[] = [
   ...each('RESERVATION_TTL_SECONDS', ['5', '86401', 'treinta'], {
     ORDER_RESERVING_TIMEOUT_SECONDS: '5',
   }),
-  ...each('RESERVATION_CONFIRM_HOLD_SECONDS', ['59', '3601']),
   ...each('RESERVATION_SWEEP_MS', ['99', '30001']),
   ...each('RESERVATION_SWEEPER', ['maybe']),
   [
@@ -134,27 +169,102 @@ const webOrderCases: Case[] = [
 
 const proxyCases: Case[] = each('TRUST_PROXY', ['no-es-una-direccion', ',', '10.0.0.0/99']);
 
-describe('Configuración (e2e): reservas, pedidos y carritos', () => {
+const accountCases: Case[] = [
+  ...each('CUSTOMER_LOGIN_LIMIT', ['0', '1001', 'diez']),
+  ...each('CUSTOMER_AUTH_LIMIT', ['0', '1001', 'diez']),
+  ...each('CUSTOMER_AUTH_WINDOW_SECONDS', ['0', '86401', 'diez']),
+  ...each('SHOP_PUBLIC_URL', ['tienda']),
+  ...each('GOOGLE_ISSUER', ['x'], { GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'secreto' }),
+  [
+    'una sola credencial de Google',
+    { GOOGLE_CLIENT_ID: 'id' },
+    ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
+  ],
+  ['producción sin la dirección de la tienda', { NODE_ENV: 'production' }, ['SHOP_PUBLIC_URL']],
+  [
+    'producción con otro emisor',
+    {
+      NODE_ENV: 'production',
+      SHOP_PUBLIC_URL: 'https://clicmoda.bo',
+      GOOGLE_ISSUER: 'http://127.0.0.1:9999',
+    },
+    ['GOOGLE_ISSUER'],
+  ],
+];
+
+const channelCases: Case[] = [
+  ...each('CHANNEL_ADAPTER', ['whatsapp']),
+  ...each('CONVERSATION_WORKER', ['quizas']),
+  ...each('CONVERSATION_POLL_MS', ['19', '10001']),
+  ...each('CONVERSATION_LEASE_SECONDS', ['14', '601']),
+  ...each('CHANNEL_ATTACHMENT_MAX_BYTES', ['10239', '10485761']),
+  ...each('COLLECTION_HOLD_MAX_SECONDS', ['1799', '172801']),
+  ...each('ATTACHMENT_EXTENSION_SECONDS', ['59', '7201']),
+];
+
+const agentCases: Case[] = [
+  ...each('AGENT_MODEL', ['gpt']),
+  ...each('AGENT_MODE', ['solo']),
+  ...each('AGENT_MODEL_TIMEOUT_MS', ['999', '30001']),
+  ...each('AGENT_RESPONSE_BUDGET_MS', ['1999', '50001']),
+  ...each('AGENT_MAX_TOOL_STEPS', ['0', '11']),
+  ...each('AGENT_DAILY_MESSAGES_PER_CHAT', ['0', '501']),
+  ...each('AGENT_MODEL_CALLS_PER_MINUTE', ['0', '601']),
+  ...each('AGENT_MONTHLY_BUDGET_USD', ['-1', '1001']),
+  ...each('AGENT_BUDGET_ALERT_PERCENT', ['0', '100']),
+  ...each('RETENTION_AGENT_LOG_DAYS', ['29', '366']),
+  ...each('DEEPSEEK_PRICE_INPUT_PER_M', ['-1', '101']),
+  ['deepseek sin clave', { AGENT_MODEL: 'deepseek' }, ['DEEPSEEK_API_KEY']],
+  [
+    'scripted en producción',
+    { NODE_ENV: 'production', SHOP_PUBLIC_URL: 'https://clicmoda.bo', AGENT_MODEL: 'scripted' },
+    ['AGENT_MODEL'],
+  ],
+  [
+    'el plazo de respuesta igual al reclamo',
+    { CONVERSATION_LEASE_SECONDS: '15', AGENT_RESPONSE_BUDGET_MS: '15000' },
+    ['AGENT_RESPONSE_BUDGET_MS'],
+  ],
+];
+
+const everyCase: Case[] = [
+  ...reservationCases,
+  ...orderCases,
+  ...cartCases,
+  ...webOrderCases,
+  ...proxyCases,
+  ...accountCases,
+  ...channelCases,
+  ...agentCases,
+];
+
+describe('Configuración (e2e): reservas, pedidos, carritos y cuentas', () => {
   useValidEnv();
 
-  it.each([...reservationCases, ...orderCases, ...cartCases, ...webOrderCases, ...proxyCases])(
-    'no arranca con %s',
-    async (_name, env, mentions) => {
-      Object.assign(process.env, env);
-      const error = await compileConfig().then(
-        () => undefined,
-        (e: Error) => e
-      );
+  it.each(everyCase)('no arranca con %s', async (_name, env, mentions) => {
+    Object.assign(process.env, env);
+    const error = await compileConfig().then(
+      () => undefined,
+      (e: Error) => e
+    );
 
-      expect(error).toBeDefined();
-      for (const name of mentions) expect(error?.message).toContain(name);
-    }
-  );
+    expect(error).toBeDefined();
+    for (const name of mentions) expect(error?.message).toContain(name);
+  });
 
   it('arranca con los valores más cortos de las pruebas de la puerta', async () => {
     process.env.RESERVATION_TTL_SECONDS = '6';
     process.env.ORDER_RESERVING_TIMEOUT_SECONDS = '5';
 
     await expect(compileConfig()).resolves.toBeDefined();
+  });
+
+  // SR «The old hold setting is ignored»
+  it('ignora RESERVATION_CONFIRM_HOLD_SECONDS, aunque su valor sea inválido', async () => {
+    process.env.RESERVATION_CONFIRM_HOLD_SECONDS = '59';
+    await expect(compileConfig()).resolves.toBeDefined();
+
+    const parsed = envSchema.parse(process.env);
+    expect(Object.keys(parsed)).not.toContain('RESERVATION_CONFIRM_HOLD_SECONDS');
   });
 });

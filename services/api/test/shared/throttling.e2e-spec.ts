@@ -29,4 +29,17 @@ describe('límite de inicio de sesión con el módulo de límites compartido', (
 
     await login('limite@tienda.com', 'mala').expect(429);
   });
+
+  it('cada guard cuenta solo su throttler: el límite del personal no gasta el de las clientas', async () => {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await login('compartido@tienda.com', 'mala').expect(401);
+    }
+    await login('compartido@tienda.com', 'mala').expect(429);
+
+    // Mismo correo en la entrada de clientas: su cupo es otro (no hay cuenta, así que 401 y no 429).
+    await request(app.getHttpServer())
+      .post('/customer/auth/login')
+      .send({ email: 'compartido@tienda.com', password: 'mala-mala' })
+      .expect(401);
+  });
 });

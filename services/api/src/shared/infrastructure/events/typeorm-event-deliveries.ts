@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { rowsOf } from '../database/rows-of.js';
 import type { FailureOutcome } from '../../application/events/delivery-policy.js';
 import type {
   ClaimedDelivery,
@@ -58,12 +59,12 @@ export class TypeOrmEventDeliveries implements EventDeliveriesPort {
   async claimNext(now: Date, leaseMs: number): Promise<ClaimedDelivery | null> {
     const lease = new Date(now.getTime() + leaseMs);
     const result = await this.dataSource.query(CLAIM, [now, lease]);
-    const claimed = (Array.isArray(result[0]) ? result[0] : result) as {
+    const claimed = rowsOf<{
       id: string;
       subscriber: string;
       attempts: number;
       event_id: string;
-    }[];
+    }>(result);
     if (!claimed[0]) return null;
     const [event]: EventRow[] = await this.dataSource.query(
       'SELECT * FROM domain_events WHERE id = $1',
@@ -84,8 +85,7 @@ export class TypeOrmEventDeliveries implements EventDeliveriesPort {
        WHERE id = $1 AND status = 'pending' RETURNING id`,
       [deliveryId, now]
     );
-    const updated = (Array.isArray(result[0]) ? result[0] : result) as unknown[];
-    if (updated.length > 0) return true;
+    if (rowsOf(result).length > 0) return true;
     await this.dataSource.query(
       `UPDATE event_deliveries SET deduplicated = true WHERE id = $1 AND status = 'executed'`,
       [deliveryId]
@@ -145,6 +145,6 @@ export class TypeOrmEventDeliveries implements EventDeliveriesPort {
        WHERE id = $1 AND status = 'needs_review' RETURNING id`,
       [deliveryId, now]
     );
-    return ((Array.isArray(result[0]) ? result[0] : result) as unknown[]).length > 0;
+    return rowsOf(result).length > 0;
   }
 }

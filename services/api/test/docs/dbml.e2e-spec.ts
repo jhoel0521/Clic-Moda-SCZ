@@ -12,6 +12,22 @@ const TABLES = [
   'orders',
   'order_lines',
   'carts',
+  'customer_accounts',
+  'customer_sessions',
+  'customer_oidc_logins',
+  'customer_password_resets',
+  'customer_wishlist_items',
+  'customer_carts',
+  'conversations',
+  'chat_attachments',
+  'conversation_messages',
+  'channel_settings',
+  'simulator_deliveries',
+  'agent_runs',
+  'agent_model_calls',
+  'agent_tool_calls',
+  'agent_texts',
+  'retention_runs',
 ];
 const DBML = join(process.cwd(), '..', '..', 'docs', 'database.dbml');
 

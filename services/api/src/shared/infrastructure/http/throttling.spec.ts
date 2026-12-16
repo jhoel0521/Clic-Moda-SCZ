@@ -6,7 +6,10 @@ import { CartIssueThrottlerGuard } from '../../../orders/infrastructure/http/car
 import type { ConfigService } from '@nestjs/config';
 import {
   CART_ISSUE_THROTTLER_NAME,
+  CUSTOMER_AUTH_THROTTLER_NAME,
+  CUSTOMER_LOGIN_THROTTLER_NAME,
   LOGIN_THROTTLER_NAME,
+  WEB_ORDER_ACCOUNT_THROTTLER_NAME,
   throttlerOptions,
 } from './throttling.module.js';
 
@@ -97,20 +100,52 @@ describe('guards de límite por nombre de throttler', () => {
   isolationCases();
 });
 
-describe('throttlerOptions', () => {
-  it('devuelve los cinco throttlers con los valores de la configuración', () => {
-    const values: Record<string, number> = {
-      ...{ WEB_ORDER_LIMIT: 7, WEB_ORDER_WINDOW_SECONDS: 30 },
-      ...{ CART_ISSUE_LIMIT: 20, CART_ISSUE_WINDOW_SECONDS: 600 },
-    };
-    const config = { get: (key: string) => values[key] } as unknown as ConfigService<never, true>;
+const fromConfig = (values: Record<string, number>): ConfigService<never, true> =>
+  ({ get: (key: string) => values[key] }) as unknown as ConfigService<never, true>;
 
-    expect(throttlerOptions(config)).toEqual([
-      { name: 'login', ttl: 900_000, limit: 5 },
-      { name: 'cart-issue', ttl: 600_000, limit: 20 },
-      { name: 'web-order', ttl: 30_000, limit: 7 },
-      { name: 'web-order-no-ip', ttl: 30_000, limit: 200 },
-      { name: 'web-order-read', ttl: 60_000, limit: 120 },
+const WEB_AND_CART = {
+  WEB_ORDER_LIMIT: 7,
+  WEB_ORDER_WINDOW_SECONDS: 30,
+  CART_ISSUE_LIMIT: 20,
+  CART_ISSUE_WINDOW_SECONDS: 600,
+};
+
+const DEFAULT_ACCOUNTS = {
+  CUSTOMER_AUTH_LIMIT: 30,
+  CUSTOMER_LOGIN_LIMIT: 10,
+  CUSTOMER_AUTH_WINDOW_SECONDS: 600,
+};
+
+const CUSTOM_ACCOUNTS = {
+  CUSTOMER_AUTH_LIMIT: 3,
+  CUSTOMER_LOGIN_LIMIT: 2,
+  CUSTOMER_AUTH_WINDOW_SECONDS: 90,
+};
+
+function optionsCases(): void {
+  it('devuelve los ocho throttlers con los valores por defecto de cuentas', () => {
+    const options = throttlerOptions(fromConfig({ ...WEB_AND_CART, ...DEFAULT_ACCOUNTS }));
+
+    expect(options).toHaveLength(8);
+    expect(options.slice(0, 5).map((o) => o.name)).toContain('web-order-read');
+    expect(options.slice(5)).toEqual([
+      { name: 'customer-auth', ttl: 600_000, limit: 30 },
+      { name: 'customer-login', ttl: 600_000, limit: 10 },
+      { name: 'web-order-account', ttl: 30_000, limit: 7 },
     ]);
   });
+
+  it('los tres de cuentas toman los valores de la configuración', () => {
+    const options = throttlerOptions(fromConfig({ ...WEB_AND_CART, ...CUSTOM_ACCOUNTS }));
+
+    expect(options.slice(5)).toEqual([
+      { name: CUSTOMER_AUTH_THROTTLER_NAME, ttl: 90_000, limit: 3 },
+      { name: CUSTOMER_LOGIN_THROTTLER_NAME, ttl: 90_000, limit: 2 },
+      { name: WEB_ORDER_ACCOUNT_THROTTLER_NAME, ttl: 30_000, limit: 7 },
+    ]);
+  });
+}
+
+describe('throttlerOptions', () => {
+  optionsCases();
 });

@@ -62,6 +62,25 @@ describe('DomainErrorFilter', () => {
     });
   });
 
+  detailsCases();
+  fieldCases();
+});
+
+function detailsCases(): void {
+  it('suma details al cuerpo solo si el error los trae', () => {
+    const withDetails = new ConflictError('cambió', { status: 'EXPIRED' });
+
+    expect(respond(withDetails).body).toEqual({
+      statusCode: 409,
+      error: 'CONFLICT',
+      message: 'cambió',
+      details: { status: 'EXPIRED' },
+    });
+    expect(respond(new ConflictError('x')).body).not.toHaveProperty('details');
+  });
+}
+
+function fieldCases(): void {
   it('los campos inválidos responden 422 con la lista por campo', () => {
     const issues = [{ field: 'brandName', message: 'El nombre es muy corto' }];
 
@@ -70,9 +89,17 @@ describe('DomainErrorFilter', () => {
       body: { error: 'FIELD_VALIDATION', issues },
     });
   });
-});
+}
 
 describe('DomainErrorFilter: casos especiales', () => {
+  it('un error sin traducción no filtra sus details', () => {
+    class Detailed extends DomainError {
+      readonly code = 'DETAILED';
+    }
+
+    expect(respond(new Detailed('interno', { secreto: 1 })).body).not.toHaveProperty('details');
+  });
+
   it('un error de dominio sin traducción es 500 y no filtra su mensaje', () => {
     const { status, body } = respond(new Unmapped('detalle interno'));
 

@@ -48,6 +48,28 @@ describe('truncateAll', () => {
   });
 });
 
+describe('truncateAll: interruptor del agente', () => {
+  let dataSource: DataSource;
+
+  beforeAll(async () => {
+    dataSource = await bootDataSource();
+  });
+
+  afterAll(async () => {
+    await dataSource.query('drop table if exists harness_probe');
+    await dataSource.destroy();
+  });
+
+  it('deja la fila de channel_settings con el agente encendido', async () => {
+    await dataSource.query('UPDATE channel_settings SET agent_enabled = false WHERE id = 1');
+
+    await truncateAll(dataSource);
+
+    const rows = await dataSource.query('SELECT id, agent_enabled FROM channel_settings');
+    expect(rows).toEqual([{ id: 1, agent_enabled: true }]);
+  });
+});
+
 describe('Salvaguarda de la base de desarrollo', () => {
   it('truncateAll se niega a operar sobre una base que no termina en _test', async () => {
     const env = envSchema.parse({ ...process.env, DB_NAME: 'clic_moda' });

@@ -1,10 +1,16 @@
 import { Module, StandardSchemaValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_PIPE } from '@nestjs/core';
+import { AccountsModule } from './accounts/accounts.module.js';
+import { AgentModule } from './agent/agent.module.js';
+import { AgentConversationResponder } from './agent/infrastructure/conversations/agent-conversation.responder.js';
+import { AuthenticationRootModule } from './authentication/authentication-root.module.js';
 import { CatalogModule } from './catalog/catalog.module.js';
+import { ConversationsModule } from './conversations/conversations.module.js';
 import { CustomersModule } from './customers/customers.module.js';
 import { MediaModule } from './media/media.module.js';
 import { OrdersModule } from './orders/orders.module.js';
+import { PrivacyModule } from './privacy/privacy.module.js';
 import { SettingsModule } from './settings/settings.module.js';
 import { InventoryModule } from './inventory/inventory.module.js';
 import { HealthModule } from './health/infrastructure/http/health.module.js';
@@ -21,11 +27,15 @@ import { ThrottlingModule } from './shared/infrastructure/http/throttling.module
     DatabaseModule,
     EventsModule,
     ThrottlingModule,
+    AuthenticationRootModule,
     IdentityModule,
+    AccountsModule,
     CatalogModule,
     InventoryModule,
     CustomersModule,
     OrdersModule,
+    ConversationsModule.forRoot({ imports: [AgentModule], responder: AgentConversationResponder }),
+    PrivacyModule,
     MediaModule,
     SettingsModule,
     HealthModule,
