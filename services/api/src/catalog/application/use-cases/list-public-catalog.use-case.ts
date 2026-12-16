@@ -30,8 +30,10 @@ export class ListPublicCatalogUseCase implements UseCase<
     const pageSize = Math.min(Math.max(query.pageSize, 1), MAX_PUBLIC_PAGE_SIZE);
     const page = Math.max(query.page, 1);
     const { items, total } = await this.reader.list({
-      categorySlug: query.categorySlug,
-      size: query.size,
+      categorySlugs: query.categorySlugs,
+      sizes: query.sizes,
+      colorKeys: query.colorKeys,
+      priceRanges: query.priceRanges,
       text: query.text,
       onlyAvailable: query.onlyAvailable,
       sort: query.sort,

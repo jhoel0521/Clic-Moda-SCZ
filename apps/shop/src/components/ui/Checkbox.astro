@@ -1,0 +1,18 @@
+---
+import type { HTMLAttributes } from 'astro/types';
+import SwatchDot from '../SwatchDot.astro';
+
+interface Props extends Omit<HTMLAttributes<'input'>, 'type'> {
+  label: string;
+  /** Nombre de un color: se dibuja su círculo de muestra junto al texto (el nombre siempre va escrito). */
+  swatch?: string;
+}
+
+const { label, swatch, class: extra, ...rest } = Astro.props;
+---
+
+<label class:list={['flex min-h-12 cursor-pointer items-center gap-3 font-medium', extra]}>
+  <input {...rest} type="checkbox" class="ui-checkbox" />
+  {swatch && <SwatchDot color={swatch} class="size-5" />}
+  <span data-label>{label}</span>
+</label>

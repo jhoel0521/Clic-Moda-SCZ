@@ -27,7 +27,11 @@ export class Money extends ValueObject<{ cents: number }> {
 
   // "349.90": el formato que reciben y devuelven los clientes de la API.
   toDecimal(): string {
-    const whole = Math.floor(this.cents / 100);
-    return `${whole}.${String(this.cents % 100).padStart(2, '0')}`;
+    return Money.formatCents(this.cents);
+  }
+
+  // El mismo formato para centavos que no son un precio (p. ej. el límite 0 de un tramo).
+  static formatCents(cents: number): string {
+    return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
   }
 }

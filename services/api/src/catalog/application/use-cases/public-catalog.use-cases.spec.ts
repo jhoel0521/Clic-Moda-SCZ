@@ -7,9 +7,14 @@ import type {
 } from '../../domain/public-catalog.reader.port.js';
 import { Money } from '../../domain/value-objects/money.vo.js';
 import { FakeMediaReferences } from '../../testing/fake-media-references.js';
-import { GetPublicProductQuery, ListPublicCatalogQuery } from '../dtos/public-catalog.dtos.js';
+import {
+  GetPublicProductQuery,
+  ListPublicCatalogQuery,
+  ListPublicFiltersQuery,
+} from '../dtos/public-catalog.dtos.js';
 import { GetPublicProductUseCase } from './get-public-product.use-case.js';
 import { ListPublicCatalogUseCase } from './list-public-catalog.use-case.js';
+import type { CatalogCriteria } from '../../domain/catalog-criteria.js';
 import { ListPublicFiltersUseCase } from './list-public-filters.use-case.js';
 import { ListPublishedSlugsUseCase } from './list-published-slugs.use-case.js';
 
@@ -40,6 +45,7 @@ const product = (slug: string, over: Partial<PublishedProduct> = {}): PublishedP
 
 class StubReader implements PublicCatalogReader {
   lastFilter?: PublicListFilter;
+  lastCriteria?: CatalogCriteria;
   constructor(private readonly items: PublishedProduct[]) {}
 
   list(filter: PublicListFilter) {
@@ -55,10 +61,21 @@ class StubReader implements PublicCatalogReader {
     return Promise.resolve(this.items.filter((item) => ids.includes(item.id)));
   }
 
-  filters() {
+  filters(criteria: CatalogCriteria) {
+    this.lastCriteria = criteria;
     return Promise.resolve({
+      total: 2,
       categories: [{ name: 'Botas', slug: 'botas', count: 2 }],
-      sizes: ['38', '39'],
+      sizes: [
+        { size: '38', count: 2 },
+        { size: '39', count: 1 },
+      ],
+      colors: [{ key: 'negro', name: 'Negro', count: 2 }],
+      prices: [
+        { minCents: 0, maxCents: 99_99, count: 1 },
+        { minCents: 100_00, maxCents: 100_00, count: 1 },
+      ],
+      availableCount: 1,
     });
   }
 
@@ -183,11 +200,21 @@ describe('lectura pública: límites y 404', () => {
       ProductNotFoundError
     );
   });
+});
 
+describe('lectura pública: filtros y slugs', () => {
   it('filtros y slugs pasan tal cual, con fechas en ISO', async () => {
     const reader = new StubReader([product('a')]);
 
-    expect((await new ListPublicFiltersUseCase(reader).execute()).sizes).toEqual(['38', '39']);
+    const filters = await new ListPublicFiltersUseCase(reader).execute(
+      new ListPublicFiltersQuery()
+    );
+
+    expect(filters.sizes.map((option) => option.size)).toEqual(['38', '39']);
+    expect(filters.prices).toEqual([
+      { min: '0.00', max: '99.99', count: 1 },
+      { min: '100.00', max: '100.00', count: 1 },
+    ]);
     expect(await new ListPublishedSlugsUseCase(reader).execute()).toEqual([
       { slug: 'a', updatedAt: '2026-11-02T00:00:00.000Z' },
     ]);

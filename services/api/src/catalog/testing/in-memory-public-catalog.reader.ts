@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import type { CatalogCriteria } from '../domain/catalog-criteria.js';
+import { computeFilters, type FacetRow } from '../domain/catalog-facets.js';
+import { colorFamily, slugify } from '../domain/color-family.js';
 import type {
   PublicCatalogReader,
   PublicFilters,
@@ -18,6 +21,8 @@ interface StoredProduct {
   id: string;
   slug: string;
   name: string;
+  categoryName: string;
+  categorySlug: string;
   active: boolean;
   categoryActive: boolean;
   variants: StoredVariant[];
@@ -25,15 +30,6 @@ interface StoredProduct {
 }
 
 const BASE = new Date('2026-12-01T00:00:00.000Z').getTime();
-
-// Tallas numéricas por valor y las de texto al final, como la consulta real.
-const bySize = (a: string, b: string): number => {
-  const [na, nb] = [Number(a), Number(b)];
-  if (!Number.isNaN(na) && !Number.isNaN(nb)) return na - nb;
-  if (!Number.isNaN(na)) return -1;
-  if (!Number.isNaN(nb)) return 1;
-  return a.localeCompare(b);
-};
 
 const isPublished = (product: StoredProduct): boolean =>
   product.active && product.categoryActive && product.variants.some((variant) => variant.active);
@@ -48,7 +44,10 @@ export class InMemoryPublicCatalogReader implements PublicCatalogReader {
     const createdAt = new Date(BASE + this.products.length * 1000);
     const name = spec.name ?? `Producto ${spec.slug}`;
     const [active, categoryActive] = [spec.active ?? true, spec.categoryActive ?? true];
-    const product = { id: randomUUID(), slug: spec.slug, name, active, categoryActive };
+    const category = spec.category ?? `Categoría cat-${spec.slug}`;
+    const categorySlug = spec.category ? slugify(spec.category) : `cat-${spec.slug}`;
+    const base = { id: randomUUID(), slug: spec.slug, name, active, categoryActive };
+    const product = { ...base, categoryName: category, categorySlug };
     this.products.push({ ...product, variants, createdAt });
     return product.id;
   }
@@ -73,18 +72,21 @@ export class InMemoryPublicCatalogReader implements PublicCatalogReader {
       .map(toPublished);
   }
 
-  async filters(): Promise<PublicFilters> {
-    const published = this.published();
-    const slugs = [...new Set(published.map((product) => categorySlug(product)))].sort();
-    const sizes = published.flatMap((product) => activeOf(product).map((variant) => variant.size));
-    return {
-      categories: slugs.map((slug) => ({
-        name: `Categoría ${slug}`,
-        slug,
-        count: published.filter((product) => categorySlug(product) === slug).length,
-      })),
-      sizes: [...new Set(sizes)].sort(bySize),
-    };
+  async filters(criteria: CatalogCriteria): Promise<PublicFilters> {
+    const text = criteria.text?.trim().toLowerCase();
+    const rows: FacetRow[] = this.published().flatMap((product) =>
+      activeOf(product).map((variant) => ({
+        productId: product.id,
+        categorySlug: product.categorySlug,
+        categoryName: product.categoryName,
+        size: variant.size,
+        color: variant.color,
+        priceCents: variant.priceCents,
+        available: variant.available,
+        textMatch: !text || product.name.toLowerCase().includes(text),
+      }))
+    );
+    return computeFilters(rows, criteria);
   }
 
   async slugs(): Promise<PublishedSlug[]> {
@@ -112,22 +114,31 @@ function storedVariant(spec: SeedVariantSpec, index: number): StoredVariant {
 const activeOf = (product: StoredProduct): StoredVariant[] =>
   product.variants.filter((variant) => variant.active);
 
-const categorySlug = (product: StoredProduct): string => `cat-${product.slug}`;
-
 const minPrice = (product: StoredProduct): number =>
   Math.min(...activeOf(product).map((variant) => variant.priceCents));
 
-const availableOf = (product: StoredProduct): number =>
-  activeOf(product).reduce((sum, variant) => sum + variant.available, 0);
-
-function matches(product: StoredProduct, filter: PublicListFilter): boolean {
-  if (filter.categorySlug && categorySlug(product) !== filter.categorySlug) return false;
-  if (filter.size && !activeOf(product).some((variant) => variant.size === filter.size)) {
+// Talla, color, precio y disponible se cumplen en la misma variante.
+function variantMatches(variant: StoredVariant, filter: CatalogCriteria): boolean {
+  if (filter.sizes.length && !filter.sizes.includes(variant.size)) return false;
+  if (
+    filter.colorKeys.length &&
+    !filter.colorKeys.includes(colorFamily(variant.color)?.key ?? '')
+  ) {
     return false;
   }
+  const { priceRanges } = filter;
+  const inPrice = (range: { minCents: number; maxCents: number }): boolean =>
+    variant.priceCents >= range.minCents && variant.priceCents <= range.maxCents;
+  if (priceRanges.length && !priceRanges.some(inPrice)) return false;
+  return !filter.onlyAvailable || variant.available > 0;
+}
+
+function matches(product: StoredProduct, filter: CatalogCriteria): boolean {
+  const { categorySlugs } = filter;
+  if (categorySlugs.length && !categorySlugs.includes(product.categorySlug)) return false;
   const text = filter.text?.trim().toLowerCase();
   if (text && !product.name.toLowerCase().includes(text)) return false;
-  return !filter.onlyAvailable || availableOf(product) > 0;
+  return activeOf(product).some((variant) => variantMatches(variant, filter));
 }
 
 function sorter(sort: PublicListFilter['sort']) {
@@ -147,10 +158,9 @@ const toVariant = (variant: StoredVariant): PublishedVariant => ({
 });
 
 function toPublished(product: StoredProduct): PublishedProduct {
-  const slug = categorySlug(product);
   return {
     ...{ id: product.id, slug: product.slug, name: product.name, description: null },
-    ...{ categoryName: `Categoría ${slug}`, categorySlug: slug },
+    ...{ categoryName: product.categoryName, categorySlug: product.categorySlug },
     price: Money.ofCents(minPrice(product)),
     photoIds: [],
     variants: activeOf(product).map(toVariant),

@@ -27,8 +27,7 @@ if (!isUnavailable(loaded) && Astro.request.method === 'POST') {
   }
   ({ name, phone, errors } = outcome.view);
 }
-const secondary =
-  'inline-flex min-h-12 w-full items-center justify-center rounded-xl border border-neutral-500 bg-white px-5 font-semibold text-ink';
+const secondary = 'btn btn-secondary w-full';
 ---
 
 <AccountLayout title="Completa tu perfil" path="/cuenta/perfil">
@@ -36,7 +35,7 @@ const secondary =
     <AccountUnavailable path="/cuenta/perfil" />
   ) : (
     <>
-      <h1 class="text-3xl font-bold text-brand-dark">Completa tu perfil</h1>
+      <h1 class="text-3xl font-normal text-brand-dark">Completa tu perfil</h1>
       <p class="mt-2 text-muted">
         Con tu nombre y tu WhatsApp reconocemos tus pedidos cuando nos escribes. Comprar no lo
         exige.
@@ -76,10 +75,7 @@ const secondary =
             help="Ejemplo: 7123 4567"
             error={errors.phone}
           />
-          <button
-            type="submit"
-            class="min-h-12 rounded-xl bg-brand px-5 font-semibold text-on-brand"
-          >
+          <button type="submit" class="btn btn-primary">
             Guardar
           </button>
         </form>

@@ -112,7 +112,7 @@ const backPath = product ? returnPath(product.slug, size, color) : '/catalogo';
         >
           {product.category.name}
         </a>
-        <h1 class="mt-1 text-2xl font-bold leading-tight wrap-anywhere md:text-3xl">
+        <h1 class="mt-1 text-2xl font-normal leading-tight wrap-anywhere md:text-3xl">
           {product.name}
         </h1>
         <div data-live="price" aria-live="polite" aria-atomic="true">
@@ -168,7 +168,7 @@ const backPath = product ? returnPath(product.slug, size, color) : '/catalogo';
   </StoreLayout>
 ) : (
   <StoreLayout title="Producto no encontrado" path={`/p/${encodeURIComponent(slug)}`}>
-    <h1 class="text-3xl font-bold text-brand-dark">
+    <h1 class="text-3xl font-normal text-brand-dark">
       {Astro.response.status === 503
         ? 'El catálogo no está disponible por ahora'
         : 'No encontramos este producto'}
@@ -178,10 +178,7 @@ const backPath = product ? returnPath(product.slug, size, color) : '/catalogo';
         ? 'Intenta de nuevo en un minuto.'
         : 'Puede que ya no esté a la venta.'}
     </p>
-    <a
-      href="/catalogo"
-      class="mt-6 inline-flex min-h-12 items-center rounded-xl bg-brand px-5 font-semibold text-on-brand"
-    >
+    <a href="/catalogo" class="mt-6 btn btn-primary">
       Ver el catálogo
     </a>
   </StoreLayout>

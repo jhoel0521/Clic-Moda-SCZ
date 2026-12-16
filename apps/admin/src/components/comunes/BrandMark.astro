@@ -1,0 +1,20 @@
+---
+import { LOGO_FILES, LOGO_SIZES, MONOGRAM_PATH, MONOGRAM_VIEWBOX, type BrandVariant } from '../../lib/brand';
+
+// Logo de Vera Shoes: úsalo siempre en lugar de dibujar la marca a mano. `monogram` es el «VS» con el color del
+// texto; las demás versiones son el logo con nombre: `horizontal` y `vertical` sobre fondo claro, `-dark` sobre
+// azul noche.
+interface Props {
+  variant?: BrandVariant;
+  class?: string;
+}
+const { variant = 'monogram', class: className = '' } = Astro.props;
+---
+
+{variant === 'monogram' ? (
+  <svg viewBox={MONOGRAM_VIEWBOX} fill="currentColor" aria-hidden="true" focusable="false" class={className}>
+    <path fill-rule="evenodd" d={MONOGRAM_PATH} />
+  </svg>
+) : (
+  <img src={LOGO_FILES[variant]} {...LOGO_SIZES[variant]} alt="Vera Shoes" class={className} />
+)}

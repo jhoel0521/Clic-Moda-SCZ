@@ -17,10 +17,7 @@ const { slug, saved, back, notice = null } = Astro.props;
   <input type="hidden" name="accion" value={saved ? 'quitar' : 'guardar'} />
   <input type="hidden" name="slug" value={slug} />
   <input type="hidden" name="volver" value={back} />
-  <button
-    type="submit"
-    class="inline-flex min-h-12 w-full items-center justify-center rounded-xl border-2 border-brand-dark px-5 font-semibold text-brand-dark"
-  >
+  <button type="submit" class="btn btn-outline w-full">
     {saved ? 'Quitar de mi lista' : 'Guardar en mi lista'}
   </button>
   {notice && (

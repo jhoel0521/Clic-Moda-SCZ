@@ -16,12 +16,11 @@ if (Astro.request.method === 'POST') {
 
 const signInHref = volver ? withReturn('/cuenta/entrar', volver) : '/cuenta/entrar';
 const taken = !!view.emailError?.startsWith('Ese correo ya tiene cuenta');
-const secondary =
-  'inline-flex min-h-12 w-full items-center justify-center rounded-xl border border-neutral-500 bg-white px-5 font-semibold text-ink';
+const secondary = 'btn btn-secondary w-full';
 ---
 
 <AccountLayout title="Crear tu cuenta" path="/cuenta/crear">
-  <h1 class="text-3xl font-bold text-brand-dark">Crea tu cuenta</h1>
+  <h1 class="text-3xl font-normal text-brand-dark">Crea tu cuenta</h1>
   <p class="mt-2 text-muted">
     Guarda tus pedidos, tu lista de deseos y tu carrito. Comprar sin cuenta sigue siendo posible.
   </p>
@@ -80,7 +79,7 @@ const secondary =
         </a>
         .
       </p>
-      <button type="submit" class="min-h-12 rounded-xl bg-brand px-5 font-semibold text-on-brand">
+      <button type="submit" class="btn btn-primary">
         Crear cuenta
       </button>
     </form>

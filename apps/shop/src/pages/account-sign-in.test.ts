@@ -46,7 +46,7 @@ function recoverCases(): void {
   it('SAP One primary action: un solo botón principal, «Entrar»', async () => {
     const world = { accountOptions: { google: true } };
     const html = await (await visit(Entrar, '/cuenta/entrar', { world })).text();
-    const primary = buttons(html).filter((tag) => tag.includes('bg-brand'));
+    const primary = buttons(html).filter((tag) => tag.includes('btn-primary'));
     expect(primary).toHaveLength(1);
     expect(visibleText(html)).toContain('Entrar con Google');
     expect(visibleText(html)).toContain('Crear cuenta');

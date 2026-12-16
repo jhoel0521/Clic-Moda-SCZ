@@ -10,8 +10,7 @@ const whatsapp = hasWhatsapp(contact.whatsapp)
   ? whatsappLink(contact.whatsapp, `Hola ${brandName}, quiero hacer una consulta`)
   : null;
 const embed = await mapEmbedUrl(contact.mapUrl, contact.address);
-const button =
-  'inline-flex min-h-12 items-center rounded-xl bg-brand px-5 font-semibold text-on-brand';
+const button = 'btn btn-primary';
 ---
 
 <StoreLayout
@@ -20,7 +19,7 @@ const button =
   path="/contacto"
   footerContact={false}
 >
-  <h1 class="text-3xl font-bold text-brand-dark">Contacto</h1>
+  <h1 class="text-3xl font-normal text-brand-dark">Contacto</h1>
   <p class="mt-2 text-muted">
     Cerramos tu compra por WhatsApp: entrega a domicilio o recojo en el showroom.
   </p>

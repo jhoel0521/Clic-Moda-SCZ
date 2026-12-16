@@ -1,0 +1,13 @@
+---
+import type { HTMLAttributes } from 'astro/types';
+import { control } from './styles';
+
+interface Props extends HTMLAttributes<'input'> {
+  /** Ancho propio en vez de todo el ancho disponible (el campo de pares del carrito). */
+  fit?: boolean;
+}
+
+const { class: extra, fit = false, ...rest } = Astro.props;
+---
+
+<input {...rest} class:list={[control, !fit && 'w-full', extra]} />

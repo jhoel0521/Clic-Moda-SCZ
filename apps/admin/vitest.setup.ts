@@ -13,3 +13,20 @@ if (typeof HTMLDialogElement !== 'undefined') {
 
 // jsdom no trae `scrollIntoView`: las pruebas lo sustituyen por una función vacía.
 Element.prototype.scrollIntoView ??= function scrollIntoView() {};
+
+// jsdom no trae `ResizeObserver` ni `matchMedia`: Base UI (desplegables, menús) los usa para colocar las listas.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+window.matchMedia ??= ((query: string) => ({
+  matches: false,
+  media: query,
+  onchange: null,
+  addEventListener() {},
+  removeEventListener() {},
+  addListener() {},
+  removeListener() {},
+  dispatchEvent: () => false,
+})) as typeof window.matchMedia;

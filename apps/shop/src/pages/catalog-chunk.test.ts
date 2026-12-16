@@ -13,7 +13,17 @@ const products = (n: number, from = 0): CardProduct[] =>
     card({ slug: `m${from + i}`, name: `Modelo ${from + i}`, price: String(100 + from + i) })
   );
 
-const FILTERS = { categories: [{ name: 'Botas', slug: 'botas', count: 3 }], sizes: ['38'] };
+const FILTERS = {
+  total: 3,
+  categories: [{ name: 'Botas', slug: 'botas', count: 3 }],
+  sizes: [
+    { size: '38', count: 2 },
+    { size: '39', count: 1 },
+  ],
+  colors: [{ key: 'negro', name: 'Negro', count: 3 }],
+  prices: [{ min: 349, max: 349, count: 3 }],
+  availableCount: 3,
+};
 const BASE = 'https://tienda.test';
 
 async function serve(

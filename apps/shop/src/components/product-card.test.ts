@@ -64,6 +64,27 @@ function contentCases(): void {
   });
 }
 
+function manyColorsCases(): void {
+  it('con varios colores no nombra uno suelto: solo el resumen, sin cortarlo', async () => {
+    const variants = ['Negro', 'Hueso', 'Vino'].map((color, i) => ({
+      size: String(36 + i),
+      color,
+      sku: `SKU-${String(i)}`,
+      price: '100.00',
+      availability: 'in_stock' as const,
+    }));
+
+    for (const shape of ['tall', undefined] as const) {
+      const html = await render(card({ variants }), shape);
+
+      expect(html).toContain('3 colores · Tallas 36 a 38');
+      expect(html).not.toContain('Hueso ·');
+      expect(html).not.toContain('Negro · Talla');
+      expect(html).not.toContain('line-clamp-1 h-5 text-sm leading-5 text-muted">3 colores');
+    }
+  });
+}
+
 function emptyLineCases(): void {
   it('con todo agotado reserva las dos líneas, vacías', async () => {
     const variants = card().variants.map((variant) => ({
@@ -93,5 +114,6 @@ function priorityCases(): void {
 
 describe('ProductCard: imágenes por forma', imageCases);
 describe('ProductCard: contenido en las dos formas', contentCases);
+describe('ProductCard: varios colores', manyColorsCases);
 describe('ProductCard: líneas vacías', emptyLineCases);
 describe('ProductCard: prioridad', priorityCases);

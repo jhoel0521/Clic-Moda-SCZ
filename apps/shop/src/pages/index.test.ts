@@ -2,7 +2,7 @@ import { catalog } from '../lib/catalog';
 import { experimental_AstroContainer as AstroContainer } from 'astro/container';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FALLBACK_SETTINGS, settingsStore, type StoreSettings } from '../lib/settings';
-import { card, page, stubApi } from '../test/api-stub';
+import { EMPTY_FILTERS, card, page, stubApi } from '../test/api-stub';
 import Contacto from './contacto.astro';
 import Index from './index.astro';
 import { testLocals, type TestLocals } from '../test/locals';
@@ -56,8 +56,9 @@ describe('inicio: marca desde la configuración', () => {
   it('sin logo muestra el icono decorativo y el nombre; con logo muestra la imagen de la tienda', async () => {
     withApi();
     const plain = await render(Index);
-    expect(plain).toMatch(/<svg[^>]*viewBox="60 55 910 765"[^>]*aria-hidden="true"/);
-    expect(plain).toContain('font-bold tracking-tight');
+    expect(plain).toMatch(/<svg[^>]*viewBox="0 0 383.2 383.9"[^>]*aria-hidden="true"/);
+    // Con otro nombre se muestra el nombre escrito, no el logo fijo de Vera Shoes.
+    expect(plain).not.toContain('/brand/logo-horizontal.svg');
 
     settingsStore.reset();
     withApi({ logo: { mediaId: LOGO, path: `/m/${LOGO}/logo-2.webp`, alt: 'Logo' } });
@@ -65,7 +66,19 @@ describe('inicio: marca desde la configuración', () => {
 
     expect(html).toContain(`src="/m/${LOGO}/logo-2.webp"`);
     expect(html).toContain('alt="Verashoe"');
-    expect(html).not.toContain('viewBox="60 55 910 765"');
+    expect(html).not.toContain('viewBox="0 0 383.2 383.9"');
+  });
+});
+
+describe('inicio: logo fijo', () => {
+  it('con el nombre Vera Shoes y sin logo subido muestra el logo completo en todos los anchos', async () => {
+    withApi({ brandName: 'Vera Shoes' });
+    const html = await render(Index);
+
+    expect(html).toContain('src="/brand/logo-horizontal.svg"');
+    expect(html).toContain('src="/brand/logo-horizontal-oscuro.svg"');
+    // Ya no hay monograma con texto aparte en teléfono: el logo completo se ve siempre.
+    expect(html).not.toMatch(/<svg[^>]*viewBox="0 0 383.2 383.9"/);
   });
 });
 
@@ -210,7 +223,7 @@ describe('esqueleto de la tienda', () => {
     expect(html).toContain('aria-label="Navegación inferior"');
     expect(html).not.toContain('id="menu"');
     expect(html).not.toContain('Abrir menú');
-    expect(html).toContain('bg-neutral-950');
+    expect(html).toContain('bg-ink');
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('+591 7123 4567');
   });
@@ -305,7 +318,7 @@ const bento = async (world: Parameters<typeof stubApi>[0] = {}): Promise<string>
   stubApi({
     settings: { ...FALLBACK_SETTINGS, brandName: 'Verashoe', tagline: 'Calzado', contact: PICKUP },
     list: page(nine, { pageSize: 24 }),
-    filters: { categories: CATEGORIES, sizes: [] },
+    filters: { ...EMPTY_FILTERS, categories: CATEGORIES },
     ...world,
   });
   return render(Index);
@@ -320,17 +333,17 @@ function homeCases(): void {
     expect(main.match(/<h3/g)).toHaveLength(4);
     expect(main.match(/href="\/catalogo\?categoria=[a-z]+"/g)).toHaveLength(4);
     expect(main).not.toContain('categoria=pantuflas');
-    expect(main).toMatch(/<a[^>]*href="\/catalogo"[^>]*>[\s\S]*Ver el catálogo/);
+    expect(main).toMatch(/<a[^>]*href="\/catalogo"[^>]*>\s*Comprar ahora/);
   });
 
-  it('el recuadro de la marca lleva el h1, el lema y la foto del modelo más nuevo con prioridad', async () => {
+  it('el banner lleva el h1 con la marca, el lema y la foto de portada con prioridad, en AVIF y WebP', async () => {
     const main = mainOf(await bento());
 
-    expect(main).toMatch(/<h1[^>]*>Verashoe<\/h1>/);
+    expect(main).toMatch(/<h1[^>]*>[\s\S]*Verashoe: Nueva colección[\s\S]*<\/h1>/);
     expect(main).toContain('Calzado');
-    expect(main).toMatch(
-      /<img src="\/m\/a\/card-1\.webp"[^>]*loading="eager"[^>]*fetchpriority="high"/
-    );
+    expect(main.match(/type="image\/avif"/g)).toHaveLength(2);
+    expect(main).toMatch(/<img[^>]*width="1530"[^>]*height="1280"[^>]*fetchpriority="high"/);
+    expect(main).not.toMatch(/<img[^>]*loading="lazy"[^>]*fetchpriority="high"/);
   });
 }
 
@@ -409,13 +422,13 @@ function absentCases(): void {
     expect(main).toContain('col-span-2 md:col-span-4');
   });
 
-  it('sin productos ni categorías responde 200, sin grupos y con la marca sin foto', async () => {
-    const main = mainOf(await bento({ list: page([]), filters: { categories: [], sizes: [] } }));
+  it('sin productos ni categorías responde 200, sin grupos y con el banner igual', async () => {
+    const main = mainOf(await bento({ list: page([]), filters: EMPTY_FILTERS }));
 
     expect(main).toContain('<h1');
     expect(main).not.toContain('Novedades');
     expect(main).not.toContain('Categorías');
-    expect(main).not.toContain('fetchpriority="high"');
+    expect(main).toContain('Comprar ahora');
   });
 }
 
@@ -438,11 +451,11 @@ function structureCases(): void {
     }
   });
 
-  it('SF One primary action: «Ver el catálogo» es un span con el color de acción y el único de la portada', async () => {
+  it('SF One primary action: «Comprar ahora» es el enlace con el color de acción y el único de la portada', async () => {
     const main = mainOf(await bento());
 
-    expect(main).toMatch(/<span[^>]*bg-brand[^"]*text-on-brand[^>]*>\s*Ver el catálogo\s*<\/span>/);
-    expect(main.match(/bg-brand(?=[\s"])/g)).toHaveLength(1);
+    expect(main).toMatch(/<a[^>]*btn-primary[^>]*>\s*Comprar ahora\s*<\/a>/);
+    expect(main.match(/btn-primary/g)).toHaveLength(1);
   });
 }
 

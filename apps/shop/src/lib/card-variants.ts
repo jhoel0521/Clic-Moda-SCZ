@@ -28,9 +28,14 @@ const bySize = (a: string, b: string): number => {
   return !Number.isNaN(na) && !Number.isNaN(nb) ? na - nb : a.localeCompare(b);
 };
 
+// Tres o más tallas seguidas (36, 37, 38, 39) se dicen como un tramo: "Tallas 36 a 39".
+const isRun = (sizes: string[]): boolean =>
+  sizes.length >= 3 && sizes.every((size, i) => Number(size) === Number(sizes[0]) + i);
+
 // "Tallas 36, 37, 43" hasta 4; con más, cuántas hay y entre qué números.
 function sizesText(sizes: string[]): string {
   if (sizes.length <= 1) return '';
+  if (isRun(sizes)) return `Tallas ${sizes[0] ?? ''} a ${sizes[sizes.length - 1] ?? ''}`;
   if (sizes.length <= 4) return `Tallas ${sizes.join(', ')}`;
   return `${String(sizes.length)} tallas, de ${sizes[0] ?? ''} a ${sizes[sizes.length - 1] ?? ''}`;
 }

@@ -51,3 +51,6 @@ next-env.d.ts
 
 # Llave SSH del destino externo de las copias (producción)
 deploy/offsite_key
+
+# Material local fuera de Git (catalogo real, marca, respaldos)
+/.local/

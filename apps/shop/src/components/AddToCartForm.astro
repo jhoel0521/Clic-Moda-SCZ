@@ -14,10 +14,7 @@ const { slug, sku, compact = false } = Astro.props;
   <input type="hidden" name="accion" value="agregar" />
   <input type="hidden" name="slug" value={slug} />
   <input type="hidden" name="sku" value={sku} />
-  <button
-    type="submit"
-    class="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-brand px-5 font-semibold text-on-brand"
-  >
+  <button type="submit" class="btn btn-primary w-full">
     Agregar al carrito
   </button>
 </form>

@@ -48,7 +48,7 @@ describe('GetPublicSettingsUseCase', () => {
 
     expect([result.brandName, result.color.primary, result.logo]).toEqual([
       'Vera Shoes',
-      '#c7305a',
+      '#1f2a3c',
       null,
     ]);
   });

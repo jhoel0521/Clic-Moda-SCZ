@@ -149,7 +149,7 @@ function footerReachable(get: Get): void {
 
     await expect(cards(page)).toHaveCount(96);
     await scrollToEnd(page);
-    await expect(page.locator('footer')).toBeInViewport();
+    await expect(page.getByRole('contentinfo')).toBeInViewport();
   });
 }
 

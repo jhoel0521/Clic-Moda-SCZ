@@ -4,6 +4,7 @@ import {
   CatalogUnavailableError,
   RETRY_AFTER_MS,
   createCatalogClient,
+  filtersQuery,
   listQuery,
 } from './catalog';
 
@@ -35,19 +36,34 @@ describe('listQuery', () => {
         q: 'bota',
         page: 2,
         available: true,
-        size: '38',
-        category: 'botas',
+        size: ['38', '36'],
+        color: ['negro'],
+        price: ['100-130'],
+        category: ['botas'],
       })
-    ).toBe('?page=2&category=botas&size=38&q=bota&available=true&sort=price_asc');
+    ).toBe(
+      '?page=2&category=botas&size=36&size=38&color=negro&price=100-130&q=bota&available=1&sort=price_asc'
+    );
+  });
+});
+
+describe('filtersQuery', () => {
+  it('lleva los mismos filtros que la lista, sin página, tamaño ni orden', () => {
+    expect(filtersQuery()).toBe('');
+    expect(filtersQuery({ size: ['37', '36'], color: ['negro'], available: true, q: 'a' })).toBe(
+      '?size=36&size=37&color=negro&q=a&available=1'
+    );
   });
 });
 
 describe('listQuery: pageSize', () => {
   it('lo escribe después de page y solo si no es 12', () => {
-    expect(listQuery({ page: 2, pageSize: 24, category: 'botas' })).toBe(
+    expect(listQuery({ page: 2, pageSize: 24, category: ['botas'] })).toBe(
       '?page=2&pageSize=24&category=botas'
     );
-    expect(listQuery({ page: 2, pageSize: 12, category: 'botas' })).toBe('?page=2&category=botas');
+    expect(listQuery({ page: 2, pageSize: 12, category: ['botas'] })).toBe(
+      '?page=2&category=botas'
+    );
     expect(listQuery({ pageSize: 24 })).toBe('?pageSize=24');
   });
 });
@@ -67,7 +83,7 @@ describe('caché del catálogo', () => {
     const { client, fetcher } = world();
 
     await client.list({});
-    await client.list({ category: 'botas' });
+    await client.list({ category: ['botas'] });
 
     expect(fetcher).toHaveBeenCalledTimes(2);
   });

@@ -13,7 +13,7 @@ test.afterAll(async () => {
   await seeded.cleanup();
 });
 
-const TILES = '.bento > a, .bento li';
+const TILES = '.bento > a, .bento li, [data-hero]';
 
 // La tienda guarda el catálogo 15 s: se recarga hasta ver el modelo más nuevo y las 4 categorías de la semilla.
 async function openHome(page: Page, width: number): Promise<void> {
@@ -48,7 +48,7 @@ test('SF Home on a phone: la marca ocupa la primera fila, sin desplazamiento y c
 }) => {
   await openHome(page, 360);
 
-  const brand = await boxOf(page, '.bento > a:first-child');
+  const brand = await boxOf(page, '.bento > [data-hero]');
   expect(brand.width).toBeGreaterThanOrEqual(327);
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   const heights = await page
@@ -58,12 +58,12 @@ test('SF Home on a phone: la marca ocupa la primera fila, sin desplazamiento y c
   for (const height of heights) expect(height).toBeGreaterThanOrEqual(48);
 });
 
-test('SF One primary action: «Ver el catálogo» se ve sin desplazar, mide 48 px o más y es el único con el color de acción', async ({
+test('SF One primary action: «Comprar ahora» se ve sin desplazar, mide 48 px o más y es el único con el color de acción', async ({
   page,
 }) => {
   await openHome(page, 360);
 
-  const action = await boxOf(page, 'main span:text("Ver el catálogo")');
+  const action = await boxOf(page, 'main a:text("Comprar ahora")');
   expect(action.height).toBeGreaterThanOrEqual(48);
   expect(action.bottom).toBeLessThanOrEqual(740);
   const painted = await page.evaluate(() => {
@@ -79,21 +79,18 @@ test('SF One primary action: «Ver el catálogo» se ve sin desplazar, mide 48 p
   expect(painted).toBe(1);
 });
 
-test('entre recuadros hay 12 px, a 360 px y a 1280 px', async ({ page }) => {
-  await openHome(page, 360);
-  const [brand, how] = await Promise.all([
-    boxOf(page, '.bento > :nth-child(1)'),
-    boxOf(page, '.bento > :nth-child(2)'),
-  ]);
-  expect(how.y - brand.bottom).toBeCloseTo(12, 0);
-
-  await openHome(page, 1280);
-  const [wideBrand, wideHow] = await Promise.all([
-    boxOf(page, '.bento > :nth-child(1)'),
-    boxOf(page, '.bento > :nth-child(2)'),
-  ]);
-  expect(wideHow.x - wideBrand.right).toBeCloseTo(12, 0);
-  expect(Math.abs(wideHow.y - wideBrand.y)).toBeLessThanOrEqual(1);
+test('entre el banner y lo que sigue hay 28 px (12 de la cuadrícula y 16 del grupo), a 360 px y a 1280 px', async ({
+  page,
+}) => {
+  for (const width of [360, 1280]) {
+    await openHome(page, width);
+    const [hero, next] = await Promise.all([
+      boxOf(page, '.bento > :nth-child(1)'),
+      boxOf(page, '.bento > :nth-child(2)'),
+    ]);
+    expect(next.y - hero.bottom).toBeCloseTo(28, 0);
+    expect(hero.width).toBeCloseTo(next.width, 0);
+  }
 });
 
 // Los recuadros en el orden en que el tabulador les da el foco, con su posición y su texto.
@@ -131,7 +128,7 @@ for (const width of [360, 1280]) {
     const tiles = await tabbedTiles(page);
 
     expect(tiles.length).toBeGreaterThanOrEqual(10);
-    expect(tiles[0]?.text).toContain('Ver el catálogo');
+    expect(tiles[0]?.text).toContain('Comprar ahora');
     // «Cómo comprar» es informativo: el foco no se detiene en él.
     for (const tile of tiles) expect(tile.text).not.toContain('Cómo comprar');
     expect(tiles.at(-1)?.text).toMatch(/Recojo|WhatsApp/);
@@ -142,12 +139,11 @@ for (const width of [360, 1280]) {
   });
 }
 
-test('el texto del recuadro de marca contrasta 4,5:1 o más con el velo, aun sobre una foto blanca', async ({
-  page,
-}) => {
+test('el lema del banner contrasta 4,5:1 o más con el beige del banner', async ({ page }) => {
   await openHome(page, 360);
 
-  const { back, text } = await colorsOver(page, '[data-brand-band]');
+  const { text } = await colorsOver(page, '[data-hero] p');
 
-  expect(contrastRatio(back, text)).toBeGreaterThanOrEqual(4.5);
+  // El fondo del banner es el beige de la marca (#e8e6da).
+  expect(contrastRatio([232, 230, 218], text)).toBeGreaterThanOrEqual(4.5);
 });

@@ -1,0 +1,84 @@
+---
+// Un grupo plegable de casillas del catálogo («Categoría», «Talla», «Color», «Precio»). Cada opción es una casilla real
+// con su cantidad («Negro (12)»). Las opciones en 0 se esconden salvo que estén marcadas (`hideEmpty`); las tallas en 0
+// se quedan en su sitio, apagadas. Con más de 7 opciones se ven 7 y «Ver más» (solo con JavaScript: sin él se ven todas);
+// una opción marcada nunca queda escondida. Los datos `data-*` permiten al script poner al día conteos y estados sin
+// reemplazar las casillas (así no se pierde el foco).
+import type { FilterOptionView } from '../lib/filter-view';
+import Checkbox from './ui/Checkbox.astro';
+
+interface Props {
+  /** Clave de la URL y nombre del campo (`categoria`, `talla`, `color`, `precio`). */
+  name: string;
+  title: string;
+  options: FilterOptionView[];
+  /** Prefijo de los ids (el formulario se dibuja dos veces). */
+  id: string;
+  open: boolean;
+  /** Esconde las opciones en 0 que no están marcadas (si no, quedan apagadas). */
+  hideEmpty: boolean;
+  /** Tallas: varias columnas para no alargar el grupo. */
+  columns?: boolean;
+}
+
+const VISIBLE = 7;
+const { name, title, options, id, open, hideEmpty, columns = false } = Astro.props;
+const empty = (o: FilterOptionView): boolean => o.count === 0 && !o.checked;
+const shown = options.filter((o) => !(hideEmpty && empty(o)));
+const rest = shown.filter((o, i) => i >= VISIBLE && !o.checked);
+const label = (o: FilterOptionView): string => `${o.label} (${String(o.count)})`;
+---
+
+<details open={open} data-group={name} class="group/g border-b border-line py-1">
+  <summary class="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 font-semibold [&::-webkit-details-marker]:hidden">
+    {title}
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+      class="size-5 shrink-0 text-muted transition-transform group-open/g:rotate-180"
+    >
+      <path d="m6 9 6 6 6-6"></path>
+    </svg>
+  </summary>
+  <ul class:list={['pb-2', columns ? 'grid grid-cols-2 gap-x-3' : 'flex flex-col']}>
+    {options.map((o) => {
+      const hidden = hideEmpty && empty(o);
+      const extra = rest.includes(o);
+      const dim = !hideEmpty && empty(o);
+      return (
+        <li
+          data-opt={`${name}:${o.value}`}
+          data-extra={extra ? '' : undefined}
+          hidden={hidden}
+          class:list={[dim && 'opacity-50']}
+        >
+          <Checkbox
+            id={`${id}-${name}-${o.value}`}
+            name={name}
+            value={o.value}
+            checked={o.checked}
+            disabled={dim}
+            label={label(o)}
+            swatch={o.swatch}
+            class="min-h-11"
+          />
+        </li>
+      );
+    })}
+  </ul>
+  {rest.length > 0 && (
+    <button
+      type="button"
+      data-more
+      aria-expanded="false"
+      class="js-only mb-2 inline-flex min-h-11 items-center px-1 font-semibold text-brand-dark underline"
+    >
+      Ver más ({rest.length})
+    </button>
+  )}
+</details>

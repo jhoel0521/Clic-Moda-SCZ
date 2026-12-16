@@ -137,7 +137,7 @@ test('sin sesión, /pedidos lleva a iniciar sesión y después vuelve a /pedidos
   await expect(page).toHaveURL(/\/login\?next=%2Fpedidos/);
   await page.waitForLoadState('networkidle');
   await page.getByLabel('Correo').fill('atencion@flows.local');
-  await page.getByLabel('Contraseña').fill('FlowsTestPassword1');
+  await page.getByLabel('Contraseña', { exact: true }).fill('FlowsTestPassword1');
   await page.getByRole('button', { name: 'Entrar' }).click();
 
   await expect(page).toHaveURL(/\/pedidos$/);

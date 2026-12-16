@@ -73,6 +73,12 @@ const withLightness = (hex: string, lightness: number): string => {
 // Mezcla con blanco (amount 0 = color, 1 = blanco).
 const tint = (hex: string, amount: number): string => toHex(toRgb(hex).map((v) => v + (255 - v) * amount) as Rgb);
 
+// Beige cálido de la marca (el del banner, aclarado): el color suave se acerca a él para combinar con el marfil de la
+// página en vez de quedar en un gris frío cuando el primario es oscuro.
+const WARM_SOFT: Rgb = [0xef, 0xeb, 0xdf];
+const warmSoft = (hex: string): string =>
+  toHex(toRgb(tint(hex, 0.92)).map((v, i) => (v + (WARM_SOFT[i] ?? v)) / 2) as Rgb);
+
 export function derivePalette(primary: string): Palette {
   const base = primary.toLowerCase();
   const l = toHsl(base)[2];
@@ -80,7 +86,7 @@ export function derivePalette(primary: string): Palette {
     primary: base,
     dark: withLightness(base, l - 0.1),
     light: withLightness(base, l + 0.15),
-    soft: tint(base, 0.92),
+    soft: warmSoft(base),
     onPrimary: WHITE,
   };
 }

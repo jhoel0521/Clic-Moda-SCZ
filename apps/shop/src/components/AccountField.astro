@@ -1,4 +1,7 @@
 ---
+import Input from './ui/Input.astro';
+import PasswordInput from './ui/PasswordInput.astro';
+
 interface Props {
   id: string;
   name: string;
@@ -29,28 +32,27 @@ const {
   error,
 } = Astro.props;
 const describedBy = [help ? `${id}-ayuda` : null, error ? `${id}-error` : null].filter(Boolean);
-const spellcheck = type === 'email' || type === 'password' ? 'false' : undefined;
+const spellcheck = type === 'email' || type === 'password' ? ('false' as const) : undefined;
+const attrs = {
+  id,
+  name,
+  value,
+  autocomplete,
+  inputmode,
+  maxlength,
+  minlength,
+  required,
+  spellcheck,
+  'aria-invalid': error ? ('true' as const) : undefined,
+  'aria-describedby': describedBy.length ? describedBy.join(' ') : undefined,
+};
 ---
 
 <div class="flex flex-col gap-1.5">
   <label for={id} class="text-sm font-semibold">
     {label}
   </label>
-  <input
-    id={id}
-    name={name}
-    type={type}
-    value={value}
-    autocomplete={autocomplete}
-    inputmode={inputmode}
-    maxlength={maxlength}
-    minlength={minlength}
-    required={required}
-    spellcheck={spellcheck}
-    aria-invalid={error ? 'true' : undefined}
-    aria-describedby={describedBy.length ? describedBy.join(' ') : undefined}
-    class="min-h-12 w-full rounded-xl border border-neutral-500 bg-white px-3 text-base"
-  />
+  {type === 'password' ? <PasswordInput {...attrs} /> : <Input {...attrs} type={type} />}
   {help && (
     <p id={`${id}-ayuda`} class="text-sm text-muted">
       {help}

@@ -58,7 +58,14 @@ export interface RecordedRequest {
   body: unknown;
 }
 
-export const EMPTY_FILTERS: Filters = { categories: [], sizes: [] };
+export const EMPTY_FILTERS: Filters = {
+  total: 0,
+  categories: [],
+  sizes: [],
+  colors: [],
+  prices: [],
+  availableCount: 0,
+};
 
 export function stubApi(world: ApiWorld): RecordedRequest[] {
   settingsStore.reset();

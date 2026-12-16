@@ -30,8 +30,7 @@ const DATE = new Intl.DateTimeFormat('es-BO', {
   month: 'short',
   year: 'numeric',
 });
-const button =
-  'inline-flex min-h-12 items-center justify-center rounded-xl bg-brand px-5 font-semibold text-on-brand';
+const button = 'btn btn-primary';
 ---
 
 <AccountLayout title="Mis pedidos" path="/cuenta/pedidos">
@@ -39,7 +38,7 @@ const button =
     <AccountUnavailable path="/cuenta/pedidos" />
   ) : (
     <>
-      <h1 class="text-3xl font-bold text-brand-dark">Mis pedidos</h1>
+      <h1 class="text-3xl font-normal text-brand-dark">Mis pedidos</h1>
       {data.items.length === 0 ? (
         <section class="mt-6 flex max-w-md flex-col items-start gap-4">
           <p class="text-lg">Todavía no tienes pedidos.</p>

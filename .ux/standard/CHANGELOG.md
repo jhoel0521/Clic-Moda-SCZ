@@ -2,6 +2,13 @@
 
 The version of the standard increases with every change to `.ux/standard/`. Reports record the version they were made against.
 
+## [0.5.0] — 2026-12-16
+- **Marca definitiva:** paleta nueva del dueño, azul noche `#1F2A3C` (acción y texto), bronce `#8A5A2B` (enlace, foco, acento), bronce claro `#C9995F` (solo sobre azul noche) y beige `#E8E6DA` (seleccionado), con fondo marfil `#FAFAF7`. Reemplaza al rosa `#C7305A`/`#E63F6E`, a sus degradados y al violeta. `brand.md` explica cómo se distinguen acción, enlace, seleccionado, foco, aviso y peligro. La advertencia pasa a `#B45309`. Logo VS vectorizado (`brand/`: monograma, vertical y horizontal claro y oscuro, nombre, íconos, favicons), con reglas de uso en `brand.md` (versión por fondo, espacio libre, tamaño mínimo, qué no hacer; el título del banner es un dibujo). Letra de títulos: Gilda Display (paquete `@fontsource/gilda-display`), solo en la entrada y en el título de página desde 24 px. Fondos finales: `#FAF9F5` de trabajo, `#FFFFFF` tarjetas, tablas y campos, `#E8E6DA` solo franjas de marca; seleccionado `#E3E7EE`; borde `#7A8394`; texto atenuado `#566073`; éxito `#166534`; hover `#344662`. El foco lleva 2 px de separación. Se retiran el tacón, la lámina rosa y sus íconos (quedan en el historial).
+- `brand.md`: letra (Inter variable local, tokens `font-sans` y `font-title`), escala, familia de íconos (Lucide en línea), fotos y temas (solo claro).
+- `tokens.json`: nueva paleta, sombras (`control`, `card`, `brand`, `popover`, ahora en azul noche), `font-family.title`, tokens `link`, `focus`, `tint`, `brand-light` y fondos suaves de estado, con 22 pares de contraste verificados.
+- Nuevo `components.md`: cuándo usar cada pieza del panel, variantes, tamaños, estados, espacios, radios y sombras.
+- Requested by: dueño (change `panel-ui-kit`; marca definitiva) · Reason: marcadores sin completar, piezas sin documentar y marca nueva.
+
 ## [0.4.0] — 2026-12-16
 - Marca real: la tienda se llama Vera Shoes. `brand.md` documenta el nombre, el concepto del ícono y el uso del logo; `brand/` guarda el ícono, el ícono de aplicación, el de perfil, el logo horizontal claro y oscuro, la versión de un color y la lámina original. No cambia colores ni tokens (los códigos de la lámina ya eran los de `tokens.json`).
 - Requested by: dueño del negocio (lámina de marca; change `vera-shoes-brand`) · Reason: el nombre «Clic Moda SC» era el del proyecto y el favicon era el de Astro.

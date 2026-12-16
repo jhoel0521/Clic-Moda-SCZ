@@ -194,6 +194,9 @@ importers:
       '@astrojs/node':
         specifier: 11.1.11
         version: 11.1.11(astro@7.4.8(@types/node@26.6.6)(jiti@2.7.0)(yaml@2.9.1))
+      '@fontsource/gilda-display':
+        specifier: 5.3.1
+        version: 5.3.1
       '@tailwindcss/vite':
         specifier: 4.3.5
         version: 4.3.5(vite@8.3.7(@types/node@26.6.6)(jiti@2.7.0)(yaml@2.9.1))
@@ -538,6 +541,9 @@ packages:
   '@eslint/plugin-kit@0.7.3':
     resolution: {integrity: sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
+
+  '@fontsource/gilda-display@5.3.1':
+    resolution: {integrity: sha512-AyJWf1lGsoE7Q7A+3YS7/xRg7gCdHkrvgn6MYMisVDFbpevnFE/nclkCqsMeXtgpgCw57/oX7L+40Uw+AEkQ2w==}
 
   '@formatjs/fast-memoize@3.1.8':
     resolution: {integrity: sha512-Y9YFFfeBDkAWmLWD3LVNHbHlyELsP2lYRNoY6+QhtPh1/ujCiX5QYBzAqe0cWdkCxKVezHLt0qjWz1veEUV7UA==}
@@ -3102,6 +3108,8 @@ snapshots:
     dependencies:
       '@eslint/core': 1.2.1
       levn: 0.4.1
+
+  '@fontsource/gilda-display@5.3.1': {}
 
   '@formatjs/fast-memoize@3.1.8': {}
 

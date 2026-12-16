@@ -1,5 +1,6 @@
 ---
 import { NAV_LINKS } from '../lib/nav';
+import { usesFixedLogo } from '../lib/brand';
 import type { StoreSettings } from '../lib/settings';
 import { displayWhatsapp, hasWhatsapp, whatsappLink } from '../lib/whatsapp';
 import SocialIcon from './SocialIcon.astro';
@@ -13,7 +14,7 @@ interface Props {
 }
 
 const { settings, reserve = 'nav', contact: showContact = true } = Astro.props;
-const { brandName, tagline, contact, social } = settings;
+const { brandName, tagline, contact, social, logo } = settings;
 const networks = (
   [
     ['instagram', 'Instagram', social.instagram],
@@ -36,13 +37,23 @@ const RESERVE = {
 } as const;
 ---
 
-<footer class:list={['mt-16 w-full bg-neutral-950 text-neutral-400', RESERVE[reserve]]}>
+<footer class:list={['mt-16 w-full bg-ink text-neutral-300', RESERVE[reserve]]}>
   <div class="mx-auto w-full max-w-[1200px] px-4 py-12 md:px-8">
     <div class="grid grid-cols-1 gap-10 md:grid-cols-[1.4fr_1fr_1.4fr]">
       <div class="flex flex-col gap-3">
-        <span class="text-2xl font-black tracking-tighter text-white">
-          {brandName.toUpperCase()}
-        </span>
+        {usesFixedLogo(brandName, logo) ? (
+          <img
+            src="/brand/logo-horizontal-oscuro.svg"
+            alt={brandName}
+            width="879"
+            height="293"
+            class="h-16 w-auto self-start"
+          />
+        ) : (
+          <span class="text-2xl font-black tracking-tighter text-white">
+            {brandName.toUpperCase()}
+          </span>
+        )}
         {tagline && <p class="max-w-xs text-sm leading-relaxed wrap-anywhere">{tagline}</p>}
       </div>
       <nav aria-label="Descubrir" class="hidden flex-col gap-2 md:flex">

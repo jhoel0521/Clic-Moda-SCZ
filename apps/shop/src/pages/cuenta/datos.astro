@@ -59,7 +59,7 @@ const phoneHelp =
     <AccountUnavailable path="/cuenta/datos" />
   ) : (
     <>
-      <h1 class="text-3xl font-bold text-brand-dark">Mis datos</h1>
+      <h1 class="text-3xl font-normal text-brand-dark">Mis datos</h1>
       <div class="mt-6 flex max-w-md flex-col gap-6">
         <form method="post" action="/cuenta/datos" class={card} aria-labelledby="datos-titulo">
           <h2 id="datos-titulo" class="text-xl font-bold">
@@ -102,10 +102,7 @@ const phoneHelp =
             help={phoneHelp}
             error={dataErrors.phone}
           />
-          <button
-            type="submit"
-            class="min-h-12 rounded-xl bg-brand px-5 font-semibold text-on-brand"
-          >
+          <button type="submit" class="btn btn-primary">
             Guardar
           </button>
         </form>
@@ -145,10 +142,7 @@ const phoneHelp =
               help="De 8 a 128 caracteres."
               error={passwordErrors.next}
             />
-            <button
-              type="submit"
-              class="min-h-12 rounded-xl border border-neutral-500 bg-white px-5 font-semibold text-ink"
-            >
+            <button type="submit" class="btn btn-secondary">
               Cambiar contraseña
             </button>
           </form>

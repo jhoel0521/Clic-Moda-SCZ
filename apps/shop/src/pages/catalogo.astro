@@ -2,13 +2,18 @@
 import CatalogChunk from '../components/CatalogChunk.astro';
 import CatalogFilters from '../components/CatalogFilters.astro';
 import CatalogMore from '../components/CatalogMore.astro';
+import CatalogToolbar from '../components/CatalogToolbar.astro';
 import StoreLayout from '../layouts/StoreLayout.astro';
 import { CatalogUnavailableError, catalog, type CatalogPage, type Filters } from '../lib/catalog';
 import {
   activeChips,
+  activeCount,
   catalogHref,
+  clearedFilters,
+  hasMultipleValues,
   parseCatalogState,
   totalPages,
+  toFilterParams,
   toListParams,
   withFilter,
 } from '../lib/catalog-url';
@@ -19,13 +24,22 @@ const { brandName } = await getSettings();
 let result: CatalogPage | null = null;
 let filters: Filters | null = null;
 try {
-  [result, filters] = await Promise.all([catalog.list(toListParams(state)), catalog.filters()]);
+  [result, filters] = await Promise.all([
+    catalog.list(toListParams(state)),
+    catalog.filters(toFilterParams(state)),
+  ]);
 } catch (error) {
   if (!(error instanceof CatalogUnavailableError)) throw error;
   Astro.response.status = 503;
 }
 const pages = result ? totalPages(result.total, result.pageSize) : 1;
 const chips = result && filters ? activeChips(state, filters) : [];
+const active = activeCount(state);
+const clearHref = catalogHref(clearedFilters(state));
+// Una página con varias opciones de un mismo grupo repite resultados de otras: se ve, pero no se indexa.
+const noindex = hasMultipleValues(state);
+if (noindex) Astro.response.headers.set('X-Robots-Tag', 'noindex, follow');
+const totalText = (n: number): string => (n === 1 ? '1 producto' : `${String(n)} productos`);
 const prevHref = state.page > 1 ? catalogHref(withFilter(state, { page: state.page - 1 })) : null;
 const nextState = state.page < pages ? withFilter(state, { page: state.page + 1 }) : null;
 const nextHref = nextState ? catalogHref(nextState) : null;
@@ -41,83 +55,105 @@ const path = state.page > 1 ? `/catalogo?pagina=${state.page}` : '/catalogo';
   <Fragment slot="head">
     {prevHref && <link rel="prev" href={prevHref} />}
     {nextHref && <link rel="next" href={nextHref} />}
+    {noindex && <meta name="robots" content="noindex, follow" />}
   </Fragment>
-  <h1 class="text-3xl font-bold text-brand-dark">Catálogo</h1>
+  <h1 class="text-3xl font-normal text-brand-dark">Catálogo</h1>
   {!result || !filters ? (
     <div role="alert" class="mt-6 rounded-2xl border border-line p-6">
       <p class="font-semibold">No pudimos cargar el catálogo por ahora.</p>
       <p class="mt-1 text-muted">Es algo momentáneo. Intenta de nuevo en un minuto.</p>
-      <a
-        href={Astro.url.pathname + Astro.url.search}
-        class="mt-4 inline-flex min-h-12 items-center rounded-xl bg-brand px-5 font-semibold text-on-brand"
-      >
+      <a href={Astro.url.pathname + Astro.url.search} class="mt-4 btn btn-primary">
         Reintentar
       </a>
     </div>
   ) : (
-    <div class="mt-6 grid gap-6 md:grid-cols-[14rem_minmax(0,1fr)] md:gap-8">
-      <div class="flex flex-col gap-3 md:contents">
-        <CatalogFilters state={state} filters={filters} active={chips.length} />
-      </div>
-      <section aria-label="Productos">
-        <p id="catalogo" class="scroll-mt-20 text-sm text-muted">
-          {result.total === 1 ? '1 producto' : `${result.total} productos`}
-        </p>
-        {prevHref && state.page > 1 && (
-          <a
-            href={prevHref}
-            data-earlier
-            class="mt-2 inline-flex min-h-12 items-center font-semibold text-brand-dark underline"
-          >
-            Ver modelos anteriores
-          </a>
-        )}
-        {chips.length > 0 && (
-          <ul class="mt-2 flex flex-wrap gap-2" aria-label="Filtros activos">
-            {chips.map((chip) => (
+    <div class="mt-6 grid gap-4 md:grid-cols-[16rem_minmax(0,1fr)] md:gap-8">
+      <CatalogFilters state={state} filters={filters} active={active} />
+      <section aria-label="Productos" class="flex min-w-0 flex-col gap-4">
+        <CatalogToolbar state={state} active={active} />
+        <p role="status" class="sr-only" data-live-total></p>
+        <div
+          data-live-error
+          hidden
+          role="alert"
+          class="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-white p-4"
+        >
+          <p class="font-semibold">No pudimos actualizar los resultados.</p>
+          <button type="button" data-retry-filters class="btn btn-secondary">
+            Reintentar
+          </button>
+        </div>
+        <div data-results data-live data-total-text={totalText(result.total)}>
+          <p id="catalogo" class="scroll-mt-32 text-sm text-muted">
+            {totalText(result.total)}
+          </p>
+          {prevHref && state.page > 1 && (
+            <a
+              href={prevHref}
+              data-earlier
+              class="mt-2 inline-flex min-h-12 items-center font-semibold text-brand-dark underline"
+            >
+              Ver modelos anteriores
+            </a>
+          )}
+          {chips.length > 0 && (
+            <ul class="mt-2 flex flex-wrap items-center gap-2" aria-label="Filtros activos">
+              {chips.map((chip) => (
+                <li>
+                  <a
+                    href={chip.href}
+                    aria-label={`Quitar el filtro ${chip.label}`}
+                    class="inline-flex min-h-11 items-center gap-2 rounded-full bg-brand-soft px-4 text-sm font-semibold text-brand-dark"
+                  >
+                    {chip.label}
+                    <span aria-hidden="true">✕</span>
+                  </a>
+                </li>
+              ))}
               <li>
                 <a
-                  href={chip.href}
-                  aria-label={`Quitar el filtro ${chip.label}`}
-                  class="inline-flex min-h-11 items-center gap-2 rounded-full bg-brand-soft px-4 text-sm font-semibold text-brand-dark"
+                  href={clearHref}
+                  data-clear-filters
+                  class="inline-flex min-h-11 items-center px-2 text-sm font-semibold text-brand-dark underline"
                 >
-                  {chip.label}
-                  <span aria-hidden="true">✕</span>
+                  Quitar todo
                 </a>
               </li>
-            ))}
-          </ul>
-        )}
-        {result.items.length === 0 ? (
-          <div class="mt-6 rounded-2xl border border-line p-6">
-            <p class="font-semibold">No encontramos productos con esos filtros.</p>
-            <a
-              href="/catalogo"
-              class="mt-4 inline-flex min-h-12 items-center rounded-xl border-2 border-brand-dark px-5 font-semibold text-brand-dark"
-            >
-              Quitar los filtros
-            </a>
-          </div>
-        ) : (
-          <>
-            <div class="mt-4">
-              <CatalogChunk
-                items={result.items}
-                total={result.total}
-                next={nextState}
-                first={true}
-              />
+            </ul>
+          )}
+          {result.items.length === 0 ? (
+            <div class="mt-6 rounded-2xl border border-line p-6">
+              <p class="font-semibold">No encontramos productos con esos filtros.</p>
+              <a href={clearHref} data-clear-filters class="mt-4 btn btn-outline">
+                Quitar los filtros
+              </a>
             </div>
-            <CatalogMore
-              page={state.page}
-              pages={pages}
-              prevHref={prevHref}
-              nextHref={nextHref}
-              filtered={chips.length > 0}
-            />
-          </>
-        )}
+          ) : (
+            <>
+              <div class="mt-4">
+                <CatalogChunk
+                  items={result.items}
+                  total={result.total}
+                  next={nextState}
+                  first={true}
+                />
+              </div>
+              <CatalogMore
+                page={state.page}
+                pages={pages}
+                prevHref={prevHref}
+                nextHref={nextHref}
+                filtered={active > 0}
+              />
+            </>
+          )}
+        </div>
       </section>
     </div>
   )}
 </StoreLayout>
+
+<script>
+  import { initCatalogFilters } from '../scripts/catalog-filters';
+  initCatalogFilters();
+</script>

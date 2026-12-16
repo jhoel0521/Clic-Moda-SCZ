@@ -301,7 +301,11 @@ describe('Catálogo público: opciones de filtro', () => {
       { name: 'Botas', slug: 'botas', count: 2 },
       { name: 'Tacos', slug: 'tacos', count: 1 },
     ]);
-    expect(res.body.sizes).toEqual(['36', '38', '39']);
+    expect(res.body.sizes).toEqual([
+      { size: '36', count: 1 },
+      { size: '38', count: 2 },
+      { size: '39', count: 1 },
+    ]);
   });
 });
 

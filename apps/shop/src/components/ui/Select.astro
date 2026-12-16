@@ -1,0 +1,100 @@
+---
+// Desplegable con el aspecto de shadcn/ui y los colores de la marca. Mejora progresiva sobre un `<select>`:
+//  - sin JavaScript se ve y funciona el `<select>` nativo (mismo campo, mismo formulario GET);
+//  - con JavaScript (clase `js` del layout) se ve un botón con su lista propia, que sigue el patrón «select-only
+//    combobox» de la WAI-ARIA y escribe el valor en el mismo `<select>`, que es el que viaja en el formulario.
+import { control } from './styles';
+
+interface Props {
+  id: string;
+  name: string;
+  label: string;
+  options: { value: string; label: string }[];
+  value: string;
+  /** Clases de la etiqueta (p. ej. ocultarla a la vista pero no a los lectores). */
+  labelClass?: string;
+}
+
+const { id, name, label, options, value, labelClass = '' } = Astro.props;
+const chevron =
+  'pointer-events-none size-5 shrink-0 text-muted transition-transform group-aria-expanded:rotate-180';
+---
+
+<div class="flex flex-col gap-1.5" data-select>
+  <label id={`${id}-label`} for={id} class:list={['text-sm font-semibold', labelClass]}>
+    {label}
+  </label>
+  <select id={id} name={name} class:list={['ui-select-native w-full', control]}>
+    {options.map((o) => (
+      <option value={o.value} selected={o.value === value}>
+        {o.label}
+      </option>
+    ))}
+  </select>
+  <div class="ui-select-ui relative">
+    <button
+      type="button"
+      id={`${id}-trigger`}
+      role="combobox"
+      aria-haspopup="listbox"
+      aria-expanded="false"
+      aria-controls={`${id}-list`}
+      aria-labelledby={`${id}-label ${id}-value`}
+      data-trigger
+      class:list={['group flex w-full items-center justify-between gap-2 text-left', control]}
+    >
+      <span id={`${id}-value`} data-value class="truncate">
+        {options.find((o) => o.value === value)?.label ?? options[0]?.label}
+      </span>
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+        class={chevron}
+      >
+        <path d="m6 9 6 6 6-6"></path>
+      </svg>
+    </button>
+    <ul
+      id={`${id}-list`}
+      role="listbox"
+      aria-labelledby={`${id}-label`}
+      data-list
+      hidden
+      class="absolute inset-x-0 z-20 mt-1 max-h-64 overflow-y-auto rounded-xl border border-line bg-white p-1 shadow-lg data-[up]:bottom-full data-[up]:mb-1 data-[up]:mt-0"
+    >
+      {options.map((o, i) => (
+        <li
+          id={`${id}-opt-${i}`}
+          role="option"
+          data-value={o.value}
+          aria-selected={o.value === value ? 'true' : 'false'}
+          class="group/option flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-lg px-3 text-base data-[active]:bg-brand-soft aria-selected:font-semibold aria-selected:text-brand-dark"
+        >
+          <span>{o.label}</span>
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="3"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+            class="size-4 shrink-0 opacity-0 group-aria-selected/option:opacity-100"
+          >
+            <polyline points="20 6 9 17 4 12"></polyline>
+          </svg>
+        </li>
+      ))}
+    </ul>
+  </div>
+</div>
+
+<script>
+  import { enhanceSelects } from '../../scripts/select';
+  enhanceSelects();
+</script>

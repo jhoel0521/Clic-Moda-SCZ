@@ -23,9 +23,12 @@ const { photo } = product;
 const view = cardView(product.variants);
 const path = productPath(product.slug);
 const href = view && !view.soldOut ? variantPath(product.slug, view.featured) : path;
-// Qué combinación se está viendo: "Rojo · Talla 36".
+// Con varios colores la foto es la de uno solo: el resumen ("3 colores · Tallas 36 a 39") lo dice todo y no se
+// nombra un color suelto. Con un solo color se ve cuál es: "Rojo · Talla 36".
+const manyColors =
+  new Set(product.variants.map((variant) => variant.color).filter(Boolean)).size > 1;
 const scope =
-  view && !view.soldOut
+  view && !view.soldOut && !manyColors
     ? [view.featured.color, `Talla ${view.featured.size}`].filter(Boolean).join(' · ')
     : '';
 
@@ -49,9 +52,12 @@ const categoryClass = fixed ? 'h-4 truncate' : '';
 const nameClass = fixed ? 'h-11' : '';
 const detail = 'line-clamp-1 h-5 text-sm leading-5 text-muted';
 const firstLine = scope || (view ? '' : formatBs(product.price));
+const freeLine = fixed && manyColors && Boolean(view && !view.soldOut);
+// El resumen puede ocupar el lugar de la línea que no se usa y partirse en dos líneas, sin puntos suspensivos.
+const summaryClass = freeLine ? 'text-sm leading-5 text-muted' : detail;
 ---
 
-<Tag class="group relative flex flex-col rounded-3xl bg-white p-1.5 shadow-[0_20px_30px_-22px_rgba(36,21,28,0.35)] ring-1 ring-black/5 transition duration-300 hover:-translate-y-0.5 hover:shadow-[0_28px_36px_-22px_rgba(36,21,28,0.4)] motion-reduce:transition-none motion-reduce:hover:translate-y-0">
+<Tag class="group relative flex flex-col rounded-3xl bg-white p-1.5 shadow-tile ring-1 ring-black/5 transition duration-300 hover:-translate-y-0.5 hover:shadow-tile-lift motion-reduce:transition-none motion-reduce:hover:translate-y-0">
   <div class="relative">
     <a href={href} class="block rounded-2xl rounded-tr-[3rem]" tabindex="-1" aria-hidden="true">
       <div class={`${box} overflow-hidden rounded-2xl rounded-tr-[3rem] bg-brand-soft`}>
@@ -79,7 +85,7 @@ const firstLine = scope || (view ? '' : formatBs(product.price));
       <AvailabilityBadge availability={product.availability} quiet={true} />
     </span>
     {view && (
-      <p class="absolute -bottom-4 right-3 rounded-2xl rounded-br-3xl bg-white px-3 py-1.5 text-base font-extrabold leading-none text-brand-dark shadow-[0_6px_18px_rgba(36,21,28,0.18)]">
+      <p class="absolute -bottom-4 right-3 rounded-2xl rounded-br-3xl bg-white px-3 py-1.5 text-base font-extrabold leading-none text-brand-dark shadow-chip">
         {formatBs(view.featured.price)}
       </p>
     )}
@@ -95,8 +101,8 @@ const firstLine = scope || (view ? '' : formatBs(product.price));
     </h3>
     {fixed ? (
       <>
-        <p class={detail}>{firstLine}</p>
-        <p class={detail}>{view?.summary}</p>
+        {!freeLine && <p class={detail}>{firstLine}</p>}
+        <p class={summaryClass}>{view?.summary}</p>
       </>
     ) : (
       <>
