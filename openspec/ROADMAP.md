@@ -43,22 +43,24 @@ También se puede escribir directo al chat sin pasar por la tienda. Hasta la eta
 
 ## Avance
 
-Actualizado el 2026-12-08.
+Actualizado el 2026-12-15.
+
+«Construido y probado en local» quiere decir: el código y sus pruebas están escritos y pasaron en la máquina de desarrollo, sin commitear por change ni archivar. Nada está publicado ni en producción.
 
 | Etapa | Change | Qué entrega | Estado |
 |---|---|---|---|
 | Hecho | `roadmap-realignment` | Orden y specs | Archivado el 2026-12-01 |
 | Hecho | `orders-reservations` | Reservas, pedidos, clientas por teléfono y código del carrito | Archivado el 2026-12-02 |
-| 1. La línea de venta con personas | `web-order-flow` | Pasos 1 a 6: carrito, confirmar, código del pedido, pagar por WhatsApp, «Pedidos» en el panel | Planificado y revisado (ronda 1, correcciones aplicadas). Falta aplicarlo |
-| 1 | `paid-order-hold` | Un pedido con el pago anotado retiene su par y no vence | Sin proponer |
-| 1 | `customer-accounts` | Cuentas de clienta con correo o Google, perfil con WhatsApp validado a mano, historial, lista de deseos, carrito guardado, página de privacidad | Planificado y revisado (ronda 1, correcciones aplicadas). Se aplica después de archivar `web-order-flow` |
-| 1 | `order-delivery` | Paso 7: preparar, despachar y entregar; dirección de entrega; pantalla de Despacho | Sin proponer |
-| 2. Abrir la tienda al público | `production-deploy` | Servidor, dominio, HTTPS, copias, guía de operación, pantalla de permiso de Google | Sin proponer |
-| 2 | `privacy-retention` | Plazo y borrado de los datos de quien nunca pagó y de las cuentas sin uso | Sin proponer |
-| 3. La tienda como la demo | `shop-storefront-v2` | Portada en bento y catálogo en masonry | Sin proponer |
-| 4. Automatizar con WhatsApp | `whatsapp-channel` | Puerto del canal, simulador, conversaciones, pausa | Sin proponer |
-| 4 | `sales-agent` | Agente que automatiza los pasos 4 a 6, validador, límites, evaluación | Sin proponer |
-| 4 | `admin-orders-crm` | Tablero de casos, «en cobro», pantalla de clientas, cola de aprobación | Sin proponer |
+| 1. La línea de venta con personas | `web-order-flow` | Pasos 1 a 6: carrito, confirmar, código del pedido, pagar por WhatsApp, «Pedidos» en el panel | Construido y probado en local (2026-12-15). Falta la corrida final de `pnpm check:full` y las medidas en navegador de `/pedido/<id>` y del detalle del producto. Su criterio de aceptación en producción espera a `production-deploy` |
+| 1 | `paid-order-hold` | Un pedido con el pago anotado retiene su par y no vence | Construido y probado en local (2026-12-15). Falta la corrida final de `pnpm check:full` |
+| 1 | `customer-accounts` | Cuentas de clienta con correo o Google, perfil con WhatsApp validado a mano, historial, lista de deseos, carrito guardado, página de privacidad | Construido y probado en local (2026-12-15), con un emisor de Google de prueba. Falta la corrida final de `pnpm check:full` y las medidas en navegador de las páginas de cuenta. Entrar con Google de verdad espera la cuenta de Google |
+| 1 | `order-delivery` | Paso 7: preparar, despachar y entregar; dirección de entrega; pantalla de Despacho | Construido y probado en local (2026-12-15). Falta la corrida final de `pnpm check:full` |
+| 2. Abrir la tienda al público | `production-deploy` | Servidor, dominio, HTTPS, copias, guía de operación, pantalla de permiso de Google | Construido y ensayado en local (2026-12-15), en Docker Desktop. No hay servidor: falta el servidor y el dominio de los socios y la cuenta de Google. Todo el grupo 6 (instalación, copias, enlaces, Google y criterio de aceptación en producción) espera eso |
+| 2 | `privacy-retention` | Plazo y borrado de los datos de quien nunca pagó y de las cuentas sin uso | Construido y probado en local (2026-12-15). El borrado viene en simulación. Falta la corrida final de `pnpm check:full` y que los socios confirmen el plazo (valor inicial 90 días) |
+| 3. La tienda como la demo | `shop-storefront-v2` | Portada en bento y catálogo en masonry | Construido y probado en local (2026-12-15). Lighthouse móvil en la máquina de desarrollo: rendimiento 100, accesibilidad 98 o 100, SEO 100, LCP de 1,45 a 1,6 s y CLS 0 en `/catalogo`, `/p/stiletto-luna` y `/`. Falta la corrida final de `pnpm check:full` |
+| 4. Automatizar con WhatsApp | `whatsapp-channel` | Puerto del canal, simulador, conversaciones, pausa | Construido y probado en local con el simulador (2026-12-15). Falta elegir la conexión de WhatsApp y construir el adaptador real, y la corrida final de `pnpm check:full` |
+| 4 | `sales-agent` | Agente que automatiza los pasos 4 a 6, validador, límites, evaluación | Aplicado sin la medición con DeepSeek: construido y probado en local con el modelo guionado (2026-12-15). Validador: la primera medida a ciegas, con 20 casos escritos por otra persona, frenó 19 de 20 respuestas falsas y dejó pasar 19 de 20 correctas; después de corregir dio 40 de 40 y 40 de 40, ya sin ser a ciegas. Falta la clave de DeepSeek, los textos del negocio, definir autónomo o copiloto y la corrida final de `pnpm check:full` |
+| 4 | `admin-orders-crm` | Tablero de casos, «en cobro», pantalla de clientas, cola de aprobación | Construido y probado en local con el simulador (2026-12-15). Falta la corrida final de `pnpm check:full`. Congelamiento de la reserva: queda el valor inicial en uso hasta que los socios decidan |
 | 4 | Segunda fase de las cuentas (sin nombre de change todavía) | Registrarse por WhatsApp y validar el número de forma automática | Sin proponer |
 | Después | `growth-seo-analytics` | Analytics, SEO adicional y asistentes de IA | Sin proponer |
 
@@ -231,7 +233,7 @@ Analytics con la compra enviada desde el servidor, Search Console, perfil de neg
 - Un pago sobre una reserva vencida nunca deja el disponible en negativo: si el par sigue libre el pedido vuelve a apartado con el aviso de confirmar otra vez y, si no, una persona ofrece otro par o devuelve el dinero.
 - Solo una persona congela el vencimiento, al tomar el caso o al marcar «comprobante recibido», con un tope de 24 horas. Un adjunto en un chat con un par apartado da una sola prórroga de 30 minutos. Las dos cosas llegan con `admin-orders-crm`.
 - **Un pedido pagado no vence y su par no se revende** (dueño, 2026-12-02). Lo que se registró como pagado se entrega o se devuelve el dinero (dueño, 2026-12-08).
-- **Excepción temporal.** Hasta que se aplique `paid-order-hold`, si la venta de un pedido con el pago anotado no llega a aplicarse (aviso perdido o reintentos agotados), el pedido pasa a `EXPIRED` y el par vuelve a la venta. «Pedidos» lo marca con un aviso destacado y su procedimiento. Ninguna clienta real paga antes de `paid-order-hold`.
+- **Excepción temporal.** `paid-order-hold` está construido y probado en local desde el 2026-12-15, pero sin archivar ni publicado. Hasta que se aplique, si la venta de un pedido con el pago anotado no llega a aplicarse (aviso perdido o reintentos agotados), el pedido pasa a `EXPIRED` y el par vuelve a la venta. «Pedidos» lo marca con un aviso destacado y su procedimiento. Ninguna clienta real paga antes de `paid-order-hold`.
 
 ### Código del pedido
 
@@ -326,13 +328,16 @@ En modo copiloto el agente no envía nada por su cuenta: escribe un borrador y u
 - El catálogo que comparten tiene 8 meses de atraso.
 - El desarrollador es socio del negocio. Por eso la evaluación del agente la revisa también otra persona.
 
-## Estado de lo construido al 2026-12-08
+## Estado de lo construido al 2026-12-15
 
+- **Resumen del 2026-12-15:** los diez changes de las etapas 1 a 4 están construidos y probados en local (la API con sus pruebas contra Postgres, el panel y la tienda con sus pruebas de navegador, Lighthouse y `check:proxy`). Ninguno está archivado, commiteado por change ni publicado, y `production-deploy` solo se ensayó en Docker Desktop. Faltan, y no dependen del código: el servidor y el dominio, la cuenta de Google, la clave de DeepSeek con los textos del negocio y la definición de autónomo o copiloto, y la elección de la conexión de WhatsApp. Tampoco se probó con lectores de pantalla, teléfonos ni WhatsApp reales.
+- **Lo que había al 2026-12-08, antes de esas piezas.**
 - **API (NestJS, hexagonal):** inicio de sesión del personal con roles (Gerente, Despacho, Atención); categorías, modelos con variantes de color y talla, precio por variante y fotos; inventario con cola de comandos atómica, tipos de movimiento y eventos de dominio con entregas y reintentos; imágenes con formatos para compartir; configuración de marca y contacto. Desde `orders-reservations`: reservas en la misma cola con un barrido que las vence, pedidos con sus siete estados y confirmación de pago, registro de la clienta por su teléfono y código del carrito.
 - **Panel (Astro con islas React):** inventario en matriz color por talla, productos, categorías, imágenes, configuración y tipos de movimiento.
 - **Tienda (Astro):** portada, catálogo paginado con filtros, detalle con consulta por WhatsApp, contacto, `sitemap.xml`, `robots.txt`, datos estructurados de producto y código `ref` del enlace en una cookie.
 - **Despliegue:** hay un Dockerfile por proyecto, pero no hay despliegue de producción.
-- **No existe todavía:** carrito en la tienda, pedido desde la tienda, código del pedido, «Pedidos» en el panel, cuentas de clienta, canal de WhatsApp, agente ni tablero. `web-order-flow` y `customer-accounts` están planificados, sin aplicar.
+- **Al 2026-12-08 no existía:** carrito en la tienda, pedido desde la tienda, código del pedido, «Pedidos» en el panel, cuentas de clienta, canal de WhatsApp, agente ni tablero. Hoy existen en local, con el canal de WhatsApp solo como simulador y el agente solo con el modelo guionado.
+- **No existe todavía:** un servidor y un dominio, el adaptador real del canal de WhatsApp, el modelo DeepSeek real, la pantalla de permiso de Google y la segunda fase de las cuentas.
 
 ## Arquitectura objetivo
 
@@ -373,7 +378,7 @@ La tienda crea el pedido en la API. WhatsApp es donde se paga. Tienda y panel ll
 
 | Dependencia externa | Adaptador local, sin costo | Adaptador real | Cuándo se construye el real |
 |---|---|---|---|
-| Imágenes | Disco | Almacenamiento S3 | Ya existe |
+| Imágenes | Disco (también en producción, desde `production-deploy`) | Almacenamiento S3 (SeaweedFS, solo en desarrollo y pruebas) | Ya existe |
 | Canal de WhatsApp | Simulador de chat en el panel | Cloud API directo con Meta, o un proveedor con coexistencia | En la etapa 4, después de que los socios elijan la conexión |
 | Modelo de IA | Modelo guionado para pruebas | DeepSeek Flash | En la etapa 4, con `sales-agent` |
 

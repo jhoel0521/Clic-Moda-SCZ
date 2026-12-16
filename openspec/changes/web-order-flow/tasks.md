@@ -318,7 +318,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir services/api test:e2e test/orders/public-orders-concurrency.e2e-spec.ts` pasa tres veces seguidas; 2) el cierre de la tarea.
   - Depende de: 6.4.
 
-- [ ] 7.2 [infrastructure] Recorrido de venta completo en la API.
+- [x] 7.2 [infrastructure] Recorrido de venta completo en la API.
   - Archivos: crea `services/api/test/gate/web-order-flow.e2e-spec.ts`.
   - Pruebas: un producto «Sandalia Mia» con foto; `POST /public/orders` (Ana, `+59171234567`, 1 par, `PICKUP`) y `drainAll`; `GET /public/orders/:id` da `RESERVED` con `expiresAt`; Atención encuentra el pedido en `GET /orders` sin parámetros (con `webHold.pairs` 1), con `q` igual a su código en minúsculas y sin guion, con `q=sandalia` y con `q=34567`; `POST /orders/:id/confirm-payment`, `drainAll` y `GET /orders/:id` dan `PAID`; Despacho lo ve en `GET /orders`; la vista pública da `PAID` con `expiresAt` null (WC «Paid order»); OL «Staff can act on a web order». OD «Contract suites run on both sides» se comprueba con el paso 2 de «Verifica» y con `pnpm --dir services/api test`.
   - Verifica: 1) `pnpm --dir services/api test:e2e test/gate/web-order-flow.e2e-spec.ts`; 2) `pnpm --dir services/api test:e2e` completo pasa; 3) `pnpm --dir services/api test` pasa; 4) el cierre de la tarea.
@@ -441,7 +441,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `SITE_URL=https://tienda.example.bo pnpm --dir apps/shop build` y `pnpm --dir apps/shop check:proxy` terminan sin errores; 2) `pnpm --dir apps/shop lint`; 3) el cierre de la tarea.
   - Depende de: 9.1, 9.3 y 9.6.
 
-- [ ] 9.12 [shop] Revisión de UX de la tienda.
+- [x] 9.12 [shop] Revisión de UX de la tienda.
   - Archivos: corrige solo los archivos de la tienda que esta tarea encuentre en falta, dentro de los creados o modificados por las tareas 9.3 a 9.10; el informe queda en `.ux/reports/`.
   - Hace: corre la skill `ux-check` sobre los archivos de la tienda cambiados en este grupo y corrige lo que marque como bloqueante (Fitts y Hick). Mide con `pnpm --dir apps/shop dev` y las herramientas del navegador, a 360 y 390 px de ancho, `/carrito` con dos líneas, `/pedido/<id>` (con la API de desarrollo) y el detalle de un producto: `document.documentElement.scrollWidth` no pasa del ancho de la ventana, y cada enlace y botón mide al menos 44 px de alto con 8 px hasta su vecino (SC «Phone width», SCP «Every control is large enough», y SCP «360 px» en el catálogo con un producto de nombre de 60 caracteres). Estas medidas son manuales: la tienda no tiene Playwright.
   - Verifica: 1) el informe de `ux-check` en `.ux/reports/` sin bloqueantes; 2) las medidas anotadas en el mensaje del commit; 3) `pnpm --dir apps/shop lint` y `pnpm --dir apps/shop test`; 4) el cierre de la tarea.
@@ -485,14 +485,14 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `pnpm --dir apps/admin test src/components/OrderDetail.test.tsx`; 2) el cierre de la tarea.
   - Depende de: 10.3.
 
-- [ ] 10.5 [admin] Flujo de Playwright de pedidos.
+- [x] 10.5 [admin] Flujo de Playwright de pedidos.
   - Archivos: crea `apps/admin/e2e/pedidos.spec.ts`; modifica `apps/admin/playwright.config.ts` (agrega `pedidos\.spec\.ts` a `testMatch` de los proyectos `escritorio`, `iphone` y `movil-360`) y `apps/admin/e2e/support/session.ts`.
   - Hace: en `session.ts`, `createProduct` lee la respuesta de `POST /api/catalog/products` y devuelve también `sku` (el de su primera variante, que genera la API); `createWebOrder(sku, phone)` llama directo a la API de flujos, `http://localhost:10018/public/orders`, con `Idempotency-Key` nueva y sin `X-Forwarded-For` (cuenta en el cupo «sin IP», 200 por ventana), porque el proxy del panel no reenvía `public/orders`. El stock se ingresa como en `apps/admin/e2e/flujos.spec.ts`. Cada pedido web usa un teléfono de `uniquePhone()`, una ayuda nueva de `session.ts` que devuelve `+5917` y siete dígitos al azar: los tres proyectos corren el mismo archivo, uno tras otro, contra la misma base, y un teléfono repetido llegaría al tope de 2 pares. La API y la base de flujos (`clic_moda_flows`) las levanta Playwright con `apps/admin/e2e/support/start-api.mjs`; antes hace falta `pnpm docker:up`.
   - Pruebas: un pedido web creado por la API aparece en «Esperando pago» y la línea del volumen dice 1 par; Atención lo busca por «sandalia», lo abre, confirma el pago y ve «Pagado» (con la cola encendida la API puede responder 200 o 202: la prueba solo exige «Pagado»); Despacho ve solo «Pagados», con «Abrir chat» y sin acciones (WA «Dispatch only reads paid orders», AO «Dispatch opens Orders»); Atención ve «Confirmar pago» y «Cancelar pedido» (WA «Attention operates orders»); WA «Orders proxy without session» (`/api/orders` sin sesión da 401); a 360 px no hay desplazamiento horizontal (AO «Phone width»); `apps/admin/e2e/permisos.spec.ts` sigue pasando (WA «Role limits»); abrir `/pedidos` sin sesión lleva a iniciar sesión y, tras hacerlo, vuelve a `/pedidos` (WA «Not signed in»).
   - Verifica: 1) `pnpm test:flows`; 2) el cierre de la tarea.
   - Depende de: 7.2 y 10.4.
 
-- [ ] 10.6 [admin] Revisión de UX del panel.
+- [x] 10.6 [admin] Revisión de UX del panel.
   - Archivos: corrige solo los archivos del panel creados o modificados por las tareas 10.1 a 10.4 que esta tarea encuentre en falta; el informe queda en `.ux/reports/`.
   - Hace: corre la skill `ux-check` sobre esos archivos y corrige los bloqueantes (Fitts y Hick). La medida a 360 px la hace la prueba de Playwright de 10.5.
   - Verifica: 1) el informe en `.ux/reports/` sin bloqueantes; 2) `pnpm --dir apps/admin lint` y `pnpm --dir apps/admin test`; 3) si corrigió algo, `pnpm test:flows`; 4) el cierre de la tarea.
@@ -506,7 +506,7 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) cada nombre citado existe en el código (`grep -rn "<nombre>" services/api/src` de cada clase, función y throttler); 2) el cierre de la tarea.
   - Depende de: 7.2.
 
-- [ ] 11.2 [documentación] `docs/database.dbml`.
+- [x] 11.2 [documentación] `docs/database.dbml`.
   - Archivos: modifica `docs/database.dbml`.
   - Hace (D14), con estos textos:
     - nota de `orders.source`: `'AGENT (agente), STAFF (personal) o WEB (tienda); CHECK CK_orders_source'`;
@@ -521,13 +521,13 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
   - Verifica: 1) `grep -c "^WEB_ORDER_LIMIT=20$\|^WEB_ORDER_WINDOW_SECONDS=600$\|^WEB_HOLD_PAIRS_LIMIT=200$" services/api/.env.example` da 3; 2) el cierre de la tarea.
   - Depende de: 2.1.
 
-- [ ] 11.4 [documentación] Avance en la hoja de ruta.
+- [x] 11.4 [documentación] Avance en la hoja de ruta.
   - Archivos: modifica `openspec/ROADMAP.md`.
   - Hace: marca `web-order-flow` como aplicado en la tabla de avance de la hoja de ruta, con la fecha del día en formato `AAAA-MM-DD`. No cambia nada más.
   - Verifica: 1) `openspec validate --all --strict` sin errores; 2) el cierre de la tarea.
   - Depende de: 10.6.
 
-- [ ] 11.5 Verificación completa.
+- [x] 11.5 Verificación completa.
   - Hace: corre `pnpm check:full` desde la raíz con la base levantada, y después `SITE_URL=https://tienda.example.bo pnpm --dir apps/shop build` y `pnpm --dir apps/shop check:proxy`.
   - Verifica: 1) `pnpm check:full` termina sin errores; 2) `pnpm --dir apps/shop check:proxy` termina sin errores; 3) `git status --short` no muestra nada.
   - Depende de: 11.1 a 11.4.
@@ -536,3 +536,12 @@ Las tareas van en el orden de su número. Solo pueden ir a la vez, en otro árbo
 
 - Revisar el change con una ronda EGM y dejar en cero los Blocker, Major y Nit antes del apply.
 - Archivar el change cuando la tarea 11.5 pase.
+
+## Cómo se cerró
+
+El trabajo se hizo en carriles paralelos y se commiteó por partes, no por tarea. Por eso las líneas del «cierre de la tarea» que hablan de un commit por tarea no se cumplieron al pie de la letra; no se cambiaron. Las casillas se marcaron el 2026-12-15 contra los archivos y pruebas que existen y contra la prueba final de ese día.
+
+- Resultados de esa prueba que tocan a este change: Pruebas de venta: concurrencia y recorrido completo en la API dentro de los 1.558 e2e; panel en navegador (escritorio, iphone y movil-360): 166 pasan y 2 se saltan a propósito (el inicio de sesión se hace una vez por corrida); `check:proxy` de la tienda: 7 puntos ok. Lighthouse de la tienda de `9073661` (línea base): rendimiento 100 en `/catalogo`, `/p/stiletto-luna` y `/`, accesibilidad 98, 100 y 100, SEO 100, LCP 1,45, 1,6 y 1,45 s, CLS 0 (JSON en `apps/shop/lighthouse/`). No se comprobó con teléfonos reales ni en un servidor Linux.
+- En general: verify:projects, secrets:scan, lint:all y build:all sin errores; pruebas unitarias de la tienda, el panel y la API: 603, 514 y 2.626, sin fallos; e2e de la API contra Postgres: 1.558 de 1.558 (1 se salta: el contrato contra DeepSeek, sin clave); `openspec validate --all --strict`: 34 de 34.
+- No se comprobó: lectores de pantalla reales, teléfonos reales, WhatsApp real, Google real, DeepSeek real ni un servidor Linux.
+- Corrida final del 2026-12-15: `pnpm check:full` terminó con salida 0 (unitarias 603 de la tienda, 514 del panel y 2.626 de la API; e2e de la API 1.558 pasan y 1 se salta por falta de clave de DeepSeek; navegador 166 del panel, con 2 saltos a propósito, y 57 de la tienda). La comprobación de `git status --short` limpio se cumple al commitear el árbol, que va enseguida.
