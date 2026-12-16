@@ -1,0 +1,211 @@
+# Producción en una sola máquina: Caddy (HTTPS), tienda, panel, API y PostgreSQL.
+# Se maneja con deploy/install.sh y los demás scripts de deploy/; las claves salen de deploy/.env.
+# Solo el proxy publica puertos (80 y 443). Ver openspec/changes/production-deploy/design.md.
+#
+# El proyecto se llama distinto al de desarrollo (clic-moda): así levantar producción en la máquina de
+# desarrollo no reemplaza sus contenedores, redes ni volúmenes.
+name: clic-moda-prod
+
+# Rotación de los logs de contenedor: el disco no se llena.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '5'
+
+services:
+  caddy:
+    # probado el 2026-12-15
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      SHOP_DOMAIN: ${SHOP_DOMAIN:?Define SHOP_DOMAIN en deploy/.env}
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:?Define ADMIN_DOMAIN en deploy/.env}
+      ACME_EMAIL: ${ACME_EMAIL:?Define ACME_EMAIL en deploy/.env}
+      CADDY_LOCAL_CERTS: ${CADDY_LOCAL_CERTS:-}
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [edge]
+    depends_on:
+      shop:
+        condition: service_started
+      admin:
+        condition: service_started
+
+  shop:
+    image: clic-moda-shop:prod
+    build:
+      context: ./apps/shop
+      args:
+        SITE_URL: https://${SHOP_DOMAIN:?Define SHOP_DOMAIN en deploy/.env}
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      API_URL: http://api:10010
+      SITE_URL: https://${SHOP_DOMAIN}
+    networks:
+      edge:
+      app:
+        ipv4_address: 172.30.0.10
+    depends_on:
+      api:
+        condition: service_healthy
+
+  admin:
+    image: clic-moda-admin:prod
+    build:
+      context: ./apps/admin
+      args:
+        SITE_URL: https://${ADMIN_DOMAIN:?Define ADMIN_DOMAIN en deploy/.env}
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      API_URL: http://api:10010
+      SITE_URL: https://${ADMIN_DOMAIN}
+      SHOP_URL: https://${SHOP_DOMAIN}
+    networks:
+      edge:
+      app:
+        ipv4_address: 172.30.0.11
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    image: clic-moda-api:prod
+    build:
+      context: ./services/api
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      NODE_ENV: production
+      PORT: '10010'
+      DB_HOST: postgres
+      DB_PORT: '5432'
+      DB_USER: ${DB_USER:?Define DB_USER en deploy/.env}
+      DB_PASSWORD: ${DB_PASSWORD:?Define DB_PASSWORD en deploy/.env}
+      DB_NAME: ${DB_NAME:?Define DB_NAME en deploy/.env}
+      MEDIA_STORAGE: disk
+      MEDIA_DISK_DIR: /data/media
+      # Solo la tienda reenvía la IP de la clienta; el panel no manda X-Forwarded-For.
+      TRUST_PROXY: 172.30.0.10
+      SHOP_PUBLIC_URL: https://${SHOP_DOMAIN}
+      AUTH_JWT_KEY: ${AUTH_JWT_KEY:?Define AUTH_JWT_KEY en deploy/.env}
+      INITIAL_MANAGER_EMAIL: ${INITIAL_MANAGER_EMAIL:?Define INITIAL_MANAGER_EMAIL en deploy/.env}
+      INITIAL_MANAGER_PASSWORD: ${INITIAL_MANAGER_PASSWORD:?Define INITIAL_MANAGER_PASSWORD en deploy/.env}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      WEB_ORDER_LIMIT: ${WEB_ORDER_LIMIT:-20}
+      # Canal de chat (whatsapp-channel).
+      CHANNEL_ADAPTER: ${CHANNEL_ADAPTER:-simulator}
+      CONVERSATION_WORKER: ${CONVERSATION_WORKER:-on}
+      CONVERSATION_POLL_MS: ${CONVERSATION_POLL_MS:-250}
+      CONVERSATION_LEASE_SECONDS: ${CONVERSATION_LEASE_SECONDS:-60}
+      CHANNEL_ATTACHMENT_MAX_BYTES: ${CHANNEL_ATTACHMENT_MAX_BYTES:-5242880}
+      # Agente de ventas (sales-agent). off = todo mensaje pasa a una persona. No uses deepseek antes de publicar
+      # en /privacidad el texto sobre el proveedor del modelo (docs/operacion.md, sección 20).
+      AGENT_MODEL: ${AGENT_MODEL:-off}
+      AGENT_MODE: ${AGENT_MODE:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-flash}
+      # Dólares por millón de tokens (hora pico; DeepSeek, consultados el 2026-12-15).
+      DEEPSEEK_PRICE_INPUT_PER_M: ${DEEPSEEK_PRICE_INPUT_PER_M:-0.30}
+      DEEPSEEK_PRICE_CACHED_PER_M: ${DEEPSEEK_PRICE_CACHED_PER_M:-0.006}
+      DEEPSEEK_PRICE_OUTPUT_PER_M: ${DEEPSEEK_PRICE_OUTPUT_PER_M:-1.20}
+      AGENT_MODEL_TIMEOUT_MS: ${AGENT_MODEL_TIMEOUT_MS:-8000}
+      AGENT_RESPONSE_BUDGET_MS: ${AGENT_RESPONSE_BUDGET_MS:-20000}
+      AGENT_MAX_TOOL_STEPS: ${AGENT_MAX_TOOL_STEPS:-6}
+      AGENT_DAILY_MESSAGES_PER_CHAT: ${AGENT_DAILY_MESSAGES_PER_CHAT:-40}
+      AGENT_MODEL_CALLS_PER_MINUTE: ${AGENT_MODEL_CALLS_PER_MINUTE:-30}
+      AGENT_MONTHLY_BUDGET_USD: ${AGENT_MONTHLY_BUDGET_USD:-10}
+      AGENT_BUDGET_ALERT_PERCENT: ${AGENT_BUDGET_ALERT_PERCENT:-80}
+      RETENTION_AGENT_LOG_DAYS: ${RETENTION_AGENT_LOG_DAYS:-90}
+      # Tablero de casos (admin-orders-crm): lo que se alarga una reserva al cobrar.
+      COLLECTION_HOLD_MAX_SECONDS: ${COLLECTION_HOLD_MAX_SECONDS:-86400}
+      ATTACHMENT_EXTENSION_SECONDS: ${ATTACHMENT_EXTENSION_SECONDS:-1800}
+      # Borrado por plazo (privacy-retention). Por defecto solo simula: encenderlo borra datos de forma definitiva.
+      RETENTION_NEVER_PAID_DAYS: ${RETENTION_NEVER_PAID_DAYS:-90}
+      RETENTION_IDLE_ACCOUNT_DAYS: ${RETENTION_IDLE_ACCOUNT_DAYS:-365}
+      RETENTION_PURGE: ${RETENTION_PURGE:-simulate}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      ERASURE_LOG_PATH: /data/registro/cuentas-borradas.log
+    volumes:
+      - media:/data/media
+      - registro:/data/registro
+    networks: [app, data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:10010/health > /dev/null || exit 1']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+
+  postgres:
+    # probado el 2026-12-15
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_USER: ${DB_USER:?Define DB_USER en deploy/.env}
+      POSTGRES_DB: ${DB_NAME:?Define DB_NAME en deploy/.env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Define DB_PASSWORD en deploy/.env}
+    volumes:
+      # Postgres 18: el volumen va en /var/lib/postgresql, no en .../data.
+      - pgdata:/var/lib/postgresql
+    networks: [data]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # Trabajo de archivos de las copias (tar, openssl, rsync, ssh): solo se usa con `run`, nunca queda corriendo.
+  herramientas:
+    image: clic-moda-herramientas:prod
+    build:
+      context: ./deploy/herramientas
+    profiles: [herramientas]
+    logging: *logging
+    environment:
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_OFFSITE: ${BACKUP_OFFSITE:-}
+      BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:-}
+    volumes:
+      - media:/datos/imagenes
+      # Registro de cuentas borradas, solo lectura: la copia no depende de que la API esté corriendo.
+      - registro:/datos/registro:ro
+      - ${BACKUP_DIR:?Define BACKUP_DIR en deploy/.env}:/copias
+      - ./deploy/offsite_key:/llave:ro
+    networks: [salida]
+
+networks:
+  # Caddy, tienda y panel.
+  edge:
+  # Tienda, panel y API. Con IP fijas para que TRUST_PROXY confíe solo en la tienda. No es `internal`:
+  # la API sale a internet (Google).
+  app:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+  # API y Postgres: sin salida a internet.
+  data:
+    internal: true
+  # Solo `herramientas`, para enviar la copia fuera del servidor.
+  salida:
+
+volumes:
+  pgdata:
+  media:
+  registro:
+  caddy_data:
+  caddy_config:

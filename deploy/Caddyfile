@@ -1,0 +1,26 @@
+{
+	email {$ACME_EMAIL}
+	{$CADDY_LOCAL_CERTS}
+}
+
+(comun) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}
+
+{$SHOP_DOMAIN} {
+	import comun
+	reverse_proxy shop:10012
+}
+
+www.{$SHOP_DOMAIN} {
+	redir https://{$SHOP_DOMAIN}{uri} permanent
+}
+
+{$ADMIN_DOMAIN} {
+	import comun
+	reverse_proxy admin:10011
+}
