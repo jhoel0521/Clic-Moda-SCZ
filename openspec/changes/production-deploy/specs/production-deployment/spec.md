@@ -185,3 +185,51 @@ Antes de anunciar la tienda, el equipo SHALL pasar en producción el criterio de
 #### Scenario: End to end on the server
 - **WHEN** con `WEB_ORDER_LIMIT=1`, una persona del equipo hace un pedido desde su teléfono con datos móviles y otra desde una red wifi
 - **THEN** los dos se aceptan y aparecen en «Pedidos» con su código, confirmar el pago de uno muestra «Pagado» en su página y `logs api` no contiene «Pedido web sin IP de la clienta»
+
+### Requirement: A public demo is not indexed by search engines
+Con `SITE_NOINDEX=1`, la tienda y el panel SHALL agregar `X-Robots-Tag: noindex, nofollow` a toda respuesta que genera el servidor, incluidas las redirecciones y los errores. El valor MUST leerse al responder y no al construir, `robots.txt` MUST NOT bloquear el acceso (si el buscador no puede entrar, no ve el `noindex`) y, sin la variable (o distinta de `1`), las respuestas MUST quedar sin esa cabecera.
+
+#### Scenario: Demo with the variable
+- **WHEN** con `SITE_NOINDEX=1` se pide una página de la tienda, una que no existe y la pantalla de acceso del panel
+- **THEN** las tres respuestas traen `X-Robots-Tag: noindex, nofollow`
+
+#### Scenario: Redirect
+- **WHEN** con `SITE_NOINDEX=1` se pide una página del panel sin sesión
+- **THEN** la redirección a la pantalla de acceso trae `X-Robots-Tag: noindex, nofollow`
+
+#### Scenario: Without the variable
+- **WHEN** la variable no está definida
+- **THEN** ninguna respuesta trae `X-Robots-Tag` por esta causa
+
+### Requirement: The Coolify demo does not expose the API and keeps the customer's IP
+`docker-compose.coolify.yml` SHALL NOT publicar puertos, fijar nombres de contenedor, de proyecto o de imagen, ni fijar subredes o direcciones IP. La API y la base MUST NOT anunciarse al proxy. Cada reinicio de la API MUST aplicar migraciones, primer Gerente y catálogo de ejemplo sin duplicar datos, y MUST fallar si uno de esos pasos falla. Un `X-Forwarded-For` que trae la clienta MUST NOT cambiar la IP con la que la API cuenta su límite de pedidos.
+
+#### Scenario: Restart
+- **WHEN** la API se reinicia dos veces con la demo cargada
+- **THEN** quedan 9 productos, un Gerente y la misma configuración, sin movimientos de stock nuevos
+
+#### Scenario: A step fails
+- **WHEN** `SEED_WHATSAPP` no es un número válido o la contraseña del Gerente tiene menos de 12 caracteres, en una base nueva
+- **THEN** el contenedor de la API termina con error y no queda una API respondiendo
+
+#### Scenario: Forged header behind the proxy
+- **WHEN** con `WEB_ORDER_LIMIT=1`, desde una misma máquina se hacen dos pedidos, el segundo con `X-Forwarded-For` inventado, y desde otra máquina uno más
+- **THEN** el segundo se rechaza con «Hiciste varios pedidos seguidos» y el de la otra máquina se acepta
+
+### Requirement: The initial WhatsApp number can be set without writing it in the code
+`seed-catalog` SHALL leer `SEED_WHATSAPP` (opcional) al crear la configuración inicial de la tienda y validarlo con las reglas del número de WhatsApp. Sin la variable o vacía, la configuración MUST quedar igual que antes. Una vez creada la configuración, la variable MUST NOT cambiarla.
+
+#### Scenario: With a valid number
+- **WHEN** `SEED_WHATSAPP=59179990001` en una base sin configuración
+- **THEN** la tienda muestra ese número y los demás valores de arranque no cambian
+
+#### Scenario: Invalid number
+- **WHEN** `SEED_WHATSAPP=12ab` en una base sin configuración
+- **THEN** el script termina con error y no guarda configuración
+
+### Requirement: Demo photos load through the panel
+`scripts/seed-photos.mjs` SHALL poder subir las fotos por el panel cuando se define `PANEL_URL`: entra con `/api/login`, usa la cookie de sesión y el `Origin` del panel y no necesita acceso a la API.
+
+#### Scenario: Upload through the panel
+- **WHEN** se corre el script con `PANEL_URL` y el correo y la contraseña del Gerente sobre la demo
+- **THEN** los productos quedan con sus fotos y la tienda las muestra

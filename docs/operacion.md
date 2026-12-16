@@ -257,3 +257,48 @@ El agente responde los mensajes del chat con un modelo de lenguaje. Por defecto 
 3. **Apagar.** `AGENT_MODEL=off` y el mismo comando: todo mensaje pasa a una persona. Para apagar solo el envío sin reiniciar, usa el interruptor del agente del panel.
 4. **Gasto.** `AGENT_MONTHLY_BUDGET_USD` (10 por defecto) es el tope del mes: al `AGENT_BUDGET_ALERT_PERCENT` % el panel avisa y al 100 % todos los chats pasan a personas. El estado se ve en `GET /agent/status` y en el panel.
 5. **Registros.** El cuerpo de cada llamada al modelo se vacía a los `RETENTION_AGENT_LOG_DAYS` días (90) dentro del borrado por plazo (sección 19); quedan tokens, costo y tiempo.
+
+## 21. Demo en Coolify
+
+Una demo pública con productos de ejemplo, en un servidor de Coolify compartido con otras aplicaciones. Es solo para la demo: producción sigue siendo `docker-compose.prod.yml` con Caddy (secciones 1 a 17). El archivo es `docker-compose.coolify.yml`; no tiene proxy, copias ni imágenes con nombre fijo, para no chocar con lo que ya corre en el servidor.
+
+**Crear la aplicación.** En Coolify: proyecto `clic-moda-demo` → recurso del repositorio con el tipo **Docker Compose**, rama de la demo, carpeta base `/` y archivo `/docker-compose.coolify.yml`. En «Domains» de cada servicio pon la dirección con `https://`: `shop` → la tienda y `admin` → el panel (el puerto sale de `expose`; no hace falta escribirlo). Sin copias: los datos de la demo viven en volúmenes del servidor y no se respaldan.
+
+**Direcciones.** Tienda `https://verashoes-demo.72.60.143.106.sslip.io`, panel `https://verashoes-demo-panel.72.60.143.106.sslip.io`.
+
+**Variables que se escriben** (pestaña «Environment Variables»):
+
+| Variable | Valor |
+| --- | --- |
+| `SHOP_DOMAIN` | `verashoes-demo.72.60.143.106.sslip.io` (solo el dominio, sin `https://`; el mismo de «Domains») |
+| `ADMIN_DOMAIN` | `verashoes-demo-panel.72.60.143.106.sslip.io` (igual) |
+| `INITIAL_MANAGER_EMAIL` | `gerente@verashoes.local` |
+| `SEED_WHATSAPP` | opcional: el WhatsApp que muestra la tienda, de 10 a 15 dígitos con código de país (`59171234567`). Solo cuenta al crearse la configuración inicial; después se cambia en el panel. Vacío: queda el número de ejemplo del código |
+
+**Variables que genera Coolify** (nadie las escribe; persisten entre despliegues y se ven en la misma pestaña, y también se pueden editar ahí): `SERVICE_PASSWORD_DBPASSWORD` (clave de la base), `SERVICE_PASSWORD_64_JWTKEY` (64 caracteres, firma de sesiones) y `SERVICE_PASSWORD_MANAGERPASSWORD` (la contraseña del Gerente). Coolify las crea al guardar el recurso por primera vez.
+
+**Entrar al panel.** Correo `INITIAL_MANAGER_EMAIL`; la contraseña es el valor de `SERVICE_PASSWORD_MANAGERPASSWORD` en Coolify. Solo se usa al crear al primer Gerente: cambiarla en Coolify después no la cambia en el sistema (usa «Cambiar contraseña» del panel o `password:reset`).
+
+**Lo que fija el archivo.** `AGENT_MODEL=off`, `CHANNEL_ADAPTER=simulator` (el chat es el simulador), `RETENTION_PURGE=simulate` (no borra datos), `SITE_NOINDEX=1`. Memoria: API 512 MB, base, tienda y panel 256 MB cada uno. Registros de contenedor rotados (5 archivos de 10 MB).
+
+**Que los buscadores no la muestren.** Con `SITE_NOINDEX=1` la tienda y el panel agregan `X-Robots-Tag: noindex, nofollow` a cada respuesta que genera el servidor. `robots.txt` no bloquea nada a propósito: si el buscador no puede entrar, no ve el `noindex`. Los archivos estáticos del build (`/_astro/...`, el favicon) no llevan la cabecera; no son páginas.
+
+**Cada arranque de la API** corre, en orden y con parada si algo falla: migraciones, primer Gerente y catálogo de ejemplo (9 productos). Los tres pasos son idempotentes: reiniciar no duplica nada. La API y la base nunca salen del servidor.
+
+**La IP de la clienta.** El límite de pedidos por IP necesita la IP real. Sin IP fija en la red de Coolify, la API confía en las redes privadas (`TRUST_PROXY=uniquelocal`): solo la tienda y el panel comparten red con ella, y la tienda toma la IP que el proxy de Coolify (Traefik con su configuración por defecto) escribe en `X-Forwarded-For`, que descarta la que trae la clienta. Si algún día se pone una CDN delante, esto hay que rehacerlo.
+
+**Cargar las fotos.** Las fotos de `.demo-fotos/` no están en el repositorio y la API no se abre a internet: se suben por el panel, que ya reenvía las imágenes y las fotos de producto. Desde un equipo con Node y la carpeta de fotos (nombres `<slug>-<n>.jpg`):
+
+```bash
+PANEL_URL=https://verashoes-demo-panel.72.60.143.106.sslip.io \
+PHOTOS_EMAIL=gerente@verashoes.local PHOTOS_PASSWORD='<contraseña del Gerente>' \
+pnpm db:seed:photos -- .demo-fotos
+```
+
+No reemplaza fotos que ya existen (agrega `--force` para hacerlo; `--dry` solo muestra el plan).
+
+**Actualizar.** Sube los cambios a la rama y pulsa «Redeploy» en Coolify (o activa el webhook del repositorio). Se reconstruyen las imágenes y los datos se conservan. Si cambias `SHOP_DOMAIN` o `ADMIN_DOMAIN`, cambia también «Domains» y vuelve a desplegar: el dominio queda dentro de la imagen.
+
+**Borrar la demo.** En Coolify, «Delete» del recurso con la casilla de borrar volúmenes marcada (así se van la base y las fotos); después, si el proyecto `clic-moda-demo` queda vacío, bórralo.
+
+**Si algo falla.** Estado y registros de cada servicio en la pestaña «Logs» del recurso. Si la API no arranca, el motivo está en las últimas líneas de su registro (migración, `INITIAL_MANAGER_PASSWORD` de menos de 12 caracteres o `SEED_WHATSAPP` inválido).

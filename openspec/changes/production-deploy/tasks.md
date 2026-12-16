@@ -169,6 +169,38 @@ Empieza con un servidor con los requisitos de D13, el dominio con acceso a su DN
   - Verifica: 1) `openspec validate --all --strict` sin errores; 2) el cierre de la tarea.
   - Depende de: 6.6.
 
+## 7. Variante de demo en Coolify
+
+Pedida el 2026-12-16, después de fusionar la rama de las etapas 1 a 4. No depende del servidor de producción ni del grupo 6. Sigue D19. Rama `feat/demo-coolify`.
+
+- [x] 7.1 [infra] Compose para Coolify.
+  - Archivos: crea `docker-compose.coolify.yml`.
+  - Hace: servicios `shop`, `admin`, `api` y `postgres` según D19: sin `ports`, nombres, subredes ni IP fijas; `expose`; claves `SERVICE_PASSWORD_*`; arranque de la API con migraciones, Gerente y catálogo y `exec`; límites de memoria; `TRUST_PROXY=uniquelocal`.
+  - Verifica: PD «Restart», «A step fails» y «Forged header behind the proxy», con un Traefik de prueba y un proyecto de Docker propio.
+
+- [x] 7.2 [shop] [admin] `noindex` por variable.
+  - Archivos: crea `apps/shop/src/lib/noindex.ts` y `apps/admin/src/lib/noindex.ts` con sus pruebas; modifica `apps/shop/src/middleware.ts`, `apps/admin/src/middleware.ts` y sus pruebas.
+  - Verifica: PD «Demo with the variable», «Redirect» y «Without the variable».
+
+- [x] 7.3 [api] WhatsApp inicial por variable.
+  - Archivos: crea `services/api/src/seed/initial-settings.ts` y su prueba; modifica `services/api/src/seed/seed-catalog.ts`.
+  - Verifica: PD «With a valid number» e «Invalid number» (prueba con un número inventado).
+
+- [x] 7.4 [infra] Fotos por el panel.
+  - Archivos: modifica `scripts/seed-photos.mjs`, `scripts/lib/seed-photos.mjs` y su prueba.
+  - Verifica: PD «Upload through the panel» contra la demo local.
+
+- [x] 7.5 [documentación] Sección de la demo.
+  - Archivos: modifica `docs/operacion.md` (sección 21: variables, direcciones, contraseña del Gerente, actualizar, borrar).
+  - Verifica: cada archivo y variable que nombra existe.
+
+- [x] 7.6 [infra] Ensayo local de la demo.
+  - Hace: levantar `docker-compose.coolify.yml` con un proyecto propio (`clic-moda-coolify`), un `.env` inventado fuera del repositorio y un Traefik de prueba en otro puerto: arranque limpio, 9 productos, entrada al panel, un pedido completo, dos reinicios, `noindex`, IP real y fotos por el panel.
+  - Verifica: los resultados con números van en el informe de la tarea; al terminar se borra solo lo creado.
+
+- [ ] 7.7 [infra] Desplegar en Coolify.
+  - Pendiente: lo hace quien administra el servidor, después de fusionar la rama; no es parte de este árbol. Verifica en la demo real: la tienda y el panel con HTTPS, `X-Robots-Tag` en ambas, la IP real tras el Traefik del servidor (`WEB_ORDER_LIMIT` bajo mientras se prueba) y la contraseña del Gerente en las variables del recurso.
+
 ## Workflow follow-up
 
 - Revisar el change con una ronda EGM y dejar en cero los Blocker, Major y Nit antes del apply.

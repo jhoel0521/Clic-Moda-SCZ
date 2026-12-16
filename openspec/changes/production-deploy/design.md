@@ -48,7 +48,7 @@ Producción es `docker-compose.prod.yml`, en la raíz, con `name: clic-moda-prod
 
 **Por qué Caddy:** HTTPS automático con renovación, redirección de HTTP a HTTPS (308) por defecto y un `Caddyfile` de menos de 30 líneas. Por defecto reemplaza `X-Forwarded-For` con la IP que le llega cuando la petición no viene de un proxy de confianza, y no escribe registro de accesos si no se le pide.
 
-**Alternativas descartadas:** Coolify, que nombraba `customer-accounts`: suma un panel, una base y un agente propios para administrar cinco contenedores. nginx con certbot: dos piezas y un cron de renovación para lo mismo. Una plataforma administrada por servicio: cobra por servicio, separa la base de la API y obliga a elegir proveedor.
+**Alternativas descartadas:** Coolify **para producción**, que nombraba `customer-accounts`: suma un panel, una base y un agente propios para administrar cinco contenedores (la demo sí corre en un Coolify que ya existe, D19). nginx con certbot: dos piezas y un cron de renovación para lo mismo. Una plataforma administrada por servicio: cobra por servicio, separa la base de la API y obliga a elegir proveedor.
 
 ### D2. Imágenes en disco
 
@@ -281,7 +281,7 @@ El de `web-order-flow`, Migration Plan paso 5. Para que «dos redes no comparten
 | Dominio del panel | panel | `apps/admin/src/lib/allowed-domains.ts`, `apps/admin/astro.config.mjs`, `apps/admin/Dockerfile` |
 | Guía y documentos | documentación | `docs/operacion.md`, `README.md`, `services/api/ARCHITECTURE.md`, `openspec/ROADMAP.md` |
 
-El código de la API no cambia: no hay puertos nuevos ni pruebas de contrato nuevas.
+El código de la API no cambia para producción: no hay puertos nuevos ni pruebas de contrato nuevas. La demo (D19) suma `SEED_WHATSAPP` al script de semilla, la cabecera `noindex` en la tienda y el panel y un modo `PANEL_URL` en el script de fotos.
 
 ## Risks / Trade-offs
 
@@ -306,3 +306,19 @@ El código de la API no cambia: no hay puertos nuevos ni pruebas de contrato nue
 - **A nombre de quién se registra la app de Google y con qué dominio** (hoja de ruta, «Decisiones abiertas»). Opciones: la cuenta de Google del dueño o una cuenta del negocio creada para eso. Valor inicial: ninguno; entrar con Google queda apagado hasta que el dueño lo decida, y la tienda funciona sin él. Decide el dueño.
 - **Destino de la copia fuera del servidor.** Opciones: un segundo servidor chico, o un equipo del negocio siempre encendido con SSH. Valor inicial: ninguno; `backup.sh` avisa en cada corrida. Deciden los socios.
 - **Nombre del subdominio del panel.** Valor inicial: `panel`. Cambiarlo es cambiar `ADMIN_DOMAIN` y un registro DNS. Decide el dueño.
+
+### D19. Variante de demo en Coolify
+
+Una demo pública con los 9 productos de ejemplo, en un servidor de Coolify que ya existe y que comparten unas 40 aplicaciones de otros proyectos. **No cambia D1:** producción sigue siendo `docker-compose.prod.yml` con Caddy; la demo es otro archivo, `docker-compose.coolify.yml`, solo para ese servidor.
+
+- **Convivir con otras aplicaciones.** Sin `name`, `container_name`, `ports`, nombres fijos de imagen, subredes ni IP fijas. La tienda y el panel declaran `expose` (10012 y 10011) y `SERVICE_FQDN_<SERVICIO>_<puerto>`: Coolify les pone el dominio y el HTTPS con su Traefik. La API y PostgreSQL no se publican. Límites de memoria por servicio (API 512 MB; base, tienda y panel 256 MB) y la misma rotación de registros.
+- **Dominios.** `SHOP_DOMAIN` y `ADMIN_DOMAIN` por variable (solo el dominio); alimentan `SITE_URL`, también como argumento de construcción (D5, D18). El mismo dominio se escribe en «Domains» de cada servicio: la guía lo dice.
+- **Claves generadas por Coolify**, sin que nadie las escriba: `SERVICE_PASSWORD_DBPASSWORD` (clave de la base, 32 caracteres sin símbolos), `SERVICE_PASSWORD_64_JWTKEY` (64 caracteres; `AUTH_JWT_KEY` exige 32 o más) y `SERVICE_PASSWORD_MANAGERPASSWORD` (32; la contraseña inicial del Gerente exige 12 o más). Se escriben solo `INITIAL_MANAGER_EMAIL`, los dos dominios y, si se quiere, `SEED_WHATSAPP`.
+- **IP de la clienta.** Sin IP fija, `TRUST_PROXY=uniquelocal` (redes privadas). Es seguro porque solo la tienda y el panel comparten red con la API, y la tienda toma el último valor de `X-Forwarded-For`, el que escribe el Traefik de Coolify (con su configuración por defecto reemplaza el que trae la clienta). Una CDN delante lo cambiaría (misma salvedad que en Riesgos).
+- **Arranque de la API.** Un solo contenedor corre, con `sh -e`, las migraciones, el primer Gerente y el catálogo de ejemplo, y termina con `exec node dist/main.js` para recibir las señales. Los tres pasos son idempotentes y, si uno falla, el contenedor falla. No hay un servicio aparte de una sola vez: Coolify lo marcaría como caído.
+- **Qué queda apagado:** `AGENT_MODEL=off`, `CHANNEL_ADAPTER=simulator`, `RETENTION_PURGE=simulate`. Sin copias ni copia fuera: es una demo.
+- **Que los buscadores no la muestren.** `SITE_NOINDEX=1`, leído al responder (no al construir), hace que la tienda y el panel agreguen `X-Robots-Tag: noindex, nofollow` a todas las respuestas que genera el servidor, también las redirecciones y los errores. `robots.txt` no bloquea nada: un buscador que no puede entrar no ve el `noindex`. Los archivos estáticos del build no pasan por el servidor de la aplicación y no la llevan. Sin la variable, nada cambia.
+- **WhatsApp de ejemplo.** `StoreSettings.seed()` trae un marcador. `SEED_WHATSAPP` (opcional, validada con `WhatsAppNumber`) lo reemplaza **solo al crear** la configuración inicial: el número real nunca entra al repositorio, que es público. Inválida, la API no arranca. La marca de la tienda no se toca aquí.
+- **Fotos.** `.demo-fotos/` no está en git y la API no se abre a internet: `scripts/seed-photos.mjs` con `PANEL_URL` entra por `/api/login` del panel y sube por el panel, que ya reenvía `media` y `catalog/` con la cookie de sesión y exige el `Origin` del panel.
+
+**Alternativa descartada:** abrir la API a internet con un dominio propio, o un contenedor de una sola vez para las fotos: lo primero amplía la superficie pública y lo segundo Coolify lo marcaría como caído.
