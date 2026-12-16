@@ -4,10 +4,14 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import type { App } from 'supertest/types.js';
 import { insertVariant } from '../inventory/inventory-sql.js';
+import { signUpCustomer } from '../support/accounts.js';
 import { resetCatalog, startApp } from '../support/http.js';
 import { newKey } from '../support/orders-api.js';
 
-const ENV = { WEB_ORDER_LIMIT: '6', WEB_ORDER_WINDOW_SECONDS: '600', TRUST_PROXY: 'loopback' };
+const ENV = {
+  ...{ WEB_ORDER_LIMIT: '6', WEB_ORDER_WINDOW_SECONDS: '600', TRUST_PROXY: 'loopback' },
+  CUSTOMER_AUTH_LIMIT: '1000',
+};
 
 let app: INestApplication<App>;
 let sku: string;
@@ -30,11 +34,13 @@ afterEach(async () => {
   await app.close();
 });
 
-// Un pedido válido de un teléfono nuevo; con `ip` manda `X-Forwarded-For`, sin ella no.
-function postOrder(ip?: string) {
+// Un pedido válido de un teléfono nuevo; con `ip` manda `X-Forwarded-For` y con `cookie` la sesión
+// de una clienta; sin ellas no manda nada.
+function postOrder(ip?: string, cookie?: string) {
   const phone = `+5917${String(++phoneSequence).padStart(7, '0')}`;
   const req = request(app.getHttpServer()).post('/public/orders').set('Idempotency-Key', newKey());
   if (ip) req.set('X-Forwarded-For', ip);
+  if (cookie) req.set('Cookie', cookie);
   return req.send({
     customer: { phone, name: 'Ana' },
     lines: [{ sku, units: 1 }],
@@ -93,9 +99,31 @@ async function withoutIp(): Promise<void> {
   expect(notices).toHaveLength(7);
 }
 
+async function signedInOnExhaustedIp(): Promise<void> {
+  await exhaust('203.0.113.1');
+  await postOrder('203.0.113.1').expect(429);
+  const { cookie } = await signUpCustomer(app);
+
+  await postOrder('203.0.113.1', cookie).expect(202);
+
+  expect(await orderCount()).toBe(7);
+}
+
+async function signedInWithoutIp(): Promise<void> {
+  const { cookie } = await signUpCustomer(app);
+  const warn = vi.spyOn(Logger.prototype, 'warn');
+
+  await postOrder(undefined, cookie).expect(202);
+
+  const notices = warn.mock.calls.filter(([message]) => String(message).includes('sin IP'));
+  expect(notices).toHaveLength(0);
+}
+
 describe('POST /public/orders: límites por IP', () => {
   it('WC «Seventh order in the window»: el séptimo da 429 y hay 6 pedidos', seventhOrder);
   it('WC «Different IPs»: otra IP no recibe 429', differentIps);
   it('WC «Separate quotas»: carritos e inicio de sesión no comparten el cupo', separateQuotas);
   it('WC «Order without the customer IP»: 7 pedidos sin 429 y 7 avisos', withoutIp);
+  it('WC «Signed-in order on an exhausted IP»: se procesa', signedInOnExhaustedIp);
+  it('WC «Signed-in order without the customer IP»: se procesa sin aviso', signedInWithoutIp);
 });

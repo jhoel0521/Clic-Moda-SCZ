@@ -30,6 +30,18 @@ const confirm = (id: string, token?: string) =>
 const cancel = (id: string, token?: string) =>
   call(app, 'post', `/orders/${id}/cancel`, token ?? tokens.atencion);
 const get = (id: string, token?: string) => call(app, 'get', `/orders/${id}`, token);
+const prepared = (id: string, token?: string) => call(app, 'post', `/orders/${id}/prepared`, token);
+const delivered = (id: string, token?: string) =>
+  call(app, 'post', `/orders/${id}/delivered`, token);
+const setDelivery = (id: string, token?: string) =>
+  call(app, 'put', `/orders/${id}/delivery`, token, { deliveryMode: 'PICKUP' });
+
+// Las seis acciones de un pedido con el token de Atención, para los casos de id desconocido.
+const sixCalls = (id: string) => [
+  ...[get(id, tokens.atencion), confirm(id), cancel(id)],
+  ...[prepared(id, tokens.atencion), delivered(id, tokens.atencion)],
+  setDelivery(id, tokens.atencion),
+];
 
 async function orderIn(status: ReachableStatus | 'RESERVING'): Promise<string> {
   const orderId = await placeTestOrder(app, {
@@ -168,7 +180,7 @@ describe('POST /orders/:id/cancel', () => {
 
 async function unknownOrder(): Promise<void> {
   const id = randomUUID();
-  for (const res of [await get(id, tokens.atencion), await confirm(id), await cancel(id)]) {
+  for (const res of await Promise.all(sixCalls(id))) {
     expect(res.status).toBe(404);
     expect(res.body).toMatchObject({ statusCode: 404, error: 'ORDER_NOT_FOUND' });
   }
@@ -176,11 +188,7 @@ async function unknownOrder(): Promise<void> {
 
 async function notAUuid(): Promise<void> {
   const before = await snapshot();
-  for (const res of [
-    await get('abc', tokens.atencion),
-    await confirm('abc'),
-    await cancel('abc'),
-  ]) {
+  for (const res of await Promise.all(sixCalls('abc'))) {
     expect(res.status).toBe(404);
     expect(res.body.error).toBe('ORDER_NOT_FOUND');
   }
@@ -214,10 +222,33 @@ async function rolesPerRoute(): Promise<void> {
   expect(await snapshot()).toEqual(before);
 }
 
+// Las tres rutas de entrega: sin sesión 401; Despacho 200 sobre un pedido pagado y 404 sobre otro.
+async function deliveryRolesPerRoute(): Promise<void> {
+  const [reserved, toPrepare, toDeliver, toEdit] = [
+    ...[await orderIn('RESERVED'), await orderIn('PAID')],
+    ...[await orderIn('PAID'), await orderIn('PAID')],
+  ];
+  await prepared(toDeliver, tokens.atencion).expect(200);
+  const before = await snapshot();
+  const unpaid = [prepared, delivered, setDelivery].map((run) => run(reserved, tokens.despacho));
+  const anonymous = [prepared, delivered, setDelivery].map((run) => run(toPrepare));
+
+  expect((await Promise.all(anonymous)).map((res) => res.status)).toEqual([401, 401, 401]);
+  const hidden = await Promise.all(unpaid);
+  expect(hidden.map((res) => [res.status, res.body.error])).toEqual(
+    Array(3).fill([404, 'ORDER_NOT_FOUND'])
+  );
+  expect(await snapshot()).toEqual(before);
+  expect((await prepared(toPrepare, tokens.despacho)).status).toBe(200);
+  expect((await delivered(toDeliver, tokens.despacho)).status).toBe(200);
+  expect((await setDelivery(toEdit, tokens.despacho)).status).toBe(200);
+}
+
 describe('rutas de pedidos: ids y roles', () => {
-  it('OL «Unknown order id»: 404 ORDER_NOT_FOUND en las tres rutas', unknownOrder);
+  it('OL «Unknown order id»: 404 ORDER_NOT_FOUND en las seis rutas', unknownOrder);
   it('OL «Order id that is not a uuid»: 404 sin cambiar nada', notAUuid);
   it('OL «Roles per route»: 401 sin sesión, 403 o 404 con Despacho', rolesPerRoute);
+  it('OL «Roles per route»: las tres rutas de entrega', deliveryRolesPerRoute);
 });
 
 async function readFails(action: 'confirm-payment' | 'cancel'): Promise<void> {

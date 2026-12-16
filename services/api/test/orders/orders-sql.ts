@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { DataSource } from 'typeorm';
 import type {
+  DeliveryMode,
+  DeliveryStatus,
+} from '../../src/orders/domain/value-objects/order-values.js';
+import type {
   DeskLineSpec,
   DeskOrderSpec,
 } from '../../src/orders/testing/order-desk.reader.contract.js';
@@ -114,13 +118,36 @@ async function variantBySku(db: DataSource, line: DeskLineSpec): Promise<string>
   return (await insertVariant(db, { sku: line.sku, productName: line.productName, size })).value;
 }
 
-// El pedido; con `number` fijo (undefined si no) usa `OVERRIDING SYSTEM VALUE` y lo recibe como $11.
+// Las columnas de entrega de un pedido sembrado, en el orden de `deliveryValues`.
+interface DeliverySeed {
+  deliveryStatus?: DeliveryStatus;
+  deliveredAt?: Date;
+  deliveryAddress?: string | null;
+  // De aquí salen las horas de los pasos que la prueba no fija.
+  base: Date;
+}
+
+// Los valores de `delivery_status`, `prepared_at`, `prepared_by`, `delivered_at`, `delivered_by` y
+// `delivery_address`: un paso avanzado lleva su hora y su persona para que la base lo acepte.
+function deliveryValues(seed: DeliverySeed): unknown[] {
+  const status = seed.deliveryStatus ?? 'PENDING';
+  const prepared = status !== 'PENDING';
+  const delivered = status === 'DELIVERED';
+  return [
+    ...[status, prepared ? seed.base : null, prepared ? randomUUID() : null],
+    ...[delivered ? (seed.deliveredAt ?? seed.base) : null, delivered ? randomUUID() : null],
+    seed.deliveryAddress ?? null,
+  ];
+}
+
+// El pedido; con `number` fijo (undefined si no) usa `OVERRIDING SYSTEM VALUE` y lo recibe como $18.
 const INSERT_ORDER = (fixed: boolean): string => `
   INSERT INTO orders (id, ${fixed ? 'number, ' : ''}customer_id, source, status, delivery_mode,
     recipient_name, attempt, status_since, payment_claimed_at, attention_reason, idempotency_key,
-    request_hash, created_at, updated_at)
-  ${fixed ? 'OVERRIDING SYSTEM VALUE ' : ''}VALUES ($1, ${fixed ? '$11, ' : ''}$2, $3, $4, $5, $6,
-    1, $7, $8, $9, $10, repeat('a', 64), $7, $7)
+    request_hash, created_at, updated_at, paid_at, delivery_status, prepared_at, prepared_by,
+    delivered_at, delivered_by, delivery_address)
+  ${fixed ? 'OVERRIDING SYSTEM VALUE ' : ''}VALUES ($1, ${fixed ? '$18, ' : ''}$2, $3, $4, $5, $6,
+    1, $7, $8, $9, $10, repeat('a', 64), $7, $7, $11, $12, $13, $14, $15, $16, $17)
   RETURNING number`;
 
 // La reserva de una línea, con el pedido como titular (`holder_ref`).
@@ -142,7 +169,7 @@ async function insertReservation(
   );
 }
 
-async function insertDeskLine(
+export async function insertDeskLine(
   db: DataSource,
   orderId: string,
   line: DeskLineSpec,
@@ -168,11 +195,77 @@ export async function seedDeskOrder(
   const values: unknown[] = [id, customerId, input.source, input.status];
   values.push(input.deliveryMode ?? 'DELIVERY', input.recipientName, input.createdAt);
   values.push(input.paymentClaimedAt ?? null, input.attentionReason ?? null, randomUUID());
+  const base = input.paidAt ?? input.createdAt;
+  values.push(input.paidAt ?? null, ...deliveryValues({ ...input, base }));
   if (input.number !== undefined) values.push(input.number);
   const rows: { number: string }[] = await db.query(
     INSERT_ORDER(input.number !== undefined),
     values
   );
   for (const [index, line] of input.lines.entries()) await insertDeskLine(db, id, line, index + 1);
+  return { id, number: Number(rows[0]?.number) };
+}
+
+// Una cuenta de clienta real (`orders.account_id` tiene clave foránea hacia ella); devuelve su id.
+export async function insertAccount(db: DataSource): Promise<string> {
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO customer_accounts (id, email, created_at, updated_at)
+     VALUES ($1, $2, now(), now())`,
+    [id, `cuenta-${id}@pruebas.example.bo`]
+  );
+  return id;
+}
+
+// La clienta de un teléfono (la reutiliza si existe); sin teléfono, una nueva con uno propio.
+async function customerOf(
+  db: DataSource,
+  phone: string | undefined,
+  name: string | null
+): Promise<string> {
+  if (phone === undefined) return insertCustomer(db);
+  return customerByPhone(db, { phone, name });
+}
+
+// Un pedido con o sin cuenta: la clienta, el pedido (con su cuenta) y sus líneas con sus reservas.
+export interface AccountOrderInput {
+  accountId: string | null;
+  status: DeskOrderSpec['status'];
+  source?: DeskOrderSpec['source'];
+  deliveryMode?: DeliveryMode;
+  deliveryStatus?: DeliveryStatus;
+  // La dirección de entrega: un dato personal que la vista pública no debe traer.
+  deliveryAddress?: string | null;
+  createdAt?: Date;
+  phone?: string;
+  // El nombre de la clienta y el de quien recibe: datos personales que la vista pública no debe traer.
+  customerName?: string | null;
+  recipientName?: string | null;
+  lines?: DeskLineSpec[];
+}
+
+const INSERT_ACCOUNT_ORDER = `
+  INSERT INTO orders (id, customer_id, source, status, delivery_mode, attempt, status_since,
+    idempotency_key, request_hash, created_at, updated_at, account_id, recipient_name,
+    delivery_status, prepared_at, prepared_by, delivered_at, delivered_by, delivery_address)
+  VALUES ($1, $2, $3, $4, $8, 1, $5, $6, repeat('a', 64), $5, $5, $7, $9,
+    $10, $11, $12, $13, $14, $15)
+  RETURNING number`;
+
+// Siembra un pedido con `account_id`; las líneas son opcionales. Devuelve su id y su número.
+export async function seedAccountOrder(
+  db: DataSource,
+  input: AccountOrderInput
+): Promise<{ id: string; number: number }> {
+  const id = randomUUID();
+  const customerId = await customerOf(db, input.phone, input.customerName ?? null);
+  const params: unknown[] = [id, customerId, input.source ?? 'WEB', input.status];
+  params.push(input.createdAt ?? new Date(), randomUUID(), input.accountId);
+  params.push(input.deliveryMode ?? 'PICKUP', input.recipientName ?? null);
+  params.push(...deliveryValues({ ...input, base: input.createdAt ?? new Date() }));
+  const rows: { number: string }[] = await db.query(INSERT_ACCOUNT_ORDER, params);
+  for (const [index, line] of (input.lines ?? []).entries()) {
+    await insertDeskLine(db, id, line, index + 1);
+  }
   return { id, number: Number(rows[0]?.number) };
 }

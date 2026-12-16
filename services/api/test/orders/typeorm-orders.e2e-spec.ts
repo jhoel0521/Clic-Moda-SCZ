@@ -2,10 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../../src/app.module.js';
+import { ReservationCommand } from '../../src/inventory/domain/entities/reservation-command.entity.js';
 import {
-  RESERVATION_SETTINGS,
-  type ReservationSettings,
-} from '../../src/inventory/application/ports/inventory.ports.js';
+  RESERVATION_COMMANDS_REPOSITORY,
+  type ReservationCommandsRepository,
+} from '../../src/inventory/domain/reservation-commands.repository.port.js';
 import { StockReservation } from '../../src/inventory/domain/entities/stock-reservation.entity.js';
 import { ReservationId, VariantId } from '../../src/inventory/domain/value-objects/ids.vo.js';
 import { HolderRef } from '../../src/inventory/domain/value-objects/reservation-values.js';
@@ -53,11 +54,12 @@ import { settleWaiterContract } from '../../src/orders/testing/settle-waiter.con
 import { FakeClock } from '../../src/shared/testing/fake-clock.js';
 import { FakeSleep } from '../../src/shared/testing/fake-sleep.js';
 import { truncateAll } from '../support/db.js';
-import { insertCustomer, insertOrderVariant } from './orders-sql.js';
+import { insertAccount, insertCustomer, insertOrderVariant } from './orders-sql.js';
 
 let moduleRef: TestingModule;
 
 const CONSUME = 'UPDATE carts SET consumed_at = $3, order_id = $2 WHERE code = $1';
+const ACCOUNT_OF = 'SELECT account_id FROM orders WHERE id = $1';
 const EVENTS_OF = 'SELECT type, payload FROM domain_events WHERE aggregate_id = $1 ORDER BY seq';
 
 // Carritos: el consumo lo hace `OrdersRepository.create`; aquí lo imita una sentencia directa.
@@ -83,6 +85,11 @@ async function ordersWorld(): Promise<OrdersWorld> {
     carts: moduleRef.get<CartsRepository>(CARTS_REPOSITORY),
     newCustomer: () => insertCustomer(db),
     newVariant: () => insertOrderVariant(db),
+    newAccount: () => insertAccount(db),
+    accountOf: async (orderId) => {
+      const rows: { account_id: string | null }[] = await db.query(ACCOUNT_OF, [orderId]);
+      return rows[0]?.account_id ?? null;
+    },
     eventsOf: (orderId) => db.query(EVENTS_OF, [orderId]),
   };
 }
@@ -154,17 +161,43 @@ function catalogPricing(): void {
   });
 }
 
-// La fila de `stock_reservations` de una reserva leída, sobre una variante real.
+// El SELL de una reserva, tal como lo encola el suscriptor de inventario.
+const sellOf = (reservationId: string, variantId: string): ReservationCommand =>
+  ReservationCommand.sell(
+    {
+      ...{ reservationId: ReservationId.of(reservationId), variantId: VariantId.of(variantId) },
+      ...{ units: 1, orderNumber: '7', confirmedBy: 'u-1' },
+    },
+    new Date()
+  );
+
+const commandsRepository = (): ReservationCommandsRepository =>
+  moduleRef.get(RESERVATION_COMMANDS_REPOSITORY, { strict: false });
+
+// La fila de `stock_reservations` de una reserva leída, sobre una variante real; con `salePending`,
+// también su SELL pendiente.
 async function seedReservation(db: DataSource, holderRef: string, row: ReservationSnapshot) {
   const now = new Date();
+  const variantId = await insertOrderVariant(db);
   const reservation = StockReservation.restore({
     ...{ id: ReservationId.of(row.reservationId), holderRef: HolderRef.of(holderRef) },
-    ...{ lineNo: row.lineNo, variantId: VariantId.of(await insertOrderVariant(db)), units: 1 },
+    ...{ lineNo: row.lineNo, variantId: VariantId.of(variantId), units: 1 },
     ...{ status: row.status, rejectReason: row.rejectReason, saleFailed: row.saleFailed },
     ...{ expireAttempts: 0, expireRetryAt: null, expiresAt: row.expiresAt },
     ...{ frozenUntil: row.frozenUntil, createdAt: now, updatedAt: now, resolvedAt: null },
   });
   await insertReservation(db, reservation);
+  if (row.salePending)
+    await commandsRepository().enqueueAll([sellOf(row.reservationId, variantId)]);
+}
+
+// La referencia de una reserva sembrada: su variante y sus unidades salen de su fila.
+async function refOf(db: DataSource, reservationId: string) {
+  const rows: { variant_id: string; units: number }[] = await db.query(
+    'SELECT variant_id, units FROM stock_reservations WHERE id = $1',
+    [reservationId]
+  );
+  return { reservationId, variantId: rows[0]!.variant_id, units: rows[0]!.units };
 }
 
 // Las reservas del pedido por los casos de uso de inventario, con filas sembradas.
@@ -174,9 +207,18 @@ function orderReservations(): void {
     await truncateAll(db);
     return {
       port: moduleRef.get<OrderReservationsPort>(ORDER_RESERVATIONS),
-      holdSeconds: moduleRef.get<ReservationSettings>(RESERVATION_SETTINGS).confirmHoldSeconds,
       seed: async (holderRef, rows) => {
         for (const row of rows) await seedReservation(db, holderRef, row);
+      },
+      refOf: (reservationId) => refOf(db, reservationId),
+      enqueueSale: async (reservationId) => {
+        const { variantId } = await refOf(db, reservationId);
+        return commandsRepository().enqueueAll([sellOf(reservationId, variantId)]);
+      },
+      releasesOf: async (reservationId) => {
+        const sql =
+          "SELECT count(*)::int AS n FROM stock_commands WHERE type = 'RELEASE' AND reservation_id = $1";
+        return (await db.query(sql, [reservationId]))[0].n;
       },
     };
   });

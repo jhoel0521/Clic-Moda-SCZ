@@ -4,7 +4,7 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import type { App } from 'supertest/types.js';
 import { insertVariant } from '../inventory/inventory-sql.js';
-import { resetCatalog, seedTokens, startApp } from '../support/http.js';
+import { call, resetCatalog, seedTokens, startApp, type StaffTokens } from '../support/http.js';
 import { newKey } from '../support/orders-api.js';
 import { bringOrderTo, placeTestOrder } from '../support/orders.js';
 import { drainAll, stockedVariant } from '../support/work.js';
@@ -12,11 +12,12 @@ import { ORDER_RESERVATIONS } from '../../src/orders/application/ports/order-res
 import { insertDescribedVariant } from './orders-sql.js';
 
 let app: INestApplication<App>;
+let tokens: StaffTokens;
 let phoneSequence = 0;
 
 beforeAll(async () => {
   app = await startApp({ env: { WEB_ORDER_LIMIT: '1000', TRUST_PROXY: 'loopback' } });
-  await seedTokens(app);
+  tokens = await seedTokens(app);
 });
 
 afterAll(async () => {
@@ -212,7 +213,8 @@ async function describedSku(): Promise<string> {
 }
 
 const ALLOWED = new Set([
-  ...['id', 'code', 'status', 'deliveryMode', 'totalCents', 'expiresAt', 'createdAt', 'lines'],
+  ...['id', 'code', 'status', 'deliveryMode', 'deliveryStatus', 'totalCents', 'expiresAt'],
+  ...['createdAt', 'lines'],
   ...['lineNo', 'productName', 'slug', 'size', 'color', 'sku', 'units', 'priceCents', 'photo'],
   ...['alt', 'thumb', 'card'],
 ]);
@@ -229,16 +231,57 @@ const getPublic = (id: string, ip?: string) => {
   return ip ? req.set('X-Forwarded-For', ip) : req;
 };
 
+// Claves que la vista pública nunca lleva, aunque el pedido las tenga.
+const PRIVATE_KEYS = ['deliveryAddress', 'preparedAt', 'preparedBy', 'deliveredAt', 'deliveredBy'];
+const ADDRESS = 'Calle Sucre 123, Equipetrol';
+
+const putDelivery = (id: string, body: object) =>
+  call(app, 'put', `/orders/${id}/delivery`, tokens.atencion, body);
+
 async function allowedKeysOnly(): Promise<void> {
-  const created = await postWeb(webBody(await describedSku())).expect(202);
+  const body = webBody(await describedSku(), { deliveryMode: 'DELIVERY' });
+  const created = await postWeb(body).expect(202);
   await drainAll(app);
+  await putDelivery(created.body.id, { deliveryMode: 'DELIVERY', address: ADDRESS }).expect(200);
 
   const read = await getPublic(created.body.id).expect(200);
 
-  for (const body of [created.body, read.body]) {
-    expect(keysOf(body).filter((key) => !ALLOWED.has(key))).toEqual([]);
-    expect(body.lines[0].photo).toMatchObject({ alt: 'Sandalia Mia beige' });
+  for (const answer of [created.body, read.body]) {
+    expect(keysOf(answer).filter((key) => !ALLOWED.has(key))).toEqual([]);
+    expect(keysOf(answer).filter((key) => PRIVATE_KEYS.includes(key))).toEqual([]);
+    expect(JSON.stringify(answer)).not.toContain(ADDRESS);
+    expect(answer.lines[0].photo).toMatchObject({ alt: 'Sandalia Mia beige' });
   }
+}
+
+// Un pedido web pagado: confirma Atención y corre la cola.
+async function paidWebOrder(deliveryMode: 'PICKUP' | 'DELIVERY'): Promise<string> {
+  const created = await postWeb(webBody(await skuWithStock(), { deliveryMode })).expect(202);
+  await drainAll(app);
+  await call(app, 'post', `/orders/${created.body.id}/confirm-payment`, tokens.atencion);
+  await drainAll(app);
+  return created.body.id;
+}
+
+async function deliveryStepInPublicView(): Promise<void> {
+  const id = await paidWebOrder('DELIVERY');
+  const step = async (): Promise<string> => (await getPublic(id).expect(200)).body.deliveryStatus;
+  const advance = (path: string) => call(app, 'post', `/orders/${id}/${path}`, tokens.despacho);
+  await putDelivery(id, { deliveryMode: 'DELIVERY', address: ADDRESS }).expect(200);
+
+  const steps = [await step()];
+  await advance('prepared').expect(200);
+  steps.push(await step());
+  await advance('delivered').expect(200);
+  steps.push(await step());
+
+  expect(steps).toEqual(['PENDING', 'PREPARED', 'DELIVERED']);
+  const events = await db().query(
+    'SELECT payload::text AS text FROM domain_events WHERE aggregate_id = $1',
+    [id]
+  );
+  expect(events.length).toBeGreaterThan(0);
+  expect(JSON.stringify(events)).not.toContain(ADDRESS);
 }
 
 async function followOrder(): Promise<void> {
@@ -288,6 +331,10 @@ async function tooManyReads(): Promise<void> {
 
 describe('GET /public/orders/:id', () => {
   it('WC «Allowed keys only»: solo claves permitidas en el POST y en el GET', allowedKeysOnly);
+  it(
+    'WC «Delivery step in the public view»: el paso sin horas, personas ni dirección',
+    deliveryStepInPublicView
+  );
   it('WC «Follow a web order»: 200 con no-store, también en tránsito', followOrder);
   it('WC «Staff order is not public»: 404 igual que un id ajeno y abc', staffNotPublic);
   it('WC «Too many reads from one IP»: la lectura 121 recibe 429', tooManyReads, 60_000);

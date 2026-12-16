@@ -161,9 +161,29 @@ const processOnly = async (): Promise<void> => {
   while (await app.get(ProcessNextStockCommandUseCase).execute()) continue;
 };
 
+// El pedido sigue CONFIRMING con SALE_NOT_APPLIED, su reserva FROZEN y las reservadas en 1.
+async function expectHeldWithoutSale(ids: {
+  orderId: string;
+  variantId: string;
+  reservationId: string;
+}) {
+  const { orderId, variantId, reservationId } = ids;
+  expect(await orderRow(orderId)).toMatchObject({
+    ...{ status: 'CONFIRMING', expire_reason: null },
+    attention_reason: 'SALE_NOT_APPLIED',
+  });
+  const rows = await db().query('SELECT status FROM stock_reservations WHERE id = $1', [
+    reservationId,
+  ]);
+  expect(rows[0].status).toBe('FROZEN');
+  const sql = 'SELECT reserved FROM stock_levels WHERE variant_id = $1';
+  expect((await db().query(sql, [variantId]))[0].reserved).toBe(1);
+}
+
 function neverRequestedCases(): void {
-  it('OL «Sale never requested»: EXPIRED con SALE_NOT_APPLIED y order.attention_required', async () => {
-    const { orderId } = await reservedOrder();
+  it('OL «Sale never requested»: sigue CONFIRMING con SALE_NOT_APPLIED y la reserva FROZEN', async () => {
+    const held = await reservedOrder();
+    const { orderId } = held;
     await confirm(orderId);
     expect((await orderRow(orderId)).status).toBe('CONFIRMING');
     await exhaustDeliveries(app, INVENTORY_SUBSCRIBER);
@@ -174,10 +194,7 @@ function neverRequestedCases(): void {
     expect((await orderRow(orderId)).status).toBe('CONFIRMING');
     await reconcileOpen();
 
-    expect(await orderRow(orderId)).toMatchObject({
-      status: 'EXPIRED',
-      expire_reason: 'SALE_NOT_APPLIED',
-    });
+    await expectHeldWithoutSale(held);
     const attentions = await eventPayloads(orderId, 'order.attention_required');
     expect(attentions.map((row) => row.payload.reason)).toEqual(['SALE_NOT_APPLIED']);
   }, 30_000);

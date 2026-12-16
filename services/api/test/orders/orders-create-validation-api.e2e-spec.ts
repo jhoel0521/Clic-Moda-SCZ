@@ -199,6 +199,7 @@ async function orderFromLines(): Promise<void> {
   expect(res.body.lines[0]).toMatchObject({ units: 2, priceCents: 35000, status: 'REQUESTED' });
   expect(res.body.contact).toEqual({
     ...{ customerPhone: '+59170000011', customerName: 'Ana', recipientName: null },
+    deliveryAddress: null,
   });
   const rows = await db().query('SELECT id FROM customers WHERE phone = $1', ['+59170000011']);
   expect(rows.map((row: { id: string }) => row.id)).toEqual([res.body.customerId]);

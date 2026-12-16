@@ -28,7 +28,7 @@ const insertCustomer = (phone: string): Promise<unknown> =>
 
 describe('migración de customers', () => {
   it('columnas de customers', async () => {
-    const expected = ['created_at', 'id', 'name', 'phone', 'updated_at'];
+    const expected = ['created_at', 'id', 'name', 'phone', 'seen_at', 'updated_at'];
     expect(await columnsOf('customers')).toEqual(expected);
   });
 
@@ -43,7 +43,7 @@ describe('migración de customers', () => {
 
     await restoreMigrations(db);
 
-    expect(await columnsOf('customers')).toHaveLength(5);
+    expect(await columnsOf('customers')).toHaveLength(6);
   });
 });
 
@@ -51,7 +51,9 @@ const ORDER_COLUMNS = [
   ...['id', 'number', 'customer_id', 'source', 'status', 'delivery_mode', 'ref', 'recipient_name'],
   ...['attempt', 'status_since', 'payment_claimed_at', 'payment_claimed_by', 'paid_at'],
   ...['reject_reason', 'expire_reason', 'attention_reason', 'cart_code', 'created_by'],
-  ...['idempotency_key', 'request_hash', 'created_at', 'updated_at'],
+  ...['idempotency_key', 'request_hash', 'created_at', 'updated_at', 'account_id'],
+  ...['delivery_status', 'prepared_at', 'prepared_by', 'delivered_at', 'delivered_by'],
+  'delivery_address',
 ];
 const LINE_COLUMNS = [
   ...['order_id', 'line_no', 'variant_id', 'units', 'price_cents', 'sku'],
@@ -131,7 +133,7 @@ describe('índices y reversión de orders', () => {
     const names = (await db.query(sql)).map((row: { indexname: string }) => row.indexname);
     expect(names).toContain('IDX_orders_customer_status');
     const others = names.filter((name: string) => !/^(PK|UQ)_/.test(name));
-    expect(others).toEqual(['IDX_orders_customer_status']);
+    expect(others.sort()).toEqual(['IDX_orders_account_created', 'IDX_orders_customer_status']);
   });
 
   it('se deshace y se rehace', async () => {

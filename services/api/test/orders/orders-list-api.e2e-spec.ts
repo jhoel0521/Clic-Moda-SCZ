@@ -5,7 +5,12 @@ import { call, resetCatalog, seedTokens, startApp, type StaffTokens } from '../s
 import { orderBody, postOrder } from '../support/orders-api.js';
 import { bringOrderTo, type ReachableStatus } from '../support/orders.js';
 import { drainAll, stockedVariant } from '../support/work.js';
-import { insertDescribedVariant } from './orders-sql.js';
+import {
+  at,
+  deskOrder,
+  type DeskOrderSpec,
+} from '../../src/orders/testing/order-desk.reader.contract.js';
+import { insertDescribedVariant, seedDeskOrder } from './orders-sql.js';
 
 let app: INestApplication<App>;
 let tokens: StaffTokens;
@@ -188,13 +193,72 @@ async function itemShape(): Promise<void> {
   const [item] = res.body.items;
   expect(item).toMatchObject({ id: placed.id, code: placed.code, status: 'RESERVED' });
   expect(item.number).toBeGreaterThan(0);
-  expect(item.contact).toMatchObject({ name: 'Ana', recipientName: null });
+  expect(item.contact).toMatchObject({ name: 'Ana', recipientName: null, deliveryAddress: null });
+  expect(item).toMatchObject({ paidAt: null, deliveryStatus: 'PENDING' });
   expect(item.lines[0]).toMatchObject({
     ...{ productName: 'Sandalia Mia', slug: 'sandalia-mia', size: '37', color: 'Beige' },
     ...{ units: 1, photo: { revision: 3 } },
   });
   expect(res.body.webHold).toEqual({ pairs: 0, orders: 0, limit: 200 });
 }
+
+// Un pedido `PAID` de recojo sembrado con SQL en un paso de entrega; devuelve su id.
+async function seedStep(over: Partial<DeskOrderSpec>): Promise<string> {
+  const spec = deskOrder({ status: 'PAID', deliveryMode: 'PICKUP', ...over });
+  return (await seedDeskOrder(db(), spec)).id;
+}
+
+async function toPrepareOldestFirst(): Promise<void> {
+  const [late, early, middle] = [
+    await seedStep({ paidAt: at(60), createdAt: at(0) }),
+    await seedStep({ paidAt: at(-60), createdAt: at(1) }),
+    await seedStep({ paidAt: at(0), createdAt: at(2) }),
+  ];
+  await seedStep({ paidAt: at(10), deliveryStatus: 'PREPARED' });
+  await seedStep({ status: 'RESERVED' });
+
+  const res = await list('?delivery=pending', tokens.despacho).expect(200);
+
+  expect(idsOf(res.body)).toEqual([early, middle, late]);
+  expect(res.body.total).toBe(3);
+}
+
+async function stepWithOtherParams(): Promise<void> {
+  const prepared = await seedStep({ paidAt: at(0), deliveryStatus: 'PREPARED' });
+  await seedStep({ paidAt: at(1) });
+
+  const ignored = await list('?group=awaiting&delivery=prepared').expect(200);
+  const searched = await list('?delivery=prepared&q=Ana&page=1').expect(200);
+
+  expect(idsOf(ignored.body)).toEqual([prepared]);
+  expect(idsOf(searched.body)).toEqual([prepared]);
+}
+
+async function unknownStep(): Promise<void> {
+  for (const query of ['sent', '', 'PENDING']) {
+    const res = await list(`?delivery=${query}`).expect(422);
+    expect(res.body.issues.map((issue: { field: string }) => issue.field)).toEqual(['delivery']);
+  }
+}
+
+async function paidHomeDelivery(): Promise<void> {
+  const address = 'Calle Sucre 123';
+  const id = await seedStep({ deliveryMode: 'DELIVERY', deliveryAddress: address, paidAt: at(15) });
+
+  const res = await list('?delivery=pending', tokens.despacho).expect(200);
+
+  const [item] = res.body.items;
+  expect(item).toMatchObject({ id, status: 'PAID', deliveryStatus: 'PENDING' });
+  expect(item).toMatchObject({ paidAt: at(15).toISOString(), deliveryMode: 'DELIVERY' });
+  expect(item.contact).toMatchObject({ name: 'Ana', deliveryAddress: address });
+}
+
+describe('GET /orders?delivery=', () => {
+  it('OD «Orders to prepare, oldest first»: Despacho, del pago más antiguo', toPrepareOldestFirst);
+  it('OD «Group is ignored» y «Step and search together»: el paso manda', stepWithOtherParams);
+  it('OD «Unknown step»: 422 en delivery', unknownStep);
+  it('OD «Row of a paid home delivery»: pago, paso y dirección', paidHomeDelivery);
+});
 
 describe('GET /orders', () => {
   describe('sesión y roles', accessCases);

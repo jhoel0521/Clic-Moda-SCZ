@@ -157,30 +157,24 @@ function reserveFailureCases(): void {
 }
 
 function partialSaleCases(): void {
-  it('OL «Partial sale then late payment»: termina PAID con dos movimientos SALE', async () => {
+  it('OL «Partial sale then late payment»: sigue CONFIRMING y confirmar otra vez no cambia nada', async () => {
     const { orderId, a, b } = await twoLineOrder();
     await bringOrderTo(app, orderId, 'CONFIRMING');
     await deliverOnly();
     await exhaust(b);
     await drainAll(app);
-    expect(await orderRow(orderId)).toMatchObject({
-      status: 'EXPIRED',
-      expire_reason: 'SALE_NOT_APPLIED',
-    });
-    const soldLine1 = (await linesOf(orderId))[0]!;
+    const notApplied = { status: 'CONFIRMING', attention_reason: 'SALE_NOT_APPLIED' };
+    expect(await orderRow(orderId)).toMatchObject(notApplied);
+    const lines = await linesOf(orderId);
+    expect(lines.map((line) => line.status)).toEqual(['SOLD', 'ACTIVE']);
 
     await confirm(orderId);
     await drainAll(app);
-    expect(await orderRow(orderId)).toMatchObject({
-      status: 'RESERVED',
-      attention_reason: 'PAYMENT_TO_CONFIRM',
-    });
-    await confirm(orderId);
-    await drainAll(app);
 
-    expect((await orderRow(orderId)).status).toBe('PAID');
-    expect((await linesOf(orderId))[0]).toEqual({ ...soldLine1, status: 'SOLD' });
-    expect([await salesOf(a), await salesOf(b)]).toEqual([1, 1]);
+    expect(await orderRow(orderId)).toMatchObject(notApplied);
+    expect(await linesOf(orderId)).toEqual(lines);
+    expect(await liveReservations(orderId)).toBe(1);
+    expect([await salesOf(a), await salesOf(b)]).toEqual([1, 0]);
   }, 30_000);
 }
 
@@ -195,10 +189,8 @@ async function failSecondSellFirst(orderId: string, b: string): Promise<string[]
   return [first!, second!];
 }
 
-const AFTER_CLOSE = { status: 'EXPIRED', attention_reason: 'SALE_AFTER_CLOSE' };
-
 function lateSaleCases(): void {
-  it('OL «Sale that arrives after the sale failure»: SALE_NOT_APPLIED y después SALE_AFTER_CLOSE', async () => {
+  it('OL «Sale that arrives after the sale failure»: sigue CONFIRMING con un solo SALE_NOT_APPLIED', async () => {
     const { orderId, b } = await twoLineOrder();
     await bringOrderTo(app, orderId, 'CONFIRMING');
     await deliverOnly();
@@ -210,9 +202,10 @@ function lateSaleCases(): void {
     expect(await commandOf(first!, 'SELL')).toMatchObject({ status: 'APPLIED' });
     await deliverOnly();
 
-    expect(await orderRow(orderId)).toMatchObject(AFTER_CLOSE);
+    const notApplied = { status: 'CONFIRMING', attention_reason: 'SALE_NOT_APPLIED' };
+    expect(await orderRow(orderId)).toMatchObject(notApplied);
     expect((await linesOf(orderId))[0]!.status).toBe('SOLD');
-    expect(await attentionsOf(orderId)).toEqual(['SALE_NOT_APPLIED', 'SALE_AFTER_CLOSE']);
+    expect(await attentionsOf(orderId)).toEqual(['SALE_NOT_APPLIED']);
   }, 30_000);
 }
 
@@ -257,11 +250,16 @@ const soldDeliveryStatus = async (): Promise<string[]> =>
   ).map((row: { status: string }) => row.status);
 
 // La venta de la línea 2 falla con la de la línea 1 retenida; la conciliación periódica deja el pedido
-// EXPIRED y se confirma el pago tardío con la línea 1 todavía sin vender. Devuelve las dos reservas
-// de la línea 1: la vieja y la nueva.
+// CONFIRMING con SALE_NOT_APPLIED, y la prueba lo pasa a EXPIRED con SQL (las rutas ya no llegan) antes
+// de confirmar el pago tardío con la línea 1 todavía sin vender. Devuelve las dos reservas de la línea
+// 1: la vieja y la nueva.
 async function latePaymentBeforeTheSale(orderId: string, b: string): Promise<string[]> {
   const [first] = await failSecondSellFirst(orderId, b);
   await reconcileOpen();
+  await db().query(
+    "UPDATE orders SET status = 'EXPIRED', expire_reason = 'SALE_NOT_APPLIED' WHERE id = $1",
+    [orderId]
+  );
   const expired = { status: 'EXPIRED', expire_reason: 'SALE_NOT_APPLIED' };
   expect(await orderRow(orderId)).toMatchObject(expired);
   await deliverOnly();

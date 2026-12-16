@@ -181,7 +181,7 @@ async function confirmCrashingOnSecondSave(orderId: string): Promise<void> {
 }
 
 function crashCases(): void {
-  it('OL «Crash after claiming and nobody confirms again»: EXPIRED con TTL y EXPIRED_WITH_PAYMENT', async () => {
+  it('OL «Crash after claiming and nobody confirms again»: sigue RESERVED con PAYMENT_TO_CONFIRM y la reserva FROZEN', async () => {
     const orderId = await placeTestOrder(app, {
       lines: [{ variantId: await stockedVariant(app, 3), units: 1 }],
     });
@@ -189,16 +189,21 @@ function crashCases(): void {
     await confirmCrashingOnSecondSave(orderId);
     expect((await orderRow(orderId)).status).toBe('RESERVED');
 
-    clock.advance(901_000);
+    clock.advance(2 * 3_600_000);
     await app.get(SweepDueReservationsUseCase).execute();
     await drainAll(app);
     await reconcileOpen();
 
     expect(await orderRow(orderId)).toMatchObject({
-      ...{ status: 'EXPIRED', expire_reason: 'TTL' },
-      attention_reason: 'EXPIRED_WITH_PAYMENT',
+      ...{ status: 'RESERVED', expire_reason: null },
+      attention_reason: 'PAYMENT_TO_CONFIRM',
     });
-    expect(await orderEvents(orderId)).toContain('order.attention_required:EXPIRED_WITH_PAYMENT');
+    const [reservationId] = await reservationsOf(app, orderId);
+    const rows = await db().query('SELECT status FROM stock_reservations WHERE id = $1', [
+      reservationId,
+    ]);
+    expect(rows[0].status).toBe('FROZEN');
+    expect(await orderEvents(orderId)).toContain('order.attention_required:PAYMENT_TO_CONFIRM');
   }, 30_000);
 }
 

@@ -15,7 +15,7 @@ import { delayDeliveries, releaseDeliveries } from '../support/events.js';
 import { insertReservation } from '../inventory/inventory-sql.js';
 import { resetCatalog, startApp } from '../support/http.js';
 import { bringOrderTo, placeTestOrder, reservationsOf } from '../support/orders.js';
-import { drainAll, expireNow, stockedVariant } from '../support/work.js';
+import { drainAll, expireNow, reconcileAll, stockedVariant } from '../support/work.js';
 
 const INVENTORY_SUBSCRIBER = 'inventory.order-events';
 const HOUR = 3_600_000;
@@ -128,52 +128,161 @@ async function reservedAfterLatePayment(): Promise<string> {
   return orderId;
 }
 
+const reservedLevel = async (variantId: string): Promise<number> =>
+  (await db().query('SELECT reserved FROM stock_levels WHERE variant_id = $1', [variantId]))[0]
+    .reserved;
+
 function claimedCases(): void {
-  it('OL «Reservation expires with a claimed payment»: EXPIRED_WITH_PAYMENT y order.expired con TTL', async () => {
+  it('OL «Reservation of a paid order»: congelada, no vence ni con el barrido ni con el tiempo', async () => {
     const orderId = await reservedAfterLatePayment();
     const [current] = await reservationsOf(app, orderId);
+    const expired = (await payloadsOf(orderId, 'order.expired')).length;
 
     await toDue(current!);
+    clock.advance(7 * 24 * HOUR);
     await sweep();
     await drainAll(app);
 
-    const expired = { status: 'EXPIRED', expire_reason: 'TTL' };
-    expect(await orderRow(orderId)).toMatchObject({
-      ...expired,
-      attention_reason: 'EXPIRED_WITH_PAYMENT',
-    });
-    expect((await payloadsOf(orderId, 'order.expired')).at(-1)).toMatchObject({ reason: 'TTL' });
-    const attentions = await payloadsOf(orderId, 'order.attention_required');
-    expect(attentions.at(-1)).toMatchObject({ reason: 'EXPIRED_WITH_PAYMENT' });
+    expect((await reservationRow(current!)).status).toBe('FROZEN');
+    const reserved = { status: 'RESERVED', attention_reason: 'PAYMENT_TO_CONFIRM' };
+    expect(await orderRow(orderId)).toMatchObject(reserved);
+    expect(await payloadsOf(orderId, 'order.expired')).toHaveLength(expired);
   }, 10_000);
 }
 
-// Un pedido CONFIRMING cuyo SELL nunca llega a la cola y cuya reserva vence al terminar el
-// congelamiento: queda EXPIRED con SALE_NOT_APPLIED.
-async function saleNotApplied(): Promise<string> {
+// Anota el pago de un pedido RESERVED con SQL, como queda si el proceso cae entre anotarlo y congelar.
+const claimWithSql = (orderId: string): Promise<unknown> =>
+  db().query('UPDATE orders SET payment_claimed_at = $2, payment_claimed_by = $3 WHERE id = $1', [
+    orderId,
+    clock.now(),
+    randomUUID(),
+  ]);
+
+function heldCasesA(): void {
+  it('OL «Late payment with the pair free is held»: a las 2 horas sigue RESERVED y FROZEN, y al confirmar termina PAID', async () => {
+    const orderId = await reservedAfterLatePayment();
+    clock.advance(2 * HOUR);
+    await sweep();
+    await processOnly();
+    await reconcileAll(app);
+
+    const [current] = await reservationsOf(app, orderId);
+    expect((await reservationRow(current!)).status).toBe('FROZEN');
+    expect(await orderRow(orderId)).toMatchObject({
+      ...{ status: 'RESERVED', expire_reason: null },
+      attention_reason: 'PAYMENT_TO_CONFIRM',
+    });
+    await confirm(orderId);
+    await drainAll(app);
+    expect((await orderRow(orderId)).status).toBe('PAID');
+  }, 10_000);
+}
+
+function heldCasesB(): void {
+  it('OL «Crash after claiming is held by the reconciliation»: la reserva ACTIVE queda FROZEN y no vence', async () => {
+    const orderId = await placeTestOrder(app, {
+      lines: [{ variantId: await stockedVariant(app, 3), units: 1 }],
+    });
+    await bringOrderTo(app, orderId, 'RESERVED');
+    await claimWithSql(orderId);
+    const [reservationId] = await reservationsOf(app, orderId);
+    expect((await reservationRow(reservationId!)).status).toBe('ACTIVE');
+
+    await reconcileAll(app);
+    clock.advance(2 * HOUR);
+    await sweep();
+    await reconcileAll(app);
+
+    expect((await reservationRow(reservationId!)).status).toBe('FROZEN');
+    expect((await orderRow(orderId)).status).toBe('RESERVED');
+  }, 10_000);
+}
+
+function heldCasesC(): void {
+  it('OL «A reservation that expired before being held»: EXPIRED con TTL y EXPIRED_WITH_PAYMENT', async () => {
+    const orderId = await placeTestOrder(app, {
+      lines: [{ variantId: await stockedVariant(app, 3), units: 1 }],
+    });
+    await bringOrderTo(app, orderId, 'RESERVED');
+    await claimWithSql(orderId);
+
+    await expireNow(app, await reservationsOf(app, orderId));
+    await reconcileAll(app);
+
+    expect(await orderRow(orderId)).toMatchObject({
+      ...{ status: 'EXPIRED', expire_reason: 'TTL' },
+      attention_reason: 'EXPIRED_WITH_PAYMENT',
+    });
+  }, 10_000);
+}
+
+function heldCases(): void {
+  heldCasesA();
+  heldCasesB();
+  heldCasesC();
+}
+
+// Un pedido CONFIRMING cuyo SELL nunca llega a la cola: pasado el plazo, una pasada de conciliación
+// lo deja CONFIRMING con SALE_NOT_APPLIED y su reserva sigue FROZEN, sin vencer.
+async function saleNotApplied(delay = HOUR): Promise<{ orderId: string; variantId: string }> {
+  const variantId = await stockedVariant(app, 3);
+  const orderId = await placeTestOrder(app, { lines: [{ variantId, units: 1 }] });
+  await bringOrderTo(app, orderId, 'CONFIRMING');
+  await delayDeliveries(app, INVENTORY_SUBSCRIBER, delay);
+  clock.advance(901_000);
+  await sweep();
+  await reconcileAll(app);
+  return { orderId, variantId };
+}
+
+// Lo que la ruta ya no alcanza: el pedido EXPIRED que dejaba la venta no aplicada.
+async function expiredByNotApplied(): Promise<string> {
   const orderId = await placeTestOrder(app, {
     lines: [{ variantId: await stockedVariant(app, 3), units: 1 }],
   });
-  await bringOrderTo(app, orderId, 'CONFIRMING');
-  await delayDeliveries(app, INVENTORY_SUBSCRIBER, HOUR);
-  clock.advance(901_000);
-  await sweep();
-  await drainAll(app);
+  await bringOrderTo(app, orderId, 'EXPIRED');
+  await db().query(
+    `UPDATE orders SET expire_reason = 'SALE_NOT_APPLIED', attention_reason = 'SALE_NOT_APPLIED'
+     WHERE id = $1`,
+    [orderId]
+  );
   return orderId;
 }
 
-function saleCases(): void {
-  it('OL «Sale not applied»: EXPIRED con SALE_NOT_APPLIED y order.attention_required', async () => {
-    const orderId = await saleNotApplied();
+function saleCasesA(): void {
+  it('OL «Sale not applied»: CONFIRMING con SALE_NOT_APPLIED, reserva FROZEN y un solo aviso', async () => {
+    const { orderId, variantId } = await saleNotApplied();
+    await reconcileAll(app);
 
-    const expired = { status: 'EXPIRED', expire_reason: 'SALE_NOT_APPLIED' };
-    expect(await orderRow(orderId)).toMatchObject(expired);
+    expect(await orderRow(orderId)).toMatchObject({
+      ...{ status: 'CONFIRMING', expire_reason: null },
+      attention_reason: 'SALE_NOT_APPLIED',
+    });
+    const [reservationId] = await reservationsOf(app, orderId);
+    expect((await reservationRow(reservationId!)).status).toBe('FROZEN');
+    expect(await reservedLevel(variantId)).toBe(1);
     const attentions = await payloadsOf(orderId, 'order.attention_required');
     expect(attentions.map((payload) => payload.reason)).toEqual(['SALE_NOT_APPLIED']);
   }, 10_000);
+}
 
+function saleCasesB(): void {
+  it('OL «Sale never requested»: pasan 7 días y la reserva sigue FROZEN, sin vencer', async () => {
+    const { orderId, variantId } = await saleNotApplied(30 * 24 * HOUR);
+    clock.advance(7 * 24 * HOUR);
+    await sweep();
+    await reconcileAll(app);
+
+    expect((await orderRow(orderId)).status).toBe('CONFIRMING');
+    const [reservationId] = await reservationsOf(app, orderId);
+    expect((await reservationRow(reservationId!)).status).toBe('FROZEN');
+    expect(await reservedLevel(variantId)).toBe(1);
+  }, 10_000);
+}
+
+function saleCasesC(): void {
   it('OL «Reason cleared by a new attempt»: RESERVING sin motivo de atención ni expireReason', async () => {
-    const orderId = await saleNotApplied();
+    const orderId = await expiredByNotApplied();
     expect((await orderRow(orderId)).attention_reason).toBe('SALE_NOT_APPLIED');
 
     await confirm(orderId);
@@ -183,6 +292,12 @@ function saleCases(): void {
       ...{ expire_reason: null, attention_reason: null },
     });
   }, 10_000);
+}
+
+function saleCases(): void {
+  saleCasesA();
+  saleCasesB();
+  saleCasesC();
 }
 
 function frozenCases(): void {
@@ -201,7 +316,7 @@ function frozenCases(): void {
     expect(await orderRow(orderId)).toMatchObject(reserved);
     const [current] = await reservationsOf(app, orderId);
     expect(current).not.toBe(old);
-    expect((await reservationRow(current!)).status).toBe('ACTIVE');
+    expect((await reservationRow(current!)).status).toBe('FROZEN');
   }, 10_000);
 }
 
@@ -229,7 +344,7 @@ function ownReservationCases(): void {
       { type: 'RELEASE', reservation_id: old, status: 'APPLIED' },
       { type: 'RESERVE', reservation_id: current, status: 'APPLIED' },
     ]);
-    expect((await reservationRow(current!)).status).toBe('ACTIVE');
+    expect((await reservationRow(current!)).status).toBe('FROZEN');
     const reserved = { status: 'RESERVED', attention_reason: 'PAYMENT_TO_CONFIRM' };
     expect(await orderRow(orderId)).toMatchObject(reserved);
   }, 10_000);
@@ -239,9 +354,10 @@ const processOnly = async (): Promise<void> => {
   while (await app.get(ProcessNextStockCommandUseCase).execute()) continue;
 };
 
-// Un pedido EXPIRED de 2 líneas, por las rutas: la línea 1 vendida y la reserva de la línea 2
-// vencida. Con los SELL retenidos, vence solo la línea 2; después llegan los SELL, el de la línea 1
-// se aplica y el de la línea 2 ya no.
+// Un pedido EXPIRED de 2 líneas: la línea 1 vendida y la reserva de la línea 2 vencida. Una FROZEN ya
+// no vence, así que la reserva de la línea 2 se cierra con SQL (y sus unidades vuelven al stock) con
+// los SELL retenidos; después llegan los SELL, el de la línea 1 se aplica y el de la línea 2 ya no. El
+// pedido, que queda CONFIRMING con SALE_NOT_APPLIED, se pasa a EXPIRED con SQL: es lo que dejaba antes.
 async function soldAndExpired(a: string, b: string): Promise<string> {
   const orderId = await placeTestOrder(app, {
     lines: [a, b].map((variantId) => ({ variantId, units: 1 })),
@@ -249,16 +365,18 @@ async function soldAndExpired(a: string, b: string): Promise<string> {
   await bringOrderTo(app, orderId, 'CONFIRMING');
   await delayDeliveries(app, INVENTORY_SUBSCRIBER, HOUR);
   const [, second] = await reservationsOf(app, orderId);
-  await db().query('UPDATE stock_reservations SET frozen_until = $2 WHERE id = $1', [
-    second,
-    new Date(clock.now().getTime() - 1000),
-  ]);
-  await sweep();
-  await processOnly();
+  const close = "SET status = 'EXPIRED', frozen_until = NULL, resolved_at = now() WHERE id = $1";
+  await db().query(`UPDATE stock_reservations ${close}`, [second]);
+  await db().query('UPDATE stock_levels SET reserved = reserved - 1 WHERE variant_id = $1', [b]);
   await releaseDeliveries(app, INVENTORY_SUBSCRIBER, clock.now());
   await deliverOnly();
   await processOnly();
   await deliverOnly();
+  await reconcileAll(app);
+  await db().query(
+    `UPDATE orders SET status = 'EXPIRED', expire_reason = 'SALE_NOT_APPLIED' WHERE id = $1`,
+    [orderId]
+  );
   return orderId;
 }
 
@@ -308,6 +426,7 @@ describe('Pedido: vencimientos y pago tardío con el reloj inyectado', () => {
   describe('vencimientos', expiresCases);
   describe('motivo y liberación', keepsReasonCases);
   describe('vencimiento con el pago anotado', claimedCases);
+  describe('reservas retenidas', heldCases);
   describe('venta no aplicada', saleCases);
   describe('congelamiento imposible', frozenCases);
   describe('la reserva propia no bloquea', ownReservationCases);

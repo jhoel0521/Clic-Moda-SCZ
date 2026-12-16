@@ -48,6 +48,7 @@ const contactOf = {
   customerPhone: '+59170000021',
   customerName: 'Ana',
   recipientName: 'Luis',
+  deliveryAddress: null,
 };
 
 async function dispatchReadsPaid(): Promise<void> {
@@ -57,6 +58,12 @@ async function dispatchReadsPaid(): Promise<void> {
   const res = await get(orderId, tokens.despacho).expect(200);
 
   expect(res.body).toMatchObject({ id: orderId, status: 'PAID', contact: contactOf });
+  expect(res.body).toMatchObject({
+    deliveryStatus: 'PENDING',
+    preparedAt: null,
+    deliveredBy: null,
+  });
+  expect(res.body.contact).toHaveProperty('deliveryAddress', null);
   expect(res.body.number).toBeGreaterThan(0);
   expect(res.body.lines).toHaveLength(1);
 }
@@ -86,7 +93,7 @@ async function frozenReservation(): Promise<void> {
 
   expect(res.body.status).toBe('CONFIRMING');
   expect(res.body.lines[0]).toMatchObject({ status: 'ACTIVE', reservationStatus: 'FROZEN' });
-  expect(typeof res.body.lines[0].frozenUntil).toBe('string');
+  expect(res.body.lines[0].frozenUntil).toBeNull();
 }
 
 describe('GET /orders/:id: roles y contacto', () => {
@@ -100,10 +107,11 @@ const TOP_LEVEL = [
   ...['id', 'number', 'code', 'status', 'source', 'deliveryMode', 'ref', 'customerId', 'createdBy'],
   ...['attempt', 'totalCents', 'paymentClaimedAt', 'paymentClaimedBy', 'paidAt', 'rejectReason'],
   ...['expireReason', 'attentionReason', 'createdAt', 'updatedAt', 'lines', 'contact'],
+  ...['deliveryStatus', 'preparedAt', 'preparedBy', 'deliveredAt', 'deliveredBy'],
 ];
 const LINE_KEYS = [
   ...['lineNo', 'variantId', 'sku', 'units', 'priceCents', 'status'],
-  ...['reservationStatus', 'expiresAt', 'frozenUntil'],
+  ...['reservationStatus', 'expiresAt', 'frozenUntil', 'saleFailed', 'salePending'],
   ...['productName', 'slug', 'size', 'color', 'photo'],
 ];
 
@@ -112,6 +120,13 @@ async function myId(): Promise<string> {
     .get('/auth/me')
     .set('Authorization', `Bearer ${tokens.atencion}`);
   return me.body.id;
+}
+
+// Un pedido recién reservado: sin paso de entrega, horas ni personas, y sin dirección en la raíz.
+function expectNoDeliveryYet(body: object): void {
+  expect(body).toMatchObject({ deliveryStatus: 'PENDING', preparedAt: null, preparedBy: null });
+  expect(body).toMatchObject({ deliveredAt: null, deliveredBy: null });
+  expect(body).not.toHaveProperty('deliveryAddress');
 }
 
 async function shapeOfReserved(): Promise<void> {
@@ -127,12 +142,15 @@ async function shapeOfReserved(): Promise<void> {
   expect(res.body).toMatchObject({ status: 'RESERVED', source: 'STAFF', ref: null });
   expect(res.body).toMatchObject({ paymentClaimedAt: null, paymentClaimedBy: null, paidAt: null });
   expect(res.body).toMatchObject({ rejectReason: null, expireReason: null, attentionReason: null });
+  expectNoDeliveryYet(res.body);
   for (const line of res.body.lines) {
     expect(Object.keys(line).sort()).toEqual([...LINE_KEYS].sort());
     expect(line).toMatchObject({
       status: 'ACTIVE',
       reservationStatus: 'ACTIVE',
       frozenUntil: null,
+      saleFailed: false,
+      salePending: false,
     });
     expect(typeof line.expiresAt).toBe('string');
   }

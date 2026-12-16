@@ -23,6 +23,14 @@ import { ListOrdersUseCase } from '../../src/orders/application/use-cases/list-o
 import { PlaceWebOrderUseCase } from '../../src/orders/application/use-cases/place-web-order.use-case.js';
 import { GetCheckoutRulesUseCase } from '../../src/orders/application/use-cases/get-checkout-rules.use-case.js';
 import { GetPublicOrderUseCase } from '../../src/orders/application/use-cases/get-public-order.use-case.js';
+import {
+  ExtendChatOrdersForAttachmentUseCase,
+  HoldChatOrdersUseCase,
+  ReleaseChatOrdersHoldUseCase,
+} from '../../src/orders/application/use-cases/chat-order-holds.use-cases.js';
+import { FindChatOrderUseCase } from '../../src/orders/application/use-cases/find-chat-order.use-case.js';
+import { LinkWebOrdersByPhoneUseCase } from '../../src/orders/application/use-cases/link-web-orders-by-phone.use-case.js';
+import { ListChatOrdersUseCase } from '../../src/orders/application/use-cases/list-chat-orders.use-case.js';
 import { PlaceOrderUseCase } from '../../src/orders/application/use-cases/place-order.use-case.js';
 import { ReadCartUseCase } from '../../src/orders/application/use-cases/read-cart.use-case.js';
 import { ReconcileOpenOrdersUseCase } from '../../src/orders/application/use-cases/reconcile-open-orders.use-case.js';
@@ -58,7 +66,12 @@ const TOKENS = [
   ORDER_DESK_READER,
 ];
 
-const EXPORTED = [PlaceOrderUseCase, ConfirmPaymentUseCase, GetOrderUseCase, ReadCartUseCase];
+// Solo lo que otro módulo importa: agent (pedidos y carrito), accounts (vincular pedidos web) y conversations (apartar).
+const EXPORTED = [
+  ...[PlaceOrderUseCase, ReadCartUseCase, FindChatOrderUseCase, ListChatOrdersUseCase],
+  ...[LinkWebOrdersByPhoneUseCase, HoldChatOrdersUseCase],
+  ...[ReleaseChatOrdersHoldUseCase, ExtendChatOrdersForAttachmentUseCase],
+];
 
 function providersCases(): void {
   it('app.get resuelve los casos de uso y todos los tokens de orders', async () => {
@@ -66,10 +79,10 @@ function providersCases(): void {
     for (const token of [...USE_CASES, ...TOKENS]) expect(app.get(token)).toBeDefined();
   });
 
-  it('OrdersModule exporta exactamente cuatro casos de uso (D1)', () => {
+  it('OrdersModule exporta exactamente los ocho casos de uso que otro módulo usa', () => {
     const exported = Reflect.getMetadata('exports', OrdersModule) as unknown[];
     expect(exported).toHaveLength(EXPORTED.length);
-    expect(exported).toEqual(expect.arrayContaining(EXPORTED));
+    expect(new Set(exported)).toEqual(new Set(EXPORTED));
   });
 
   it('ORDER_SETTINGS toma la configuración de la prueba', async () => {

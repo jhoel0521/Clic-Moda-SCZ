@@ -7,7 +7,7 @@ import { ConfirmPaymentUseCase } from '../../src/orders/application/use-cases/co
 import { call, resetCatalog, seedTokens, startApp, type StaffTokens } from '../support/http.js';
 import { orderBody, postOrder, unit } from '../support/orders-api.js';
 import { bringOrderTo, placeTestOrder, reservationsOf } from '../support/orders.js';
-import { drainAll, expireNow, stockedVariant } from '../support/work.js';
+import { expireNow, stockedVariant, withSettlePump } from '../support/work.js';
 
 const TIMEOUT = 30_000;
 const ON = { STOCK_QUEUE_WORKER: 'on', EVENT_DISPATCHER: 'on' };
@@ -119,9 +119,9 @@ async function confirmConfirming(s: State): Promise<void> {
   const command = { orderId, confirmedBy: randomUUID(), maxWaitMs: 0 };
   expect((await s.app.get(ConfirmPaymentUseCase).execute(command)).status).toBe('CONFIRMING');
 
-  const draining = sleep(200).then(() => drainAll(s.app));
-  const res = await confirm(s, orderId);
-  await draining;
+  // Como el trabajador real: sigue vaciando la cola hasta que responde (si una vuelta encuentra la
+  // variante tomada por otra conexión, la siguiente la procesa).
+  const res = await withSettlePump(s.app, () => confirm(s, orderId));
 
   expect([res.status, res.body.status]).toEqual([200, 'PAID']);
   const sales =
