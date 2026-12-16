@@ -43,11 +43,11 @@ function world() {
 }
 
 describe('GetPublicSettingsUseCase', () => {
-  it('sin nada guardado entrega la semilla "Clic Moda SC" con su paleta', async () => {
+  it('sin nada guardado entrega la semilla "Vera Shoes" con su paleta', async () => {
     const result = await world().get.execute();
 
     expect([result.brandName, result.color.primary, result.logo]).toEqual([
-      'Clic Moda SC',
+      'Vera Shoes',
       '#c7305a',
       null,
     ]);

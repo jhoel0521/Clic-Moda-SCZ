@@ -18,6 +18,7 @@ Este change pertenece a la **etapa 2 de `openspec/ROADMAP.md`, «Abrir la tienda
 - **Guía de operación** (`docs/operacion.md`): requisitos mínimos del servidor, DNS, instalación, actualización, copias, restauración, registros, Google y el criterio de aceptación de `web-order-flow`.
 - **Vista previa de los enlaces de producto:** el título que leen WhatsApp, Facebook y X lleva el nombre y el precio. Un script comprueba 10 enlaces de producto.
 - **Pantalla de permiso de Google** publicada con el enlace a `/privacidad`, con los pasos exactos en la guía.
+- **Variante de demo en Coolify (2026-12-16):** `docker-compose.coolify.yml` para publicar una demo con productos de ejemplo en un servidor de Coolify compartido, con la cabecera `X-Robots-Tag: noindex, nofollow` en la tienda y el panel (`SITE_NOINDEX=1`), una variable opcional `SEED_WHATSAPP` para el número de la configuración inicial y la carga de fotos por el panel. No es producción: producción sigue con Caddy (D1).
 
 ## Puerta de salida (copiada de `openspec/ROADMAP.md`)
 

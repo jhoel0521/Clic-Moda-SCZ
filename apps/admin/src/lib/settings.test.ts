@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { issuesToErrors, toBody, toForm, validateForm, whatsappLink, type SettingsData } from './settings';
 
 const data: SettingsData = {
-  brandName: 'Clic Moda SC',
+  brandName: 'Vera Shoes',
   tagline: 'Calzado de moda',
   color: { primary: '#c7305a', dark: '#9e2647', light: '#db6988', soft: '#fbeef2', onPrimary: '#ffffff' },
   logo: null,
   seo: {
-    title: 'Clic Moda SC · Calzado de moda en Santa Cruz',
+    title: 'Vera Shoes · Calzado de moda en Santa Cruz',
     description:
       'Zapatos de moda en Santa Cruz de la Sierra. Mira el catálogo, elige tu talla y cierra tu compra por WhatsApp.',
     shareImage: null,

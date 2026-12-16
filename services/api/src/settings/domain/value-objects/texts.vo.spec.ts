@@ -29,7 +29,7 @@ describe('textos de la marca: límites', () => {
 
 describe('textos de la marca: limpieza', () => {
   it('recorta espacios y junta los repetidos', () => {
-    expect(BrandName.of('  Clic   Moda  SC ').value).toBe('Clic Moda SC');
+    expect(BrandName.of('  Vera   Shoes ').value).toBe('Vera Shoes');
   });
 
   it('rechaza etiquetas HTML y dice qué campo falló', () => {

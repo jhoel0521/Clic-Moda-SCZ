@@ -55,3 +55,23 @@ it('protección de pantallas — con sesión vigente deja pasar', async () => {
 it('el nombre de la cookie es el esperado', () => {
   expect(SESSION_COOKIE).toBe('clic_admin_session');
 });
+
+it('noindex — con SITE_NOINDEX=1 todas las respuestas llevan X-Robots-Tag, también la redirección a login', async () => {
+  vi.stubEnv('SITE_NOINDEX', '1');
+  const redirected = await run('/productos');
+  const unauthorized = await run('/api/catalog/products');
+  const passed = await run('/login');
+  vi.unstubAllEnvs();
+
+  for (const res of [redirected, unauthorized, passed]) {
+    expect(res.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
+  }
+});
+
+it('noindex — sin la variable no se agrega nada', async () => {
+  vi.stubEnv('SITE_NOINDEX', '');
+  const res = await run('/login');
+  vi.unstubAllEnvs();
+
+  expect(res.headers.get('X-Robots-Tag')).toBeNull();
+});

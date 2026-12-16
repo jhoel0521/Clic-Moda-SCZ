@@ -21,11 +21,11 @@ import {
 import { EnqueueStockCommandUseCase } from '../inventory/application/use-cases/enqueue-stock-command.use-case.js';
 import { ProcessNextStockCommandUseCase } from '../inventory/application/use-cases/process-next-stock-command.use-case.js';
 import { UpdateStockSettingsUseCase } from '../inventory/application/use-cases/update-stock-settings.use-case.js';
-import { StoreSettings } from '../settings/domain/entities/store-settings.entity.js';
 import {
   STORE_SETTINGS_REPOSITORY,
   type StoreSettingsRepository,
 } from '../settings/domain/store-settings.repository.port.js';
+import { initialSettings } from './initial-settings.js';
 import { DEMO_CATEGORIES, DEMO_PRODUCTS, type DemoProduct } from './demo-catalog.data.js';
 
 // Datos de demostración (los de la demo aprobada). Idempotente: se puede ejecutar varias veces sin
@@ -104,11 +104,12 @@ async function locate(
   }
 }
 
-// La tienda arranca con la marca provisional "Clic Moda SC"; si el Gerente ya guardó la suya, no se toca.
+// La tienda arranca con la marca "Vera Shoes" (y SEED_WHATSAPP, si se define); si el Gerente ya guardó la suya,
+// no se toca.
 async function ensureStoreSettings(app: INestApplicationContext): Promise<boolean> {
   const repo = app.get<StoreSettingsRepository>(STORE_SETTINGS_REPOSITORY);
   if (await repo.find()) return false;
-  await repo.save(StoreSettings.seed());
+  await repo.save(initialSettings(process.env));
   return true;
 }
 

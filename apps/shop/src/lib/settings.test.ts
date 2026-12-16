@@ -66,7 +66,7 @@ describe('respaldo cuando nunca hubo un valor', () => {
 
     const settings = await store.get();
 
-    expect([settings.brandName, settings.contact.whatsapp]).toEqual(['Clic Moda SC', '']);
+    expect([settings.brandName, settings.contact.whatsapp]).toEqual(['Vera Shoes', '']);
   });
 
   it('cuando la API vuelve, deja de usar el respaldo', async () => {

@@ -2,6 +2,10 @@
 
 The version of the standard increases with every change to `.ux/standard/`. Reports record the version they were made against.
 
+## [0.4.0] — 2026-12-16
+- Marca real: la tienda se llama Vera Shoes. `brand.md` documenta el nombre, el concepto del ícono y el uso del logo; `brand/` guarda el ícono, el ícono de aplicación, el de perfil, el logo horizontal claro y oscuro, la versión de un color y la lámina original. No cambia colores ni tokens (los códigos de la lámina ya eran los de `tokens.json`).
+- Requested by: dueño del negocio (lámina de marca; change `vera-shoes-brand`) · Reason: el nombre «Clic Moda SC» era el del proyecto y el favicon era el de Astro.
+
 ## [0.3.2] — 2026-12-15
 - Glosario de `users.md`: se suman «Caso», «Tomar», «Devolver al agente», «Comprobante recibido», «Borrador», «Clientas» y «Agente» con los términos que no se deben usar. No cambia colores, marca ni tokens.
 - Requested by: equipo (change `admin-orders-crm`, ux-check de las pantallas Casos, Clientas, Agente y Simulador) · Reason: el panel nuevo usa estas palabras y las specs de `whatsapp-channel`, `sales-agent` y `admin-orders-crm` las definen; sin glosario cada pantalla podía decirlas distinto.

@@ -1,0 +1,149 @@
+# Demo pública en Coolify (servidor compartido): tienda, panel, API y PostgreSQL. Sin proxy propio: Coolify
+# (Traefik) pone el HTTPS y enruta por dominio. Se despliega como aplicación «Docker Compose» (carpeta base /).
+# Es solo para la demo; producción usa docker-compose.prod.yml con Caddy (ver openspec/changes/production-deploy).
+#
+# Reglas para convivir con otras aplicaciones del mismo servidor: sin `name`, `container_name`, `ports`,
+# nombres fijos de imagen, subredes ni IP fijas. Solo la tienda y el panel se anuncian al proxy (`expose` y
+# SERVICE_FQDN_*); la API y PostgreSQL no se publican. Variables y pasos: docs/operacion.md, sección «Demo en Coolify».
+
+# Rotación de los logs de contenedor: el disco compartido no se llena.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '5'
+
+services:
+  shop:
+    build:
+      context: ./apps/shop
+      args:
+        SITE_URL: https://${SHOP_DOMAIN:?Define SHOP_DOMAIN (solo el dominio, sin https://)}
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 256m
+    expose:
+      - '10012'
+    environment:
+      # Coolify enruta el dominio de este servicio al puerto 10012.
+      - SERVICE_FQDN_SHOP_10012
+      - API_URL=http://api:10010
+      - SITE_URL=https://${SHOP_DOMAIN}
+      # Demo: ningún buscador la muestra (cabecera X-Robots-Tag en todas las respuestas).
+      - SITE_NOINDEX=1
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:10012/robots.txt > /dev/null || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  admin:
+    build:
+      context: ./apps/admin
+      args:
+        SITE_URL: https://${ADMIN_DOMAIN:?Define ADMIN_DOMAIN (solo el dominio, sin https://)}
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 256m
+    expose:
+      - '10011'
+    environment:
+      - SERVICE_FQDN_ADMIN_10011
+      - API_URL=http://api:10010
+      - SITE_URL=https://${ADMIN_DOMAIN}
+      - SHOP_URL=https://${SHOP_DOMAIN}
+      - SITE_NOINDEX=1
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:10011/login > /dev/null || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  api:
+    build:
+      context: ./services/api
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 512m
+    # Cada arranque aplica las migraciones, crea el primer Gerente y el catálogo de ejemplo (los tres pasos
+    # son idempotentes) y deja la API como proceso principal (`exec`) para que reciba las señales.
+    # `-e`: si un paso falla, el contenedor falla en vez de seguir con la base a medias.
+    command:
+      - sh
+      - -ec
+      - |
+        node node_modules/typeorm/cli.js migration:run -d dist/shared/infrastructure/database/data-source.js
+        node dist/identity/infrastructure/cli/seed-manager.js
+        node dist/seed/seed-catalog.js
+        exec node dist/main.js
+    environment:
+      NODE_ENV: production
+      PORT: '10010'
+      DB_HOST: postgres
+      DB_PORT: '5432'
+      DB_USER: clic_moda
+      DB_NAME: clic_moda
+      # Claves que genera Coolify (persisten entre despliegues): nadie las escribe.
+      DB_PASSWORD: ${SERVICE_PASSWORD_DBPASSWORD}
+      AUTH_JWT_KEY: ${SERVICE_PASSWORD_64_JWTKEY}
+      INITIAL_MANAGER_EMAIL: ${INITIAL_MANAGER_EMAIL:?Define INITIAL_MANAGER_EMAIL}
+      INITIAL_MANAGER_PASSWORD: ${SERVICE_PASSWORD_MANAGERPASSWORD}
+      # WhatsApp que muestra la tienda al crearse su configuración inicial (opcional; 10 a 15 dígitos con código
+      # de país). Vacío: queda el número de ejemplo del código. Una vez creada, se cambia desde el panel.
+      SEED_WHATSAPP: ${SEED_WHATSAPP:-}
+      MEDIA_STORAGE: disk
+      MEDIA_DISK_DIR: /data/media
+      # La dirección de la tienda cambia con cada despliegue de Coolify (red privada, sin IP fija): se confía
+      # en las redes privadas. Solo la tienda y el panel comparten red con la API, y solo la tienda manda
+      # X-Forwarded-For (la IP que le puso el proxy de Coolify, que descarta la que trae la clienta).
+      TRUST_PROXY: uniquelocal
+      SHOP_PUBLIC_URL: https://${SHOP_DOMAIN}
+      # Demo: sin chat real, sin agente, sin borrado automático.
+      CHANNEL_ADAPTER: simulator
+      AGENT_MODEL: 'off'
+      RETENTION_PURGE: simulate
+      ERASURE_LOG_PATH: /data/registro/cuentas-borradas.log
+    volumes:
+      - media:/data/media
+      - registro:/data/registro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:10010/health > /dev/null || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      # Migraciones y catálogo de ejemplo antes de que la API empiece a responder.
+      start_period: 120s
+
+  postgres:
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 256m
+    environment:
+      POSTGRES_USER: clic_moda
+      POSTGRES_DB: clic_moda
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_DBPASSWORD}
+    volumes:
+      # Postgres 18: el volumen va en /var/lib/postgresql, no en .../data.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:
+  media:
+  registro:

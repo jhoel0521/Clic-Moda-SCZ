@@ -37,11 +37,11 @@ export class StoreSettings {
   // Valores de arranque mientras el Gerente no guarde los suyos. El WhatsApp es un marcador a reemplazar.
   static seed(now: Date = new Date()): StoreSettings {
     return new StoreSettings({
-      brandName: BrandName.of('Clic Moda SC'),
+      brandName: BrandName.of('Vera Shoes'),
       tagline: Tagline.of('Calzado de moda en Santa Cruz'),
       brandColor: BrandColor.of('#c7305a'),
       logo: null,
-      seoTitle: SeoTitle.of('Clic Moda SC · Calzado de moda en Santa Cruz'),
+      seoTitle: SeoTitle.of('Vera Shoes · Calzado de moda en Santa Cruz'),
       seoDescription: SeoDescription.of(
         'Zapatos de moda en Santa Cruz de la Sierra. Mira el catálogo, elige tu talla y cierra tu compra por WhatsApp.'
       ),

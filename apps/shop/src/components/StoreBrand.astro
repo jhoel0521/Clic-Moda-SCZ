@@ -1,4 +1,5 @@
 ---
+import BrandMark from './BrandMark.astro';
 import { splitBrand } from '../lib/brand';
 import type { StoreSettings } from '../lib/settings';
 
@@ -26,9 +27,12 @@ const { lead, accent } = splitBrand(brandName);
       class="h-9 w-auto max-w-[40vw] object-contain lg:h-10"
     />
   ) : (
-    <span class="block truncate text-xl font-black tracking-tight text-ink sm:text-2xl">
-      {lead}
-      {accent && <span class="text-brand-dark"> {accent}</span>}
+    <span class="flex min-w-0 items-center gap-2">
+      <BrandMark strokeWidth={58} class="h-6 w-7 shrink-0 text-brand-dark sm:h-7 sm:w-8" />
+      <span class="block truncate text-xl font-bold tracking-tight text-ink sm:text-2xl">
+        {lead}
+        {accent && <span class="text-brand-dark"> {accent}</span>}
+      </span>
     </span>
   )}
 </a>

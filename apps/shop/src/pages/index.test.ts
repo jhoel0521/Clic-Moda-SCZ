@@ -53,9 +53,11 @@ describe('inicio: marca desde la configuración', () => {
     expect(html).toContain('name="theme-color" content="#2d5b8a"');
   });
 
-  it('sin logo muestra el nombre como texto y con logo muestra la imagen de la tienda', async () => {
+  it('sin logo muestra el icono decorativo y el nombre; con logo muestra la imagen de la tienda', async () => {
     withApi();
-    expect(await render(Index)).toContain('font-black tracking-tight');
+    const plain = await render(Index);
+    expect(plain).toMatch(/<svg[^>]*viewBox="60 55 910 765"[^>]*aria-hidden="true"/);
+    expect(plain).toContain('font-bold tracking-tight');
 
     settingsStore.reset();
     withApi({ logo: { mediaId: LOGO, path: `/m/${LOGO}/logo-2.webp`, alt: 'Logo' } });
@@ -63,6 +65,7 @@ describe('inicio: marca desde la configuración', () => {
 
     expect(html).toContain(`src="/m/${LOGO}/logo-2.webp"`);
     expect(html).toContain('alt="Verashoe"');
+    expect(html).not.toContain('viewBox="60 55 910 765"');
   });
 });
 
@@ -85,9 +88,7 @@ describe('inicio: SEO y compartir', () => {
 
     const html = await render(Index);
 
-    expect(html).toContain(
-      '<title>Clic Moda SC · Calzado de moda en Santa Cruz · Verashoe</title>'
-    );
+    expect(html).toContain('<title>Vera Shoes · Calzado de moda en Santa Cruz · Verashoe</title>');
     expect(html).toContain('property="og:site_name" content="Verashoe"');
     expect(html).toContain('name="twitter:card"');
     expect(html).toContain('rel="canonical"');
@@ -138,7 +139,7 @@ describe('WhatsApp ausente y API caída', () => {
 
     const html = await render(Index);
 
-    expect(html).toContain('Clic Moda SC');
+    expect(html).toContain('Vera Shoes');
   });
 });
 
