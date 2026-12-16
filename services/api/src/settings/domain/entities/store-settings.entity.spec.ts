@@ -9,7 +9,7 @@ describe('StoreSettings: semilla', () => {
   it('la semilla es la marca provisional del cliente, sin imágenes ni redes', () => {
     const { values } = StoreSettings.seed(new Date('2026-11-12T00:00:00Z'));
 
-    expect(values.brandName.value).toBe('Clic Moda SC');
+    expect(values.brandName.value).toBe('Vera Shoes');
     expect(values.brandColor.value).toBe('#c7305a');
     expect([values.logo, values.shareImage, values.mapUrl, values.instagram]).toEqual([
       null,
@@ -38,7 +38,7 @@ describe('StoreSettings: reemplazo', () => {
       LOGO_ID,
       now,
     ]);
-    expect(seed.values.brandName.value).toBe('Clic Moda SC');
+    expect(seed.values.brandName.value).toBe('Vera Shoes');
   });
 });
 

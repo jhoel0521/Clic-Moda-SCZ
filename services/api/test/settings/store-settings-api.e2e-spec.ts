@@ -49,7 +49,7 @@ describe('Configuración: lectura anónima', () => {
   it('sin guardar nada entrega la semilla, con caché de 15 s y ETag', async () => {
     const res = await request(app.getHttpServer()).get('/store-settings').expect(200);
 
-    expect(res.body.brandName).toBe('Clic Moda SC');
+    expect(res.body.brandName).toBe('Vera Shoes');
     expect(res.headers['cache-control']).toBe('public, max-age=15');
     expect(res.headers.etag).toMatch(/^"[0-9a-f]{40}"$/);
   });
@@ -108,7 +108,7 @@ describe('Configuración: permisos', () => {
     await put(tokens.atencion, body()).expect(403);
 
     const res = await request(app.getHttpServer()).get('/store-settings');
-    expect(res.body.brandName).toBe('Clic Moda SC');
+    expect(res.body.brandName).toBe('Vera Shoes');
   });
 });
 
@@ -122,7 +122,7 @@ describe('Configuración: rechazos por campo', () => {
     const fields = res.body.issues.map((i: { field: string }) => i.field).sort();
     expect(fields).toEqual(['brandName', 'instagram', 'whatsapp']);
     const read = await request(app.getHttpServer()).get('/store-settings');
-    expect(read.body.brandName).toBe('Clic Moda SC');
+    expect(read.body.brandName).toBe('Vera Shoes');
   });
 });
 

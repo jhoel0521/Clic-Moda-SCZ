@@ -104,7 +104,7 @@ async function locate(
   }
 }
 
-// La tienda arranca con la marca provisional "Clic Moda SC"; si el Gerente ya guardó la suya, no se toca.
+// La tienda arranca con la marca "Vera Shoes"; si el Gerente ya guardó la suya, no se toca.
 async function ensureStoreSettings(app: INestApplicationContext): Promise<boolean> {
   const repo = app.get<StoreSettingsRepository>(STORE_SETTINGS_REPOSITORY);
   if (await repo.find()) return false;
