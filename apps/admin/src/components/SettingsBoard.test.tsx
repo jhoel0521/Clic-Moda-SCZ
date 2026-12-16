@@ -12,12 +12,12 @@ afterEach(() => {
 });
 
 const initial: SettingsData = {
-  brandName: 'Clic Moda SC',
+  brandName: 'Vera Shoes',
   tagline: 'Calzado de moda',
   color: { primary: '#c7305a', dark: '#9e2647', light: '#db6988', soft: '#fbeef2', onPrimary: '#ffffff' },
   logo: null,
   seo: {
-    title: 'Clic Moda SC · Calzado de moda en Santa Cruz',
+    title: 'Vera Shoes · Calzado de moda en Santa Cruz',
     description:
       'Zapatos de moda en Santa Cruz de la Sierra. Mira el catálogo, elige tu talla y cierra tu compra por WhatsApp.',
     shareImage: null,
@@ -60,8 +60,10 @@ describe('Configuración: formulario', () => {
     fakeApi({ 'GET media': [] });
     open();
 
-    expect(screen.getByLabelText('Nombre de la tienda')).toHaveValue('Clic Moda SC');
-    expect(screen.getByText('12 de 24 caracteres')).toBeInTheDocument();
+    expect(screen.getByLabelText('Nombre de la tienda')).toHaveValue('Vera Shoes');
+    expect(screen.getByText('10 de 24 caracteres')).toBeInTheDocument();
+    // Sin logo, la vista previa pone el icono (decorativo) junto al nombre.
+    expect(document.querySelector('svg[aria-hidden="true"][viewBox="60 55 910 765"]')).not.toBeNull();
     await waitFor(() => expect(screen.queryByText('Cargando imágenes…')).not.toBeInTheDocument());
   });
 
@@ -171,7 +173,7 @@ describe('Configuración: vista previa', () => {
     // El primer grupo de imágenes es el del logo; el segundo es el de compartir.
     fireEvent.click(screen.getAllByLabelText('Logo', { selector: 'input[type=radio]' })[0] as HTMLElement);
 
-    const img = screen.getByAltText('Clic Moda SC');
+    const img = screen.getByAltText('Vera Shoes');
     expect(img).toHaveAttribute('src', '/api/public/media/m1/logo-3.webp');
   });
 });

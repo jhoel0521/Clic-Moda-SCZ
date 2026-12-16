@@ -101,7 +101,7 @@ function BrandSection(props: PartProps & { media: MediaList }) {
       <ImagePicker
         media={media}
         legend="Logo"
-        hint="Se ve en la cabecera. Sin logo se muestra el nombre."
+        hint="Se ve en la cabecera. Sin logo se muestran el ícono y el nombre."
         value={form.logoMediaId}
         error={errors.logo}
         onChange={(logoMediaId) => patch({ logoMediaId })}

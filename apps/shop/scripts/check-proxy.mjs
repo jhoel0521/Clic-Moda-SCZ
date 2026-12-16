@@ -20,7 +20,7 @@ const FORM = {
 };
 
 const SETTINGS = {
-  brandName: 'Clic Moda SC',
+  brandName: 'Vera Shoes',
   tagline: 'Calzado de moda',
   color: {
     primary: '#c7305a',
@@ -30,7 +30,7 @@ const SETTINGS = {
     onPrimary: '#fff',
   },
   logo: null,
-  seo: { title: 'Clic Moda SC', description: 'Calzado', shareImage: null },
+  seo: { title: 'Vera Shoes', description: 'Calzado', shareImage: null },
   contact: { whatsapp: '59171234567', address: '', pickupHours: '', mapUrl: null },
   social: { instagram: null, tiktok: null, facebook: null },
   updatedAt: '2026-12-01T00:00:00.000Z',
