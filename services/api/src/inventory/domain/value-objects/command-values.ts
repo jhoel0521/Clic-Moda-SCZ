@@ -39,3 +39,16 @@ export const RETRY_POLICY = {
   maxAttempts: 5,
   backoffMs: (attempt: number): number => 500 * 2 ** (attempt - 1),
 } as const;
+
+// Presupuesto paciente de la venta y la liberación (D7): 12 intentos con espera creciente y tope de
+// 5 minutos. Entre el primero y el último pasan 811,5 s, unos 13,5 minutos.
+export const PATIENT_RETRY_POLICY = {
+  maxAttempts: 12,
+  backoffMs: (attempt: number): number => Math.min(500 * 2 ** (attempt - 1), 300_000),
+} as const;
+
+const PATIENT_TYPES: readonly string[] = ['SELL', 'RELEASE'];
+
+// La política de reintentos de un comando según su tipo: SELL y RELEASE esperan más que los demás.
+export const retryPolicyOf = (type: string): typeof RETRY_POLICY | typeof PATIENT_RETRY_POLICY =>
+  PATIENT_TYPES.includes(type) ? PATIENT_RETRY_POLICY : RETRY_POLICY;

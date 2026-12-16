@@ -13,11 +13,10 @@ function setup() {
   const store = new InMemoryStockStore();
   const clock = new FakeClock();
   const reservations = new InMemoryStockReservations(store);
-  const settings = { ttlSeconds: 1800, confirmHoldSeconds: 900 };
   return {
     store,
     clock,
-    freeze: new FreezeHolderReservationsUseCase(reservations, settings),
+    freeze: new FreezeHolderReservationsUseCase(reservations),
     list: new ListHolderReservationsUseCase(reservations),
   };
 }
@@ -34,7 +33,7 @@ function seed(world: World, lineNo: number, ttlSeconds = 1800): StockReservation
 }
 
 function freezeCases(): void {
-  it('congela con el plazo de RESERVATION_SETTINGS', async () => {
+  it('congela sin plazo', async () => {
     const world = setup();
     const row = seed(world, 1);
     const now = world.clock.now();
@@ -46,10 +45,7 @@ function freezeCases(): void {
 
     expect(frozen).toBe(true);
     const saved = world.store.reservations.get(row.id.value);
-    expect([saved?.status, saved?.frozenUntil]).toEqual([
-      'FROZEN',
-      new Date(now.getTime() + 15 * 60_000),
-    ]);
+    expect([saved?.status, saved?.frozenUntil]).toEqual(['FROZEN', null]);
   });
 }
 
@@ -79,11 +75,11 @@ function listCases(): void {
     expect(await world.list.execute(HOLDER)).toEqual([
       {
         ...{ reservationId: first.id.value, lineNo: 1, status: 'ACTIVE', rejectReason: null },
-        ...{ expiresAt: first.expiresAt, frozenUntil: null, saleFailed: false },
+        ...{ expiresAt: first.expiresAt, frozenUntil: null, saleFailed: false, salePending: false },
       },
       {
         ...{ reservationId: second.id.value, lineNo: 2, status: 'ACTIVE', rejectReason: null },
-        ...{ expiresAt: second.expiresAt, frozenUntil: null, saleFailed: true },
+        ...{ expiresAt: second.expiresAt, frozenUntil: null, saleFailed: true, salePending: false },
       },
     ]);
     expect(await world.list.execute('otro')).toEqual([]);

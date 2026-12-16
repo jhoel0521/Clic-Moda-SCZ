@@ -234,8 +234,8 @@ describe('GetQueueStatusUseCase: reservas retenidas', () => {
     );
     await new InMemoryReservationCommands(world.store).enqueueAll([release]);
     const processing = new InMemoryStockProcessing(world.store);
-    for (let attempt = 0; attempt < 5; attempt++) {
-      world.clock.advance(10_000);
+    for (let attempt = 0; attempt < 12; attempt++) {
+      world.clock.advance(300_000);
       await processing.processNext(alwaysThrows, world.clock.now());
     }
 

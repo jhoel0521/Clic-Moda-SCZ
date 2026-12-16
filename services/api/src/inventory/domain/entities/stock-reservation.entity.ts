@@ -20,6 +20,10 @@ export interface StockReservationProps {
   expireRetryAt: Date | null;
   expiresAt: Date | null;
   frozenUntil: Date | null;
+  // «En cobro» (admin-orders-crm D3): la primera vez que una persona la tomó y la prórroga por adjunto
+  // ya usada. Ausentes (o nulos) en una reserva que nunca se tomó.
+  heldSince?: Date | null;
+  attachmentExtendedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
   resolvedAt: Date | null;
@@ -91,11 +95,9 @@ export class StockReservation {
     return this.props.status === 'ACTIVE' || this.props.status === 'FROZEN';
   }
 
-  // Cuándo vence: `expiresAt` si está ACTIVE, `frozenUntil` si está FROZEN.
+  // Cuándo vence: `expiresAt` si está ACTIVE. Una FROZEN no vence: no tiene plazo (D1).
   dueAt(): Date | null {
-    if (this.props.status === 'ACTIVE') return this.props.expiresAt;
-    if (this.props.status === 'FROZEN') return this.props.frozenUntil;
-    return null;
+    return this.props.status === 'ACTIVE' ? this.props.expiresAt : null;
   }
 
   isDue(now: Date): boolean {
@@ -103,19 +105,62 @@ export class StockReservation {
     return due !== null && due.getTime() <= now.getTime();
   }
 
-  canFreeze(now: Date): boolean {
-    const due = this.dueAt();
-    return this.isLive && due !== null && due.getTime() > now.getTime();
+  // Solo una ACTIVE que todavía no venció se puede alargar: una vencida no revive (D3).
+  private canExtend(now: Date): boolean {
+    return this.props.status === 'ACTIVE' && !this.isDue(now) && this.props.expiresAt !== null;
   }
 
-  freeze(now: Date, holdSeconds: number): void {
+  // Una persona la toma para cobrar: el vencimiento sube hasta `primera toma + tope`, nunca baja, y el
+  // tope no se corre por tomar otra vez. Devuelve si la reserva estaba vigente.
+  holdForCollection(now: Date, capSeconds: number): boolean {
+    if (!this.canExtend(now)) return false;
+    const heldSince = this.props.heldSince ?? now;
+    const cap = after(heldSince, capSeconds);
+    const expiresAt = (this.props.expiresAt as Date) > cap ? this.props.expiresAt : cap;
+    this.props = { ...this.props, heldSince, expiresAt, updatedAt: now };
+    return true;
+  }
+
+  // El caso se devolvió o se cerró: la reserva que se tomó vuelve al plazo normal desde ahora, sin
+  // pasar nunca del que tenía ni vencer en el acto. Devuelve si estaba tomada y vigente.
+  releaseCollectionHold(now: Date, ttlSeconds: number): boolean {
+    if (!this.canExtend(now) || !this.props.heldSince) return false;
+    const normal = after(now, ttlSeconds);
+    const expiresAt = (this.props.expiresAt as Date) < normal ? this.props.expiresAt : normal;
+    this.props = { ...this.props, expiresAt, updatedAt: now };
+    return true;
+  }
+
+  // Un adjunto suma una prórroga corta, una sola vez por reserva. Si ya la tomaron, no pasa de
+  // `primera toma + capSeconds`; en el tope no cambia nada y no gasta la prórroga. Nunca acorta el plazo.
+  // Devuelve si la sumó.
+  extendForAttachment(now: Date, seconds: number, capSeconds: number): boolean {
+    if (!this.canExtend(now) || this.props.attachmentExtendedAt) return false;
+    const current = this.props.expiresAt as Date;
+    const wanted = after(current, seconds);
+    const limit = this.props.heldSince ? after(this.props.heldSince, capSeconds) : null;
+    const expiresAt = limit && limit < wanted ? limit : wanted;
+    if (expiresAt <= current) return false;
+    this.props = { ...this.props, expiresAt, attachmentExtendedAt: now, updatedAt: now };
+    return true;
+  }
+
+  // Una ACTIVE que no venció, o cualquier FROZEN (también la de antes con un plazo ya pasado).
+  canFreeze(now: Date): boolean {
+    if (this.props.status === 'FROZEN') return true;
+    const due = this.dueAt();
+    return this.props.status === 'ACTIVE' && due !== null && due.getTime() > now.getTime();
+  }
+
+  // Congelar no fija plazo: la reserva se queda hasta que se vende o se libera (D1).
+  freeze(now: Date): void {
     if (!this.canFreeze(now))
       throw new IllegalReservationTransitionError(this.props.status, 'FROZEN');
     if (this.props.status === 'FROZEN') return;
     this.props = {
       ...this.props,
       status: 'FROZEN',
-      frozenUntil: after(now, holdSeconds),
+      frozenUntil: null,
       expireAttempts: 0,
       expireRetryAt: null,
       updatedAt: now,
@@ -198,6 +243,12 @@ export class StockReservation {
 
   get frozenUntil(): Date | null {
     return this.props.frozenUntil;
+  }
+  get heldSince(): Date | null {
+    return this.props.heldSince ?? null;
+  }
+  get attachmentExtendedAt(): Date | null {
+    return this.props.attachmentExtendedAt ?? null;
   }
 
   get createdAt(): Date {

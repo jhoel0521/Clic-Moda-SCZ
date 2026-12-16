@@ -39,6 +39,15 @@ export type ReservationDecider = (
 ) => ReservationDecision;
 export const RESERVATION_SETTINGS = Symbol('ReservationSettings');
 
+// Los tiempos de «en cobro» (admin-orders-crm D3, D7): el tope desde la primera toma, el plazo normal
+// al devolver y lo que suma un adjunto.
+export interface CollectionHoldSettings {
+  readonly capSeconds: number;
+  readonly ttlSeconds: number;
+  readonly extensionSeconds: number;
+}
+export const COLLECTION_HOLD_SETTINGS = Symbol('CollectionHoldSettings');
+
 export type ProcessOutcome = 'APPLIED' | 'REJECTED' | 'RETRY';
 
 // Los dos decisores del carril: uno para los movimientos y otro para las reservas (D2 «Firmas»).

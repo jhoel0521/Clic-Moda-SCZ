@@ -20,7 +20,7 @@ import { ReorderLevel } from './value-objects/stock-values.vo.js';
 
 const NOW = new Date('2026-11-10T10:00:00Z');
 const at = (seconds: number): Date => new Date(NOW.getTime() + seconds * 1000);
-const SETTINGS: ReservationSettings = { ttlSeconds: 1800, confirmHoldSeconds: 900 };
+const SETTINGS: ReservationSettings = { ttlSeconds: 1800 };
 const ids = { reservationId: ReservationId.generate(), variantId: VariantId.generate() };
 const rowInput = {
   id: ids.reservationId,
@@ -42,7 +42,7 @@ const level = (onHand: number, reserved = 0): StockLevel =>
 const live = (): StockReservation => StockReservation.activate(rowInput, NOW, 1800);
 const frozen = (): StockReservation => {
   const row = live();
-  row.freeze(NOW, 900);
+  row.freeze(NOW);
   return row;
 };
 const closedRow = (status: 'SOLD' | 'RELEASED' | 'EXPIRED'): StockReservation => {
@@ -217,7 +217,7 @@ function sellPreClosedCases(): void {
 
 function extraCases(): void {
   it('RESERVE fija el vencimiento con el TTL de settings', () => {
-    const settings = { ttlSeconds: 6, confirmHoldSeconds: 900 };
+    const settings = { ttlSeconds: 6 };
     const state = { reservation: null, lineHeld: false, level: level(5) };
     const d = ReservationPolicy.decide(reserveCmd(), state, NOW, settings);
     expect(d.reservation?.expiresAt).toEqual(at(6));
@@ -234,10 +234,16 @@ function expiryCases(): void {
     ]);
   });
 
-  it('EXPIRE de una FROZEN vence por frozen_until y no por expires_at', () => {
+  it('EXPIRE de una FROZEN no vence a ninguna hora: no tiene plazo', () => {
     const row = frozen();
-    expect(decide(expireCmd(), row, { now: at(899) }).rejectReason).toBe('NOT_DUE');
-    expect(decide(expireCmd(), row, { now: at(900) }).reservation?.status).toBe('EXPIRED');
+    for (const seconds of [899, 1800, 7 * 86400]) {
+      const d = decide(expireCmd(), row, { now: at(seconds) });
+      expect([d.rejectReason, d.write, d.reservation?.status]).toEqual([
+        'NOT_DUE',
+        'NONE',
+        'FROZEN',
+      ]);
+    }
   });
 }
 

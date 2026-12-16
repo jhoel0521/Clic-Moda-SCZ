@@ -24,6 +24,7 @@ export class ListHolderReservationsUseCase implements UseCase<string, HolderRese
       expiresAt: row.expiresAt,
       frozenUntil: row.frozenUntil,
       saleFailed: row.saleFailed,
+      salePending: row.salePending,
     }));
   }
 }

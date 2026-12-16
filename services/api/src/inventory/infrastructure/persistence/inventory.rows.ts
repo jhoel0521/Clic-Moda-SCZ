@@ -67,6 +67,8 @@ export interface ReservationRow {
   expire_retry_at: Date | null;
   expires_at: Date | null;
   frozen_until: Date | null;
+  held_since: Date | null;
+  attachment_extended_at: Date | null;
   resolved_at: Date | null;
   created_at: Date;
   updated_at: Date;
@@ -152,6 +154,8 @@ export const toReservation = (row: ReservationRow): StockReservation =>
     expireRetryAt: row.expire_retry_at,
     expiresAt: row.expires_at,
     frozenUntil: row.frozen_until,
+    heldSince: row.held_since,
+    attachmentExtendedAt: row.attachment_extended_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     resolvedAt: row.resolved_at,
@@ -180,9 +184,4 @@ export const toMovement = (row: MovementRow): StockMovement =>
     occurredAt: row.occurred_at,
   });
 
-// TypeORM devuelve [filas, cantidad] en UPDATE ... RETURNING de PostgreSQL y solo las filas en SELECT e
-// INSERT. Esta función normaliza ambos casos para no confundir la cantidad con una fila.
-export function rowsOf<T>(result: unknown): T[] {
-  const list = result as unknown[];
-  return (Array.isArray(list[0]) ? list[0] : list) as T[];
-}
+export { rowsOf } from '../../../shared/infrastructure/database/rows-of.js';

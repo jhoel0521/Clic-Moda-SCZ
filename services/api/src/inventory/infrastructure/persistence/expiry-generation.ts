@@ -7,8 +7,8 @@ import { rowsOf } from './inventory.rows.js';
 const ADVANCE = `
   UPDATE stock_reservations
   SET expire_attempts = expire_attempts + 1, expire_retry_at = $4, updated_at = $5
-  WHERE id = $1 AND expire_attempts = $2 AND status IN ('ACTIVE','FROZEN')
-    AND floor(extract(epoch FROM CASE status WHEN 'ACTIVE' THEN expires_at ELSE frozen_until END) * 1000) = $3
+  WHERE id = $1 AND expire_attempts = $2 AND status = 'ACTIVE'
+    AND floor(extract(epoch FROM expires_at) * 1000) = $3
   RETURNING id`;
 
 // El único auxiliar que avanza la generación del vencimiento (D4 «Avanzar la generación»): lo usan el

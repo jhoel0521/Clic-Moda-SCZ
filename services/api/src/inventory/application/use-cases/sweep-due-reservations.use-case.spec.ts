@@ -225,24 +225,23 @@ function exactWaitCases(): void {
 }
 
 function frozenCases(): void {
-  it('una reserva congelada llega al fin de su plazo y queda EXPIRED', async () => {
+  it('una reserva congelada no vence: el barrido no encola nada ni a los 7 días', async () => {
     const world = setup();
     const row = stockedRow(world);
     const holder = row.holderRef!.value;
-    expect(await world.reservations.freezeAll(holder, [row.id.value], world.clock.now(), 900)).toBe(
+    expect(await world.reservations.freezeAll(holder, [row.id.value], world.clock.now())).toBe(
       true
     );
-    world.clock.advance(15 * 60_000);
+    world.clock.advance(7 * 86_400_000);
 
-    expect((await world.sweep.execute()).created).toBe(1);
-    await world.processing.processNext(real, world.clock.now());
-    expect(world.store.reservations.get(row.id.value)?.status).toBe('EXPIRED');
-    expect(world.store.levels.get(row.variantId.value)?.reserved).toBe(0);
+    expect((await world.sweep.execute()).created).toBe(0);
+    expect(world.store.reservations.get(row.id.value)?.status).toBe('FROZEN');
+    expect(world.store.levels.get(row.variantId.value)?.reserved).toBe(1);
   });
 }
 
 function freezeRaceCases(): void {
-  it('un EXPIRE tras congelar queda NOT_DUE y el barrido encola otro del nuevo vencimiento', async () => {
+  it('un EXPIRE tras congelar queda NOT_DUE y el barrido no encola otro', async () => {
     const sweepClock = new FakeClock();
     const world = setup(sweepClock);
     const row = stockedRow(world);
@@ -250,15 +249,14 @@ function freezeRaceCases(): void {
     sweepClock.advance(TTL * 1000);
     const confirmClock = new FakeClock(new Date(sweepClock.now().getTime() - 1000));
     expect((await world.sweep.execute()).created).toBe(1);
-    await world.reservations.freezeAll(holder, [row.id.value], confirmClock.now(), 900);
+    await world.reservations.freezeAll(holder, [row.id.value], confirmClock.now());
     const first = await world.processing.processNext(real, world.clock.now());
     expect([first?.command.status, first?.command.rejectReason]).toEqual(['REJECTED', 'NOT_DUE']);
 
-    world.clock.advance(900_000);
-    expect((await world.sweep.execute()).created).toBe(1);
-    await world.processing.processNext(real, world.clock.now());
-    expect(world.store.reservations.get(row.id.value)?.status).toBe('EXPIRED');
-    expect(new Set(expireKeys(world)).size).toBe(2);
+    world.clock.advance(7 * 86_400_000);
+    expect((await world.sweep.execute()).created).toBe(0);
+    expect(world.store.reservations.get(row.id.value)?.status).toBe('FROZEN');
+    expect(new Set(expireKeys(world)).size).toBe(1);
   });
 }
 

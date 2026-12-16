@@ -59,21 +59,28 @@ describe('StockReservation: lecturas', () => {
     expect(active(1).canFreeze(NOW)).toBe(true);
   });
 
-  it('canFreeze es false para una FROZEN con su plazo alcanzado y true si sigue vigente', () => {
+  it('canFreeze es true para una FROZEN sin importar la hora', () => {
     const frozen = active();
-    frozen.freeze(NOW, 900);
-    expect(frozen.canFreeze(at(900))).toBe(false);
-    expect(frozen.canFreeze(at(899))).toBe(true);
+    frozen.freeze(NOW);
+    expect([frozen.canFreeze(at(900)), frozen.canFreeze(at(10 * 86400))]).toEqual([true, true]);
   });
 
-  it('isDue usa frozenUntil en una FROZEN y expiresAt en una ACTIVE', () => {
+  it('isDue es false en una FROZEN a cualquier hora y usa expiresAt en una ACTIVE', () => {
     const reservation = active(1800);
-    reservation.freeze(NOW, 900);
-    expect([reservation.isDue(at(899)), reservation.isDue(at(900))]).toEqual([false, true]);
+    reservation.freeze(NOW);
+    expect([reservation.isDue(at(1800)), reservation.isDue(at(10 * 86400))]).toEqual([
+      false,
+      false,
+    ]);
     expect([active(10).isDue(at(9)), active(10).isDue(at(10))]).toEqual([false, true]);
   });
+});
 
-  it('dueAt es nulo en una cerrada', () => {
+describe('StockReservation: vencimiento propio', () => {
+  it('dueAt es nulo en una FROZEN y en una cerrada', () => {
+    const frozen = active();
+    frozen.freeze(NOW);
+    expect(frozen.dueAt()).toBeNull();
     const reservation = active();
     reservation.close('SOLD', at(5));
     expect([reservation.dueAt(), reservation.isDue(at(99999))]).toEqual([null, false]);
@@ -81,28 +88,27 @@ describe('StockReservation: lecturas', () => {
 });
 
 describe('StockReservation: freeze', () => {
-  it('congela una ACTIVE con 900 s y reinicia la generación del vencimiento', () => {
+  it('congela una ACTIVE sin plazo y reinicia la generación del vencimiento', () => {
     const reservation = withProps(active(), { expireAttempts: 2, expireRetryAt: at(60) });
-    reservation.freeze(NOW, 900);
+    reservation.freeze(NOW);
     expect(reservation.status).toBe('FROZEN');
-    expect(reservation.frozenUntil).toEqual(at(900));
+    expect(reservation.frozenUntil).toBeNull();
     expect([reservation.expireAttempts, reservation.expireRetryAt]).toEqual([0, null]);
   });
 
-  it('congelar de nuevo una FROZEN vigente no mueve el plazo ni la generación', () => {
+  it('congelar de nuevo una FROZEN no cambia nada, ni siquiera a los 7 días', () => {
     const reservation = active();
-    reservation.freeze(NOW, 900);
+    reservation.freeze(NOW);
     const frozen = withProps(reservation, { expireAttempts: 1 });
-    frozen.freeze(at(100), 900);
-    expect(frozen.frozenUntil).toEqual(at(900));
-    expect(frozen.expireAttempts).toBe(1);
+    frozen.freeze(at(7 * 86400));
+    expect([frozen.status, frozen.frozenUntil, frozen.expireAttempts]).toEqual(['FROZEN', null, 1]);
   });
 
   it('lanza si no puede congelar', () => {
-    expect(() => active(0).freeze(NOW, 900)).toThrow(IllegalReservationTransitionError);
+    expect(() => active(0).freeze(NOW)).toThrow(IllegalReservationTransitionError);
     const sold = active();
     sold.close('SOLD', NOW);
-    expect(() => sold.freeze(NOW, 900)).toThrow(IllegalReservationTransitionError);
+    expect(() => sold.freeze(NOW)).toThrow(IllegalReservationTransitionError);
   });
 });
 
@@ -147,7 +153,7 @@ describe('StockReservation: close', () => {
     reservation.close('EXPIRED', at(5));
     expect([reservation.status, reservation.resolvedAt]).toEqual(['EXPIRED', at(5)]);
     const frozen = active();
-    frozen.freeze(NOW, 900);
+    frozen.freeze(NOW);
     frozen.close('SOLD', at(6));
     expect(frozen.status).toBe('SOLD');
   });

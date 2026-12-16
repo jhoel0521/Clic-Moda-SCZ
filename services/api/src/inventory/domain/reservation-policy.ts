@@ -15,7 +15,6 @@ import type { ReservationRejectReason } from './value-objects/reservation-values
 
 export interface ReservationSettings {
   readonly ttlSeconds: number;
-  readonly confirmHoldSeconds: number;
 }
 
 export interface ReservationState {

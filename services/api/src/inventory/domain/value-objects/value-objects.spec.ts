@@ -10,7 +10,12 @@ import {
   InvalidReasonError,
   InvalidReorderLevelError,
 } from '../errors/inventory.errors.js';
-import { isReservationCommandType, parseCommandType, RETRY_POLICY } from './command-values.js';
+import {
+  isReservationCommandType,
+  parseCommandType,
+  RETRY_POLICY,
+  retryPolicyOf,
+} from './command-values.js';
 import { CommandId, MovementId, ReservationId, VariantId } from './ids.vo.js';
 import { assertLineNo, HolderRef } from './reservation-values.js';
 import {
@@ -93,6 +98,14 @@ describe('Tipos, identificadores y reintentos', () => {
   it('la espera entre reintentos crece de forma exponencial hasta 5 intentos', () => {
     expect(RETRY_POLICY.maxAttempts).toBe(5);
     expect([1, 2, 3].map(RETRY_POLICY.backoffMs)).toEqual([500, 1000, 2000]);
+  });
+
+  it('SELL y RELEASE reintentan 12 veces con una espera de 0,5 s hasta 300 s', () => {
+    const patient = retryPolicyOf('SELL');
+    expect(retryPolicyOf('RELEASE')).toBe(patient);
+    expect(patient.maxAttempts).toBe(12);
+    expect([1, 2, 9, 10, 11].map(patient.backoffMs)).toEqual([500, 1000, 128000, 256000, 300000]);
+    for (const type of ['RESERVE', 'EXPIRE']) expect(retryPolicyOf(type)).toBe(RETRY_POLICY);
   });
 });
 

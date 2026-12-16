@@ -67,6 +67,13 @@ export interface SweepResult {
   readonly failed: readonly { readonly reservationId: string; readonly error: unknown }[];
 }
 
+// Una reserva de un titular que el pedido pide bloquear o liberar: la forma de `ReservationRef`.
+export interface HolderReservationRef {
+  readonly reservationId: string;
+  readonly variantId: string;
+  readonly units: number;
+}
+
 // Una reserva de un titular, tal como la lee el pedido (D3). Los vencimientos son fechas.
 export interface HolderReservationView {
   readonly reservationId: string;
@@ -76,4 +83,5 @@ export interface HolderReservationView {
   readonly expiresAt: Date | null;
   readonly frozenUntil: Date | null;
   readonly saleFailed: boolean;
+  readonly salePending: boolean;
 }
