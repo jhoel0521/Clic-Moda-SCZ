@@ -10,6 +10,72 @@
 - Las cuentas de clienta vuelven al plan, con el correo como identificador (decisión del dueño, 2026-12-08), y van antes de abrir la tienda al público (adoptado por defecto).
 - Entran tres changes nuevos: `order-delivery`, `privacy-retention` y la segunda fase de las cuentas. `paid-order-hold` pasa a ir justo después de `web-order-flow`.
 
+## Lo que sigue: pedidos, chat y cobro
+
+Anotado el 2026-12-16, después de que el dueño respondió el cuestionario. Son ideas y decisiones para no olvidarlas, **sin profundizar**: nada de esto está propuesto ni construido. El detalle se define en la propuesta de cada parte. Si algo de aquí contradice el resto del documento, vale lo de aquí.
+
+### Las nueve partes, en orden
+
+Una a la vez. Cada una sale terminada y en uso, y su propuesta se archiva en el mismo PR que la construye. El dueño aceptó el orden; la parte 7 se agregó después, a partir de sus respuestas.
+
+| # | Parte | Qué deja funcionando |
+|---|---|---|
+| 1 | Pedido en vivo | El estado cambia solo hasta «Entregado», sin recargar. Enlace corto que no se puede adivinar en el mensaje. Todos los pedidos del navegador entran a la cuenta. La foto cambia con el color |
+| 2 | Almacén y despacho | Una pantalla con columnas y un toque por paso, sin ventana encima. Tres grupos: recojo con cita, Yango y terminal de mañana |
+| 3 | Bandeja y chat de la tienda | Hablar con la clienta desde el panel, con mensajes como los de WhatsApp, visto y no visto |
+| 4 | Pedido y cobro por el chat | Armar el pedido en el chat, mandar el QR, recibir el comprobante, confirmarlo o rechazarlo con motivo |
+| 5 | Verificación con el banco | El aviso del banco junto al comprobante. Si los dos coinciden, el pago se confirma solo |
+| 6 | Equipo y perfiles | Una cuenta por persona. Equipo y clientas corrigen su nombre, correo y contraseña |
+| 7 | Medidas y promociones | Centímetros por talla, horma y foto con cinta métrica en cada producto. Promociones con su precio |
+| 8 | Bot | Contesta solo las 24 horas, con stock real. Entiende audios y capturas |
+| 9 | WhatsApp y redes | Todo en la misma bandeja: primero WhatsApp, después Instagram y Facebook, y TikTok al final |
+
+### Lo que decidió el dueño (2026-12-16)
+
+- El pedido nace cuando la clienta aparta el par, antes de pagar. Aceptó el recorrido, con los cambios que siguen.
+- El pago se confirma solo cuando hay doble señal: el aviso del banco y la foto del comprobante que lee la IA. Sin las dos, confirma cualquiera de las tres personas.
+- Se paga con un QR propio, por la tienda o por WhatsApp. Reemplaza «se paga por WhatsApp, por ahora y siempre».
+- No se aceptan pagos en partes. Una persona puede acordar una excepción por el chat.
+- Cualquiera del equipo puede bajar un precio y queda registrado. Lo ideal es que exista antes una promoción.
+- WhatsApp es el canal principal y llegan muchos audios y capturas. Se usa un número nuevo y el antiguo sigue funcionando, porque entre 30 y 40 % llama.
+- La conversación sigue aunque la clienta pase de la tienda a WhatsApp.
+- En la ciudad se envía por Yango, y ella lo paga al recibir. Si lo pide, se cotiza en inDrive o Uber.
+- A otros departamentos se junta lo del día y se deposita en la terminal a la mañana siguiente, con el envío por cobrar. El calzado se paga antes.
+- Si hay dudas con la talla, se mandan las medidas o una foto con cinta métrica, y el equipo recibe un aviso.
+- Se atiende todos los días de 8:00 a 22:00; el bot, las 24 horas. Al showroom solo se va con cita previa.
+- El bot contesta todo solo. Si no está seguro, entra una persona. Trata a la clienta como ella trata, siempre con respeto. Lee sin dejar «visto». Reemplaza el modo copiloto como punto de partida.
+- Todavía no hay impresora de etiquetas; se quiere a futuro.
+
+### Lo que se propone (puede cambiar en cada propuesta)
+
+- La confirmación automática la decide una regla del sistema, no el modelo: monto, hora y número de operación. Cada número de operación sirve una sola vez.
+- La entrada de avisos de pago lleva clave y sirve para dos fuentes: el correo del banco, con un script de Google, o un proveedor de QR que avise por webhook.
+- «Visto» aparece cuando una persona contesta. Quien contesta primero se queda el chat y otra persona puede tomarlo.
+- La clienta escribe sin registrarse; da su nombre y su WhatsApp al apartar.
+- Un botón «Seguir por WhatsApp» lleva el código de la conversación. Sin código, se la reconoce por el número del pedido.
+- El bot pasa al número antiguo a quien quiere llamar.
+- Se mantiene «solo la API oficial»: ni Evolution API ni OpenWA.
+
+### Ideas para más adelante
+
+- Recibir llamadas por la API de WhatsApp. Meta pide un límite diario de al menos 2.000 destinatarios.
+- Etiquetas de 80 mm cuando haya impresora.
+- Un QR distinto por pedido, con el monto puesto.
+- Cambios de talla con su propia pantalla; por ahora los ve una persona.
+
+### Qué falta averiguar
+
+| Qué | Quién | Para la parte |
+|---|---|---|
+| Con qué banco se trabaja, si avisa cada cobro por correo y si ofrece QR con aviso automático | Socios | 5 |
+| Si Instagram, Facebook y TikTok son cuentas de empresa | Socios | 9 |
+| Un chip que nunca haya tenido WhatsApp | Socios | 9 |
+| Centímetros reales de cada talla | Socios | 7 |
+| Chats reales, con audios y capturas, para probar el bot | Socios | 8 |
+| Qué servicio transcribe los audios y si la IA lee bien los comprobantes de aquí | Desarrollo | 5 y 8 |
+| Cuánto cobra Meta por mensaje en Bolivia después de los 1.000 gratis al mes, y si TikTok permite conectar mensajes aquí | Desarrollo | 9 |
+| Decir en `/privacidad` que fotos, audios y textos van a un proveedor de fuera del país | Socios y desarrollo | 5 y 8 |
+
 ## Problema
 
 El negocio solo vende mientras dura un Live y mientras alguien alcanza a contestar el WhatsApp. No tiene un catálogo al día, anota los pedidos en un cuaderno y puede prometer el mismo par a dos clientas mientras se confirma un pago manual.
@@ -18,7 +84,7 @@ El negocio solo vende mientras dura un Live y mientras alguien alcanza a contest
 
 - Una tienda con el catálogo al día, donde la clienta arma su pedido, lo confirma y el sistema aparta sus pares.
 - Un pedido con un código corto que el equipo encuentra en el panel, aunque la clienta no lo sepa.
-- El pago por WhatsApp, por ahora y siempre, confirmado por una persona en el panel.
+- El pago con un QR propio, por la tienda o por WhatsApp. Lo confirma una persona, o el sistema cuando hay doble señal (dueño, 2026-12-16; ver «Lo que sigue: pedidos, chat y cobro»).
 - Cuentas de clienta opcionales, con historial, lista de deseos y carrito guardado. Comprar nunca exige una cuenta.
 - Después, un agente por WhatsApp que automatiza los pasos 4 a 6 de la línea de venta y un tablero que muestra quién atiende cada caso.
 - Todo sin que el negocio pierda sus contactos ni sus llamadas de WhatsApp. Una de las dos formas de conexión desactiva las listas de difusión de la app; está explicado en «Conexión de WhatsApp».
@@ -306,7 +372,7 @@ Analytics con la compra enviada desde el servidor, Search Console, perfil de neg
 - El agente no puede cambiar precios, inventar descuentos, confirmar pagos ni ofrecer un par sin stock. Solo aparta a través de la API, y es el servidor, no el modelo, quien pone el teléfono y el chat en cada llamada a una herramienta.
 - Un validador revisa cada respuesta antes de enviarla. Bloquea toda respuesta que mencione un precio, una disponibilidad o una talla que no haya salido de una herramienta en esa conversación, y el caso pasa a una persona.
 - El agente pasa el caso a una persona cuando hay un reclamo, piden hablar con alguien, piden una llamada, la pregunta está fuera de sus reglas o alguien intenta que se salte una regla. Al derivar, el sistema envía una respuesta fija que no escribe el modelo: «Te atiende una persona del equipo en unos minutos».
-- Todo adjunto pasa a una persona sin que el modelo lo interprete. Así se reciben los comprobantes de pago.
+- Todo adjunto pasa a una persona sin que el modelo lo interprete. Así se reciben los comprobantes de pago. Cambia con las partes 5 y 8 de «Lo que sigue»; hasta entonces vale esta regla.
 - Cuando una persona escribe en un chat, el agente deja de responder en ese chat hasta que la persona devuelve el caso o lo cierra.
 - El primer mensaje del agente avisa que es un asistente automático.
 - Un interruptor en el panel apaga el agente y pasa todos los chats a personas.
@@ -448,7 +514,7 @@ Después del último mensaje de la clienta, el negocio puede escribirle con libe
 - El bucle del agente corre dentro de la API.
 - El plan no tiene fechas: etapas en orden, cerradas por sus puertas.
 - Se conserva el código del carrito, para quien escribe directo al chat.
-- 2026-12-02: la línea de venta de siete pasos. Se paga por WhatsApp, por ahora y siempre.
+- 2026-12-02: la línea de venta de siete pasos. «Se paga por WhatsApp, por ahora y siempre» se reemplazó el 2026-12-16: ver «Lo que sigue: pedidos, chat y cobro».
 - 2026-12-02: primero se construye todo lo que funciona sin el canal de WhatsApp; el canal y el agente van después.
 - 2026-12-02: un pedido pagado no vence y su par no se revende. Comprar nunca exige una cuenta.
 - 2026-12-08: el código del pedido es `A-0001` a `A-9999`, después `B-0001`. El equipo busca también por teléfono, nombre o producto.
@@ -476,13 +542,13 @@ Valen mientras el dueño no las cambie.
 - El Gerente borra una cuenta a pedido de la clienta, en 7 días como máximo.
 - El plazo de borrado empieza en 90 días.
 - El agente atiende las dos entradas: el pedido hecho en la tienda, por su código, y el chat directo.
-- El piloto corre en modo copiloto.
+- El piloto corre en modo copiloto. Reemplazada el 2026-12-16: el dueño quiere que el bot conteste solo; ver «Lo que sigue: pedidos, chat y cobro».
 
 ### Abiertas
 
 | Decisión | Opciones | Valor inicial | Quién y cuándo |
 |---|---|---|---|
-| Conexión de WhatsApp y, si se elige B, si el equipo responde desde el panel | A (coexistencia) o B (número nuevo) | Ninguno; se construye contra el simulador. Con B, el equipo responde desde el panel | Socios, antes de la etapa 4. Al 2026-12-09 no se compró el chip de la opción B |
+| **Resuelta el 2026-12-16: B, número nuevo.** Conexión de WhatsApp y, si se elige B, si el equipo responde desde el panel | A (coexistencia) o B (número nuevo) | Ninguno; se construye contra el simulador. Con B, el equipo responde desde el panel | Socios, antes de la etapa 4. Al 2026-12-09 no se compró el chip de la opción B |
 | Qué datos de pago se pasan por WhatsApp | Transferencia, QR u otro medio, con el comprobante por el chat | Transferencia o QR con comprobante por chat | Socios, antes de abrir la tienda al público |
 | Duración de la reserva | La que fijen los socios | 30 minutos | Socios, antes de abrir la tienda al público |
 | Qué congela una reserva y tope del congelamiento | Solo una persona; una persona y prórroga por adjunto; cualquier adjunto | Una persona, prórroga única de 30 minutos por adjunto, tope de 24 horas | Socios, antes de `admin-orders-crm` |
@@ -491,10 +557,10 @@ Valen mientras el dueño no las cambie.
 | Plazo de borrado de los datos de quien nunca pagó, y qué se borra de una cuenta sin uso y cuándo | Los que fijen los socios | 90 días; las cuentas sin uso, sin fijar | Socios, antes de `privacy-retention` |
 | Si la etapa 3 se adelanta a la apertura | Abrir con la tienda actual, o con el aspecto de la demo | Abrir con la tienda actual | Socios, antes de abrir la tienda al público |
 | Límites del agente | Los que fijen los socios | 40 mensajes por chat al día, US$10 al mes | Socios, antes del piloto |
-| Horario de atención, mensaje fuera de horario y aviso de casos sin tomar | Sonido en el panel abierto; aviso al celular; mensaje al número del equipo | Sonido en el panel abierto | Socios, antes del piloto |
+| **Horario resuelto el 2026-12-16: 8:00 a 22:00, todos los días.** Horario de atención, mensaje fuera de horario y aviso de casos sin tomar | Sonido en el panel abierto; aviso al celular; mensaje al número del equipo | Sonido en el panel abierto | Socios, antes del piloto |
 | Cuánto se guardan chats y comprobantes | 30 días, 90 días, o hasta cerrar el pedido más un plazo | 90 días | Socios, antes del piloto |
 | Extensión del piloto si no hay volumen | Tope de 14 días, bajar la meta, o sin tope | Tope de 14 días | Socios, al empezar el piloto |
-| Modo del lanzamiento del agente | Autónomo hasta la reserva, o copiloto | Lo decide la puerta del piloto | Al cerrar el piloto |
+| **Resuelta el 2026-12-16: autónomo.** Modo del lanzamiento del agente | Autónomo hasta la reserva, o copiloto | Lo decide la puerta del piloto | Al cerrar el piloto |
 
 ## Riesgos y plan B
 
