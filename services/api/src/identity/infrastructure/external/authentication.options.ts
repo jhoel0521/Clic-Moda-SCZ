@@ -11,7 +11,7 @@ export interface AuthenticationSettings {
 // Tokens de acceso de 15 minutos (JWT sin estado) y refresh que NUNCA supera el techo de 8 horas del
 // personal: ni la vida de un token ni la de toda su familia. Los almacenes que no se usan no se
 // configuran; el único con estado es el de refresh tokens (TypeOrmRefreshTokenStore).
-export function buildAuthenticationOptions(
+export function buildStaffAuthenticationOptions(
   settings: AuthenticationSettings
 ): AuthenticationModuleOptions {
   const ceilingMs = STAFF_SESSION_MAX_SECONDS * 1000;

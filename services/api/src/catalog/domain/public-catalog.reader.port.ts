@@ -12,6 +12,7 @@ export interface PublishedVariant {
 }
 
 export interface PublishedProduct {
+  readonly id: string;
   readonly slug: string;
   readonly name: string;
   readonly description: string | null;
@@ -51,6 +52,8 @@ export interface PublishedSlug {
 export interface PublicCatalogReader {
   list(filter: PublicListFilter): Promise<{ items: PublishedProduct[]; total: number }>;
   findBySlug(slug: string): Promise<PublishedProduct | null>;
+  // Los publicados de esos ids, con la misma regla que `findBySlug`; un id inactivo o inexistente se omite.
+  listByIds(ids: readonly string[]): Promise<PublishedProduct[]>;
   filters(): Promise<PublicFilters>;
   slugs(): Promise<PublishedSlug[]>;
 }

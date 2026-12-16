@@ -1,8 +1,6 @@
-import { AuthenticationModule, AuthenticationStorage } from '@nestjs/authentication';
+import { AuthenticationStorage } from '@nestjs/authentication';
 import { Module } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import type { Env } from '../shared/infrastructure/config/env.schema.js';
 import { ACCESS_TOKEN_ISSUER } from './application/ports/access-token-issuer.port.js';
 import { PASSWORD_HASHER } from './application/ports/password-hasher.port.js';
 import { AssignRolesUseCase } from './application/use-cases/assign-roles.use-case.js';
@@ -14,7 +12,6 @@ import { ROLE_EVENTS_REPOSITORY } from './domain/role-events.repository.port.js'
 import { USERS_REPOSITORY } from './domain/users.repository.port.js';
 import { AuthenticationAccessTokenIssuer } from './infrastructure/external/authentication-access-token-issuer.js';
 import { AuthenticationPasswordHasher } from './infrastructure/external/authentication-password-hasher.js';
-import { buildAuthenticationOptions } from './infrastructure/external/authentication.options.js';
 import { AuthController } from './infrastructure/http/auth.controller.js';
 import { StaffJwtAuth } from './infrastructure/http/staff-jwt-auth.provider.js';
 import { RefreshTokenOrmEntity } from './infrastructure/persistence/refresh-token.orm-entity.js';
@@ -38,16 +35,6 @@ const AUTH_STORAGE_REGISTRATION = Symbol('AuthStorageRegistration');
       RevokedRefreshFamilyOrmEntity,
       UserRoleEventOrmEntity,
     ]),
-    AuthenticationModule.forRootAsync({
-      inject: [ConfigService],
-      useFactory: (config: ConfigService<Env, true>) =>
-        buildAuthenticationOptions({
-          jwtKey: config.get('AUTH_JWT_KEY', { infer: true }),
-          issuer: config.get('AUTH_JWT_ISSUER', { infer: true }),
-          audience: config.get('AUTH_JWT_AUDIENCE', { infer: true }),
-          scryptLogN: config.get('AUTH_SCRYPT_LOG_N', { infer: true }),
-        }),
-    }),
   ],
   controllers: [AuthController],
   providers: [
