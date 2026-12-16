@@ -4,7 +4,7 @@
 - **Apps / plataformas**: shop / web (móvil primero) · **Stack**: astro + tailwind-v4
 - **Método**: `scan.mjs --changed 64c1b5e apps/shop --platform mobile` (28 archivos), lectura de código y medidas parciales en navegador (Playwright, API de desarrollo en 10110 y tienda en 10112) · Candidatos: 1 confirmado / 0 reclasificados / 0 descartados
 
-## Veredicto: LISTO CON NOTAS (la revisión del navegador queda incompleta, ver «Por verificar»)
+## Veredicto: LISTO CON NOTAS
 
 | ❌ Bloqueante | 🟠 Mayor | 🟡 Menor | 💡 Sugerencia | ❔ No verificable |
 |---|---|---|---|---|
@@ -25,7 +25,16 @@ Se midió `document.documentElement.scrollWidth` y cada enlace y botón visible 
 | `/p/bota-andes` | 360 y 390 | 360 y 390 | 15 px (enlace de categoría, corregido: ahora `min-h-11`) | 8 px |
 | `/catalogo` | 360 y 390 | 360 y 390 | 44 px | 8 px |
 
-Limitaciones: la base de desarrollo no tiene un producto de 60 caracteres (el más largo tiene 18); en el catálogo se reemplazó el texto del nombre en el DOM por 60 caracteres y no hubo desplazamiento horizontal, pero no se midió con un producto real. Tras corregir el enlace de categoría no se repitió la medida del detalle (Docker se cerró): falta confirmar 44 px ahí y volver a medir `/p/<slug>` y el catálogo.
+Medidas del 2026-12-15 (Chromium con `isMobile`, 360 y 390 px; `apps/shop/e2e/controls.spec.ts` con la API real y una página de pruebas con API simulada para los estados que la API real no produce a voluntad):
+
+| Página | scrollWidth | Controles de menos de 44 px | Vecinos a menos de 8 px |
+|---|---|---|---|
+| `/pedido/<id>` apartado, pagado y cancelado (API real, recojo) | = ancho | ninguno | ninguno |
+| `/pedido/<id>` reservando, apartado, confirmando, pagado (por preparar, preparado, entregado), vencido, rechazado y cancelado, en recojo y envío (API simulada), con y sin número de WhatsApp | = ancho | ninguno | ninguno |
+| `/p/<slug>` con un nombre de 60 caracteres, con y sin talla elegida | = ancho | ninguno | ninguno |
+| `/catalogo` | = ancho | ninguno | ninguno |
+
+Hallazgo de esta medida, corregido: en la cabecera, la lupa y «Cuenta» estaban a 4 px (`gap-1`); ahora `gap-2` (8 px). El enlace de categoría del detalle quedó en 44 px.
 
 ## Hallazgos
 ### [M1] Enlace de categoría del detalle de 15 px de alto — menor (corregido)
@@ -47,11 +56,10 @@ Con un pedido pagado la página dice «Pagado» y que el equipo escribirá; sirv
 Tokens y marca sin valores literales; etiquetas y foco; estados vacío, error, agotado, límite y envío doble (`submit-once`); noindex y `no-store` en carrito y pedido; voz y tono de avisos de `/carrito` y `/pedido`.
 
 ## ❔ Por verificar
-1. Medidas en el navegador del detalle y del catálogo tras el arreglo, y con un producto de 60 caracteres real.
-2. Medidas con los estados no «apartado» del pedido (vencido, rechazado, pagado) y con la tienda sin número de WhatsApp.
+Solo en un teléfono real o con lector de pantalla: el tamaño del dedo sobre los controles y el orden en que un lector de pantalla recorre el estado del pedido. Las medidas con un producto de 60 caracteres y con los demás estados del pedido ya se hicieron (ver arriba).
 
 ## Deriva del estándar
 Ninguna en colores o tokens. Vocabulario: ver M2.
 
 ## Siguiente paso
-Con Docker arriba: repetir las medidas pendientes, anotarlas en el commit de cierre y marcar 9.12.
+Ninguno pendiente en la tienda.

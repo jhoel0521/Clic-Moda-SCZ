@@ -1,0 +1,259 @@
+# Guía de operación
+
+Cómo instalar, actualizar, copiar y restaurar la tienda en producción: una sola máquina con `docker compose`, detrás de Caddy, que obtiene y renueva los certificados solo. 
+
+Los comandos corren en `bash`, desde la raíz del repositorio (en el servidor, `/opt/clic-moda`). `COMPOSE` abrevia el comando de compose de producción; defínelo en cada sesión:
+
+```bash
+COMPOSE() { docker compose -f docker-compose.prod.yml --env-file deploy/.env "$@"; }
+set -a; . deploy/.env; set +a      # para usar $BACKUP_DIR, $DB_USER, etc. en los comandos de abajo
+```
+
+Los pasos marcados **comprobar al ejecutar** dependen de pantallas de terceros que cambian: si no coinciden, se corrige esta guía en el mismo momento.
+
+## 1. Requisitos mínimos del servidor
+
+- Linux de 64 bits (x86_64) con soporte largo, por ejemplo Ubuntu Server 24.04 LTS o Debian 12, con acceso `sudo` por SSH con llave.
+- 2 vCPU, 4 GB de RAM y 40 GB de disco SSD. Las imágenes se construyen en el propio servidor; con menos de 4 GB de RAM la construcción puede fallar.
+- Una IPv4 pública fija. Puertos 80 y 443 abiertos a todos y 22 para SSH. **Sin registro `AAAA`:** si el servidor recibiera IPv6 sin IPv6 en Docker, todas las clientas llegarían con la misma IP y compartirían el límite por IP.
+- Docker Engine 27 o más con el complemento `compose` v2.30 o más (el paso 3 trae el comando de instalación oficial).
+- Ubicación a menos de 150 ms de Santa Cruz de la Sierra (por ejemplo, Sudamérica o el este de Estados Unidos).
+- Un dominio con acceso a su DNS.
+- Opcional: un equipo con SSH y `rsync` como destino de la copia fuera del servidor (paso 9).
+
+## 2. DNS
+
+Crea tres registros `A` con la IPv4 del servidor y un TTL de 300 s: `@` (la tienda), `www` y `panel` (el panel). **No crees ningún registro `AAAA`.**
+
+```bash
+dig +short <dominio>
+dig +short www.<dominio>
+dig +short panel.<dominio>
+dig +short AAAA <dominio>      # no debe dar nada
+```
+
+Las tres primeras dan la IP del servidor. Si el panel va en otro subdominio, cambia `ADMIN_DOMAIN` en `deploy/.env` y el registro.
+
+## 3. Preparar el servidor
+
+Con un usuario con `sudo` y llave SSH (entrada por contraseña apagada en `sshd`):
+
+```bash
+sudo ufw allow 22,80,443/tcp
+sudo ufw enable
+sudo ufw status                # solo 22, 80 y 443
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker "$USER"   # cierra la sesión y vuelve a entrar
+docker compose version            # v2.30 o más
+```
+
+## 4. Clonar el repositorio
+
+El repositorio es privado: se clona con una llave de despliegue de solo lectura.
+
+```bash
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/clic_moda_deploy
+cat ~/.ssh/clic_moda_deploy.pub      # agrégala como llave de despliegue (solo lectura) del repositorio
+sudo install -d -o "$USER" /opt/clic-moda
+GIT_SSH_COMMAND="ssh -i ~/.ssh/clic_moda_deploy" git clone <url del repositorio> /opt/clic-moda
+cd /opt/clic-moda
+git config core.sshCommand "ssh -i ~/.ssh/clic_moda_deploy"
+```
+
+## 5. `deploy/.env`
+
+```bash
+cp deploy/.env.example deploy/.env
+chmod 600 deploy/.env
+```
+
+Completa cada valor (el archivo explica cada uno, sin comillas ni espacios). Cada clave se genera así:
+
+```bash
+openssl rand -base64 48 | tr '+/' '-_' | tr -d '='
+```
+
+Genera `DB_PASSWORD`, `AUTH_JWT_KEY`, `INITIAL_MANAGER_PASSWORD` y, si hay copia externa, `BACKUP_PASSPHRASE`. Deja `CADDY_LOCAL_CERTS` vacía y `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` vacías hasta el paso 15.
+
+**Borrado por plazo.** `RETENTION_PURGE` viene en `simulate`: la API solo cuenta lo que borraría. Encenderlo (`on`) **borra datos de forma definitiva**: lo decide el dueño después de leer una simulación (`COMPOSE exec api node dist/privacy/infrastructure/cli/retention.js` sin opciones simula) y con el visto bueno del Gerente. `off` lo apaga.
+
+**Guarda `deploy/.env` en el gestor de contraseñas del dueño.** Las claves no van en las copias: sin este archivo, una copia no se puede restaurar en otro servidor. `deploy/.env` y `deploy/offsite_key` no se agregan nunca a git.
+
+## 6. Instalar
+
+```bash
+sudo deploy/install.sh
+```
+
+Revisa `deploy/.env` (si falta una variable, la nombra y se detiene antes de llamar a Docker. Se corre con `sudo` porque crea `BACKUP_DIR` (`/var/backups/clic-moda`)), construye las imágenes, aplica las migraciones, levanta todo y crea el primer Gerente. Termina con `Listo en <m> min <s> s`. Para entrar al panel: `https://panel.<dominio>/login` con `INITIAL_MANAGER_EMAIL` y `INITIAL_MANAGER_PASSWORD`.
+
+## 7. Cargar el catálogo
+
+Con la instalación hecha, la semilla trae 9 productos de demostración:
+
+```bash
+COMPOSE exec api node dist/seed/seed-catalog.js
+```
+
+Las fotos de desarrollo (carpeta que no está en git, ver el README) se cargan con `scripts/seed-photos.mjs`.
+
+**Antes del inventario real**, desactiva en el panel cada uno de los 9 productos de la semilla (los de `services/api/src/seed/demo-catalog.data.ts`) para que no se vendan.
+
+Para comprobar la instalación (puntos de `scripts/check-deploy.mjs`):
+
+```bash
+deploy/check.sh --tienda https://<dominio> --panel https://panel.<dominio>
+# o desde cualquier equipo con Node: pnpm check:deploy --tienda ... --panel ...
+```
+
+Imprime `ok` en cada uno de los siete puntos o la falla de cada uno, y avisa si el dominio tiene un registro `AAAA`. `--enlaces <n>` cambia cuántos productos del sitemap se prueban (10 por omisión; hacen falta al menos `n` productos publicados con foto).
+
+## 8. Copias y cron
+
+`deploy/backup.sh` copia la base (`base.dump`) y las imágenes (`imagenes.tar.gz`) en `$BACKUP_DIR/<AAAA-MM-DD>/`, comprueba que se pueden leer y borra las copias que ya cumplieron `BACKUP_KEEP_DAYS` días (con una corrida diaria, la de hace `BACKUP_KEEP_DAYS` días ya no está). Si una corrida falla, escribe en archivos `.parcial` y no pisa la copia buena del mismo día. Córrelo a mano para probar y programa el cron:
+
+```bash
+sudo deploy/backup.sh
+sudo cp deploy/cron/clic-moda /etc/cron.d/clic-moda
+```
+
+El cron corre cada día a las 03:15 (hora de La Paz) y escribe en `/var/log/clic-moda-backup.log`. La carpeta de copias es `700` y los archivos `600`: tienen datos personales.
+
+**Toda copia, en el servidor o fuera de él, dura como máximo `BACKUP_KEEP_DAYS` días**, también la que alguien baje a mano: bórrala a los `BACKUP_KEEP_DAYS` días. Así es cierto lo que publica `/privacidad`.
+
+## 9. Copia fuera del servidor
+
+Un solo disco que falla se lleva todo: con `BACKUP_OFFSITE` vacía, `install.sh` y `backup.sh` avisan en cada corrida. El destino es un equipo con SSH por llave y `rsync`.
+
+1. En el servidor, crea una llave dedicada para el destino: `ssh-keygen -t ed25519 -N "" -f deploy/offsite_key`.
+2. En el destino, en `~/.ssh/authorized_keys` del usuario de las copias, agrega el contenido de `deploy/offsite_key.pub`, con restricciones: `restrict <contenido de offsite_key.pub>`. Crea la carpeta de destino.
+3. En `deploy/.env`: `BACKUP_OFFSITE=usuario@equipo:/ruta/de/copias` y `BACKUP_PASSPHRASE` (clave nueva; guárdala en el gestor de contraseñas: sin ella la copia externa no se lee).
+4. `sudo deploy/backup.sh`. El destino recibe `clic-moda-<fecha>.tar.enc`, cifrado con `BACKUP_PASSPHRASE`. La copia sube dentro del contenedor `herramientas`, y el destino se poda solo por antigüedad (nunca en espejo): si la carpeta local queda vacía, no se envía ni se borra nada.
+
+El destino **no debe guardar versiones ni papelera** más allá de `BACKUP_KEEP_DAYS` días.
+
+## 10. Restaurar
+
+En un servidor nuevo, la restauración va después de `sudo deploy/install.sh` (con el `deploy/.env` guardado).
+
+```bash
+sudo deploy/restore.sh 2026-12-14          # dice qué reemplaza y no cambia nada
+sudo deploy/restore.sh 2026-12-14 --si     # restaura
+```
+
+Con `--si` (el registro de cuentas borradas, `cuentas-borradas.log`, va en cada copia y se lee sin la API): guarda el estado actual en `$BACKUP_DIR/antes-de-restaurar-<fecha y hora>`, carga la copia en una base aparte, y solo si cargó completa para la tienda, el panel y la API, agrega las imágenes de la copia, cambia de base, aplica las migraciones y vuelve a levantar todo. Si algo falla, el script se detiene diciendo en qué paso, vuelve a levantar las apps y la tienda sigue con los datos de antes. Las imágenes que la copia no nombra siguen guardadas pero ningún producto las usa. Antes de levantar, une el registro de cuentas borradas de la copia con el del servidor (sin repetir líneas; una copia anterior a ese registro no lo trae y no es un error) y, después de levantar, vuelve a aplicar los borrados de cuentas posteriores a la fecha de la copia. Si ese último paso falla, la restauración ya está hecha: el script lo dice, imprime el comando para repetirlo (`COMPOSE exec -T api node dist/accounts/infrastructure/cli/reapply-erasures.js --desde <fecha>`) y sale con 1. Una restauración tarda 30 minutos o menos.
+
+**Desde un archivo de la copia externa.** Baja el archivo a `$BACKUP_DIR`, ábrelo y restaura:
+
+```bash
+scp usuario@equipo:/ruta/de/copias/clic-moda-2026-12-14.tar.enc "$BACKUP_DIR"/
+COMPOSE run --rm -T herramientas sh -c \
+  'openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_PASSPHRASE -in /copias/clic-moda-2026-12-14.tar.enc | tar -x -C /copias'
+sudo deploy/restore.sh 2026-12-14 --si
+```
+
+Borra el `.tar.enc` bajado a los `BACKUP_KEEP_DAYS` días como cualquier otra copia.
+
+## 11. Actualizar
+
+Antes de actualizar, haz una copia: una migración nueva no se deshace sola y, si sale mal, la única vuelta atrás es restaurar esta copia.
+
+```bash
+sudo deploy/backup.sh
+git pull
+sudo deploy/install.sh
+deploy/check.sh --tienda https://<dominio> --panel https://panel.<dominio>
+```
+
+`install.sh` reconstruye y aplica las migraciones nuevas; las imágenes del volumen `media` no se tocan. **Vuelta atrás:** `git checkout <versión anterior>` y `sudo deploy/install.sh`. Si una migración nueva ya corrió y la versión anterior no la soporta, restaura la copia del día (paso 10).
+
+Para subir la versión de una imagen de terceros (Caddy, Postgres, Alpine): cambia la etiqueta en `docker-compose.prod.yml` o `deploy/herramientas/Dockerfile`, corre `sudo deploy/install.sh` y `deploy/check.sh`. `install.sh --sin-construir` salta la construcción, para imágenes construidas en otra máquina y pasadas con `docker save | ssh … docker load`: hay que pasar las cuatro propias, `clic-moda-shop:prod`, `clic-moda-admin:prod`, `clic-moda-api:prod` y `clic-moda-herramientas:prod`. Si falta alguna, el script se detiene diciendo cuál.
+
+## 12. Logs
+
+Cada servicio rota su log de contenedor (10 MB, 5 archivos). Caddy no guarda registro de accesos: las URL `/pedido/<id>` son enlaces secretos.
+
+```bash
+COMPOSE logs --tail 200 api
+COMPOSE logs --tail 200 shop
+COMPOSE logs --tail 200 admin
+COMPOSE logs --tail 200 caddy
+COMPOSE ps
+```
+
+## 13. Cambiar una clave
+
+Edita `deploy/.env` y corre `sudo deploy/install.sh --sin-construir` (recrea los contenedores cuyos valores cambiaron). Casos aparte:
+
+- `AUTH_JWT_KEY`: todas las sesiones se cierran.
+- `DB_PASSWORD`: la base conserva la clave vieja. Antes de cambiarla en `deploy/.env`, corre `COMPOSE exec postgres psql -U "$DB_USER" -d "$DB_NAME" -c "ALTER USER <usuario> PASSWORD '<clave nueva>'"` con la clave nueva.
+- `BACKUP_PASSPHRASE`: las copias externas viejas siguen necesitando la clave vieja hasta que caduquen.
+
+## 14. Entrada al panel
+
+Usa una contraseña larga para el Gerente: el límite de intentos de entrar va por correo y cualquiera, desde internet, puede bloquear un rato la entrada. Después del primer ingreso cambia la contraseña desde el panel y reemplaza `INITIAL_MANAGER_PASSWORD` en `deploy/.env` por una clave nueva (ya no se usa mientras exista un Gerente).
+
+## 15. Entrar con Google
+
+La pantalla de permiso es **externa**. Está hecha cuando la app está publicada («En producción») y una cuenta de prueba entra a la tienda con Google. El dueño decide con qué cuenta de Google se registra la app. Pasos (**comprobar al ejecutar**, la consola de Google cambia sus pantallas):
+
+1. Con esa cuenta, crea un proyecto y configura la pantalla de permiso como **externa**: nombre de la tienda, correo de soporte, dominio autorizado (el de la tienda), página principal (`https://<SHOP_DOMAIN>`), enlace a la política de privacidad `https://<SHOP_DOMAIN>/privacidad` y los ámbitos `openid`, `email` y `profile`.
+2. Si Google lo pide, verifica el dominio con un registro `TXT` en el DNS.
+3. Crea un ID de cliente OAuth de tipo «Aplicación web» con la URI de regreso `https://<SHOP_DOMAIN>/cuenta/google/regreso`.
+4. Pon `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` en `deploy/.env` (`GOOGLE_ISSUER` no se define) y corre `sudo deploy/install.sh --sin-construir`.
+5. Comprueba que `https://<SHOP_DOMAIN>/cuenta/entrar` muestra «Entrar con Google» y entra con una cuenta de prueba.
+6. Publica la app («En producción»).
+
+Mientras no se haga, entrar con Google queda apagado y la tienda funciona sin él.
+
+## 16. Criterio de aceptación en producción
+
+Antes de anunciar la tienda, con el inventario cargado:
+
+1. Pon `WEB_ORDER_LIMIT=1` en `deploy/.env` y corre `COMPOSE up -d api`.
+2. Haz un pedido desde un teléfono con datos móviles y otro desde una red wifi: los dos se aceptan.
+3. Atención encuentra cada pedido por su código en el panel y confirma el pago de uno: su página dice «Pagado».
+4. `COMPOSE logs api | grep -c "Pedido web sin IP de la clienta"` y `COMPOSE logs api | grep -c "Llegó X-Forwarded-For"` dan 0.
+5. Vuelve a `WEB_ORDER_LIMIT=20`, corre `COMPOSE up -d api` y cancela los dos pedidos de prueba.
+
+## 17. Si algo falla
+
+- **Disco lleno.** `df -h`, `docker system df`. Borra imágenes sin uso (`docker image prune -f`) y revisa `$BACKUP_DIR`: baja `BACKUP_KEEP_DAYS` si hace falta (no antes de tener una copia fuera del servidor). Los logs de contenedor rotan solos.
+- **Certificado.** `COMPOSE logs --tail 200 caddy`. Casi siempre es el DNS (los registros `A` no apuntan al servidor, hay un `AAAA`) o los puertos 80 y 443 cerrados (`sudo ufw status`). Caddy guarda los certificados en el volumen `caddy_data`: no lo borres.
+- **La base no arranca.** `COMPOSE logs --tail 200 postgres`. Si el disco está lleno, libéralo y `COMPOSE up -d postgres`. Si el volumen se dañó, `sudo deploy/install.sh` y `sudo deploy/restore.sh <fecha> --si` con la copia más reciente.
+- **La tienda responde 503.** La API no responde: `COMPOSE ps` y `COMPOSE logs --tail 200 api`.
+- **Un formulario o una subida dan 403.** El dominio de `SHOP_DOMAIN` o `ADMIN_DOMAIN` no coincide con el que se usó al construir: corrige `deploy/.env` y corre `sudo deploy/install.sh` (reconstruye).
+
+## 18. Ensayo
+
+Tiempos y versiones probadas. Se llena al hacer el ensayo local y la instalación en el servidor real.
+
+| Qué | Resultado |
+|---|---|
+| Versiones de Caddy, Postgres y Alpine (ensayo, 2026-12-15) | `caddy:2.11.9-alpine`, `postgres:18.7-alpine`, `alpine:3.25.0`; Docker Desktop (Docker 29.8.1, compose 5.5.1) |
+| Construcción de las imágenes en el ensayo local | 97 s |
+| `deploy/install.sh` en el ensayo local (con las imágenes ya construidas) | 45 s; una segunda corrida sin error |
+| `deploy/backup.sh` en el ensayo local (base de 136 KB, imágenes de 8,5 MB, con envío cifrado al destino externo) | 5,5 s |
+| Restauración cronometrada en el ensayo local (`restore.sh --si`, con el catálogo de semilla y sus fotos) | 29,6 s; con unión de registros y reaplicación de borrados, 29,1 s |
+| Instalación cronometrada en el servidor real (15 minutos o menos) | |
+| Restauración cronometrada en el servidor real (30 minutos o menos) | |
+
+## 19. Borrado por plazo
+
+La API borra lo de quien nunca pagó y las cuentas sin uso: pedidos cerrados sin pago (cancelados, vencidos o rechazados) tras `RETENTION_NEVER_PAID_DAYS` días, las clientas que se quedan sin pedidos, los chats de quien no compró y las cuentas que no entran hace `RETENTION_IDLE_ACCOUNT_DAYS` días. Nunca borra un pedido pagado, con el pago anotado, con un caso abierto ni con stock retenido o vendido.
+
+1. **Simular (por defecto).** Con `RETENTION_PURGE=simulate` la API corre una pasada al arrancar y cada 24 horas, solo cuenta y guarda su fila en `retention_runs`. Para una simulación a mano: `COMPOSE exec api node dist/privacy/infrastructure/cli/retention.js`.
+2. **Leer las pasadas.** `COMPOSE exec postgres psql -U "$DB_USER" -d "$DB_NAME" -c 'SELECT * FROM retention_runs ORDER BY started_at DESC LIMIT 10'`. Solo hay conteos, ningún dato de personas.
+3. **Encender.** `on` **borra de forma definitiva**. Lo decide el dueño después de leer una simulación y lo ejecuta quien opera el servidor con el visto bueno del Gerente: cambia `RETENTION_PURGE=on` en `deploy/.env` y corre `sudo deploy/install.sh --sin-construir`. Una pasada real a mano: `COMPOSE exec api node dist/privacy/infrastructure/cli/retention.js --aplicar`.
+4. **Apagar.** `RETENTION_PURGE=off` y el mismo comando de instalación; no corre ninguna pasada.
+5. **Las copias.** Lo borrado sigue en las copias hasta `BACKUP_KEEP_DAYS` días. Al restaurar, `deploy/restore.sh` vuelve a aplicar los borrados de cuentas posteriores a la copia (sección 10); a mano: `COMPOSE exec -T api node dist/accounts/infrastructure/cli/reapply-erasures.js --desde AAAA-MM-DD`.
+
+## 20. Agente de ventas
+
+El agente responde los mensajes del chat con un modelo de lenguaje. Por defecto está **apagado** (`AGENT_MODEL=off`): todo mensaje pasa a una persona del equipo.
+
+1. **Antes de encender.** Publica en `/privacidad` el texto sobre el proveedor del modelo (DeepSeek recibe el texto de los mensajes, sin teléfono ni nombre) y carga los textos del negocio en el panel, en especial el de cambios y devoluciones: sin él, el agente usa uno genérico que no promete nada.
+2. **Encender.** En `deploy/.env` pon `AGENT_MODEL=deepseek` y tu `DEEPSEEK_API_KEY`, y corre `sudo deploy/install.sh --sin-construir`. Con `AGENT_MODE` vacío, el agente responde solo con el simulador y deja borrador con otro canal; `AGENT_MODE=copilot` deja siempre borrador para que una persona lo apruebe.
+3. **Apagar.** `AGENT_MODEL=off` y el mismo comando: todo mensaje pasa a una persona. Para apagar solo el envío sin reiniciar, usa el interruptor del agente del panel.
+4. **Gasto.** `AGENT_MONTHLY_BUDGET_USD` (10 por defecto) es el tope del mes: al `AGENT_BUDGET_ALERT_PERCENT` % el panel avisa y al 100 % todos los chats pasan a personas. El estado se ve en `GET /agent/status` y en el panel.
+5. **Registros.** El cuerpo de cada llamada al modelo se vacía a los `RETENTION_AGENT_LOG_DAYS` días (90) dentro del borrado por plazo (sección 19); quedan tokens, costo y tiempo.

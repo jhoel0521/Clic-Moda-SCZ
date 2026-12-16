@@ -1,5 +1,5 @@
 {
-  "$comment": "Mapa de puertos de desarrollo: UNICA fuente de verdad. Evita choques con otros proyectos en paralelo. Infra: 10001-10009. Apps y servicios: 10010-10020 (el 10010 solo lo usa la API; la infra no pasa del 10009).",
+  "$comment": "Mapa de puertos de desarrollo: UNICA fuente de verdad. Evita choques con otros proyectos en paralelo. Infra: 10001-10009. Apps y servicios: 10010-10020 (el 10010 solo lo usa la API; la infra no pasa del 10009). Pruebas de navegador: 10016 y 10017 la tienda, 10018 y 10019 el panel; fuera de `apps` para que `pnpm dev` no los revise.",
   "ranges": {
     "infra": [10001, 10009],
     "apps": [10010, 10020]
