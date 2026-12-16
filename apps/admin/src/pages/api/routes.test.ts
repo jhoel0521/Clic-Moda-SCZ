@@ -127,3 +127,63 @@ it('Imágenes — un borrado responde 204 sin cuerpo y no se exponen otras rutas
   expect((await proxied('media/abc', {}, { method: 'DELETE' })).status).toBe(204);
   expect((await proxied('mediaextra')).status).toBe(404);
 });
+
+const attachment =
+  'conversations/3f8a1c52-9b7e-4d21-8c63-5a0e7d9b1f44/attachments/9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d';
+
+it('SIM Attachment download — sale con disposición, nosniff y política aunque la API no las mande', async () => {
+  stubBinary(200, new Uint8Array([1, 2]), { 'content-type': 'image/jpeg' });
+
+  const res = await proxied(attachment, {}, { method: 'GET' });
+
+  expect(res.headers.get('content-type')).toBe('image/jpeg');
+  expect(res.headers.get('content-disposition')).toBe('inline');
+  expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+  expect(res.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox");
+  expect(res.headers.get('cache-control')).toBe('private, no-store');
+});
+
+it('SIM Attachment download — una política más laxa de la API no se respeta', async () => {
+  stubBinary(200, new Uint8Array([1]), { 'content-security-policy': 'default-src *', 'x-content-type-options': '' });
+
+  const res = await proxied(attachment, {}, { method: 'GET' });
+
+  expect(res.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox");
+  expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+});
+
+it('SIM Attachment download — una imagen de media sigue saliendo con sus cabeceras de hoy', async () => {
+  stubBinary(200, new Uint8Array([1]), { 'content-type': 'image/png', 'cache-control': 'public, immutable' });
+
+  const res = await proxied('public/media/abc/link-1.png', {}, { method: 'GET' });
+
+  expect(res.headers.get('cache-control')).toBe('public, immutable');
+  expect(res.headers.get('content-security-policy')).toBeNull();
+  expect(res.headers.get('x-content-type-options')).toBeNull();
+});
+
+it('SIM Simulator upload — el multipart del simulador viaja sin reinterpretarse', async () => {
+  const fetchMock = stubBinary(201, JSON.stringify({ messageId: 'm1' }), { 'content-type': 'application/json' });
+  const type = 'multipart/form-data; boundary=abc';
+
+  const res = await proxied(
+    'channel/simulator/inbound',
+    {},
+    { method: 'POST', body: 'bytes', headers: { 'Content-Type': type } }
+  );
+
+  const [, init] = fetchMock.mock.calls[0] as unknown as [
+    string,
+    { headers: Record<string, string>; body: ArrayBuffer },
+  ];
+  expect([init.headers['content-type'], new TextDecoder().decode(init.body), res.status]).toEqual([type, 'bytes', 201]);
+});
+
+it('SIM Chat routes — la lista de chats se reenvía como JSON con el token', async () => {
+  const fetchMock = stubApi(200, { items: [] });
+
+  await proxied('conversations', {}, { method: 'GET' });
+
+  const [, init] = fetchMock.mock.calls[0] as unknown as [string, { headers: Record<string, string> }];
+  expect(init.headers.Authorization).toBe('Bearer jwt-de-sesion');
+});

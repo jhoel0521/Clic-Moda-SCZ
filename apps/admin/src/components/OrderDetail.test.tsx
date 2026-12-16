@@ -1,6 +1,7 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { fakeApi, type FakeRequest } from '../test/fake-api';
+import { advance } from '../test/clock';
 import OrderDetail from './OrderDetail';
 
 afterEach(() => {
@@ -37,7 +38,7 @@ const POST = 'POST orders/o12/confirm-payment';
 const detail = (canOperate = true) =>
   render(<OrderDetail id="o12" canOperate={canOperate} onClose={() => undefined} onChanged={() => undefined} />);
 const tick = async (times = 1) => {
-  for (let i = 0; i < times; i += 1) await act(async () => vi.advanceTimersByTime(2000));
+  for (let i = 0; i < times; i += 1) await advance(2000);
 };
 const dialog = (name: string) => within(screen.getByRole('dialog', { name }));
 const count = (calls: FakeRequest[], method: string) => calls.filter((call) => call.method === method).length;
@@ -191,7 +192,7 @@ it('Detalle: abrir el chat — enlace a wa.me en otra pestaña con la indicació
   expect(screen.getByText('Escríbele solo si ella te escribió primero')).toBeInTheDocument();
 });
 
-it('Detalle: Despacho — ve nombre, teléfono y «Abrir chat», sin acciones', async () => {
+it('Detalle: Despacho — ve nombre, teléfono y «Abrir chat», sin «Confirmar pago» ni «Cancelar pedido»', async () => {
   fakeApi({ 'GET orders/o12': raw({ status: 'PAID' }) });
   detail(false);
 
@@ -238,4 +239,187 @@ it('Detalle: «Confirmar pago» y «Cancelar pedido» quedan separados por al me
 
   expect(confirm.parentElement).toHaveClass('gap-4');
   expect(confirm.parentElement).toContainElement(screen.getByRole('button', { name: 'Cancelar pedido' }));
+});
+
+// Un pedido con el pago anotado y la venta sin aplicar: `lineOver` decide el caso de su única línea.
+const baseLine = (raw() as { lines: Raw[] }).lines[0] as Raw;
+const heldRaw = (lineOver: Raw = {}, over: Raw = {}): Raw =>
+  raw({
+    status: 'CONFIRMING',
+    attentionReason: 'SALE_NOT_APPLIED',
+    paymentClaimedAt: '2026-12-10T10:30:00Z',
+    lines: [{ ...baseLine, reservationStatus: 'FROZEN', ...lineOver }],
+    ...over,
+  });
+const FAILED = 'la venta no se pudo descontar del inventario. No le des el par a la clienta.';
+const PENDING = 'La venta se sigue intentando: no le des el par a la clienta todavía y espera.';
+const cancelOrder = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancelar pedido' }));
+  return dialog('Cancelar pedido');
+};
+
+it('Detalle: pago anotado con la venta sin aplicar — aviso de la venta fallida y «Cancelar pedido» como única acción', async () => {
+  fakeApi({ 'GET orders/o12': heldRaw({ saleFailed: true }) });
+  detail();
+
+  expect(await screen.findByText(new RegExp(FAILED))).toBeInTheDocument();
+  expect(screen.getByText('La venta no se descontó del inventario')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Cancelar pedido' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Confirmar pago' })).not.toBeInTheDocument();
+  expect(screen.queryByText('Confirmando…')).not.toBeInTheDocument();
+});
+
+it('Detalle: confirmando sin motivo — dice que se está confirmando, sin aviso ni acciones', async () => {
+  fakeApi({ 'GET orders/o12': raw({ status: 'CONFIRMING' }) });
+  detail();
+
+  expect(await screen.findByText('Pago recibido, lo estamos confirmando')).toBeInTheDocument();
+  expect(screen.queryByText('Confirmando…')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Confirmar pago|Cancelar pedido/ })).not.toBeInTheDocument();
+  expect(screen.queryByText(/El pago está anotado/)).not.toBeInTheDocument();
+});
+
+it('Detalle: el caso aparece mientras confirma — deja «Confirmando…» y ofrece cancelar sin cerrar el detalle', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  let sent = false;
+  fakeApi({
+    'GET orders/o12': () => (sent ? heldRaw({ saleFailed: true }) : raw()),
+    [POST]: () => ((sent = true), { status: 202, body: raw({ status: 'CONFIRMING' }) }),
+  });
+  detail();
+  await confirmPayment();
+  expect(await screen.findByText('Confirmando…')).toBeInTheDocument();
+
+  await tick();
+
+  expect(screen.queryByText('Confirmando…')).not.toBeInTheDocument();
+  expect(screen.getByText(new RegExp(FAILED))).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Cancelar pedido' })).toBeInTheDocument();
+  expect(screen.getByRole('dialog', { name: 'Detalle del pedido' })).toBeInTheDocument();
+});
+
+it('Detalle: la venta se sigue intentando — muestra el aviso y no ofrece «Cancelar pedido»', async () => {
+  fakeApi({ 'GET orders/o12': heldRaw({ salePending: true }) });
+  detail();
+
+  expect(await screen.findByText(new RegExp(PENDING))).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Cancelar pedido' })).not.toBeInTheDocument();
+});
+
+it('Detalle: la venta no llegó al inventario — pide reenviarla al Gerente y ofrece cancelar', async () => {
+  fakeApi({ 'GET orders/o12': heldRaw() });
+  detail();
+
+  expect(
+    await screen.findByText(/la venta no llegó al inventario\. .* Pide al Gerente que reenvíe la venta/)
+  ).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Cancelar pedido' })).toBeInTheDocument();
+});
+
+it('Detalle: cancelar y la API responde 409 con la venta en curso — avisa que espere', async () => {
+  let reads = 0;
+  const conflict = { status: 409, body: { code: 'SALE_IN_PROGRESS', message: 'La venta se sigue intentando' } };
+  fakeApi({
+    'GET orders/o12': () => heldRaw(++reads > 1 ? { salePending: true } : { saleFailed: true }),
+    'POST orders/o12/cancel': conflict,
+  });
+  detail();
+
+  fireEvent.click((await cancelOrder()).getByRole('button', { name: 'Cancelar pedido' }));
+
+  expect(
+    await screen.findByText('La venta se sigue intentando. Espera y vuelve a abrir el pedido')
+  ).toBeInTheDocument();
+  expect(await screen.findByText(new RegExp(PENDING))).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Cancelar pedido' })).not.toBeInTheDocument();
+});
+
+it('Detalle: cancelar con la venta fallida — el diálogo recuerda devolver el dinero y los vendidos; sale una petición', async () => {
+  const sold = { ...baseLine, lineNo: 1, reservationStatus: 'SOLD' };
+  const failed = { ...baseLine, lineNo: 2, reservationStatus: 'FROZEN', saleFailed: true };
+  const cancelled = raw({ status: 'CANCELLED', attentionReason: 'CANCELLED_WITH_PAYMENT' });
+  const calls = fakeApi({
+    'GET orders/o12': heldRaw({}, { lines: [sold, failed], totalCents: 56000 }),
+    'POST orders/o12/cancel': cancelled,
+  });
+  detail();
+
+  const ask = await cancelOrder();
+  expect(ask.getByText('A-0012')).toBeInTheDocument();
+  expect(
+    ask.getByText('Devuelve el dinero a la clienta. Los pares sin vender vuelven a la venta.')
+  ).toBeInTheDocument();
+  expect(
+    ask.getByText(/Los vendidos no vuelven solos: si la clienta los devuelve, regístralos como ingreso en Inventario\./)
+  ).toBeInTheDocument();
+  fireEvent.click(ask.getByRole('button', { name: 'Cancelar pedido' }));
+
+  expect(await screen.findByText('Cancelado')).toBeInTheDocument();
+  expect(screen.getByText('Se canceló con el pago anotado')).toBeInTheDocument();
+  expect(count(calls, 'POST')).toBe(1);
+});
+
+it('Detalle: cancelar un apartado con el pago anotado — recuerda devolver el dinero y no nombra los vendidos', async () => {
+  fakeApi({
+    'GET orders/o12': raw({ paymentClaimedAt: '2026-12-10T10:30:00Z', attentionReason: 'PAYMENT_TO_CONFIRM' }),
+  });
+  detail();
+
+  const ask = await cancelOrder();
+
+  expect(
+    ask.getByText('Devuelve el dinero a la clienta. Los pares sin vender vuelven a la venta.')
+  ).toBeInTheDocument();
+  expect(ask.queryByText(/Los vendidos no vuelven solos/)).not.toBeInTheDocument();
+});
+
+it('Detalle: cancelar un apartado sin pago anotado — el diálogo no lleva texto de devolución', async () => {
+  fakeApi({ 'GET orders/o12': raw() });
+  detail();
+
+  const ask = await cancelOrder();
+
+  expect(ask.queryByText(/Devuelve el dinero/)).not.toBeInTheDocument();
+});
+
+it('Detalle: Despacho abre el pedido pagado — ve el bloque «Entrega» con su acción, además del chat', async () => {
+  fakeApi({ 'GET orders/o12': raw({ status: 'PAID', deliveryStatus: 'PENDING' }) });
+  detail(false);
+
+  expect(await screen.findByRole('heading', { name: 'Entrega' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Marcar preparado' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /Abrir chat/ })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Confirmar pago|Cancelar pedido/ })).not.toBeInTheDocument();
+});
+
+it('Detalle: pedido apartado — el bloque «Entrega» muestra la modalidad y «Editar entrega»; la acción principal es el pago', async () => {
+  fakeApi({ 'GET orders/o12': raw() });
+  detail();
+
+  const block = within(await screen.findByRole('region', { name: 'Entrega' }));
+
+  expect(block.getByText('Recojo en el showroom')).toBeInTheDocument();
+  expect(block.getByRole('button', { name: 'Editar entrega' })).toBeInTheDocument();
+  expect(block.queryByRole('button', { name: 'Marcar preparado' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Confirmar pago' })).toHaveClass('bg-action');
+});
+
+it('Detalle: pedido pagado — la acción del bloque es el único botón principal y va antes del chat', async () => {
+  fakeApi({ 'GET orders/o12': raw({ status: 'PAID' }) });
+  detail();
+
+  const mark = await screen.findByRole('button', { name: 'Marcar preparado' });
+  const primary = screen.getAllByRole('button').filter((item) => item.classList.contains('bg-action'));
+
+  expect(primary).toEqual([mark]);
+  const chat = screen.getByRole('link', { name: /Abrir chat/ });
+  expect(mark.compareDocumentPosition(chat) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it('Detalle: pedido cancelado — no ofrece «Editar entrega»', async () => {
+  fakeApi({ 'GET orders/o12': raw({ status: 'CANCELLED' }) });
+  detail();
+
+  expect(await screen.findByText('Cancelado')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Editar entrega' })).not.toBeInTheDocument();
 });

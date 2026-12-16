@@ -12,6 +12,14 @@ import {
   money,
   photoUrl,
   STATUS_TEXT,
+  canCancel,
+  cancelMessage,
+  deliveryStepText,
+  detailNotice,
+  isHeldSale,
+  nextDeliveryAction,
+  orderNotice,
+  receiverName,
   timeLeft,
   webHoldText,
   type Order,
@@ -43,7 +51,11 @@ const order = (over: Partial<Order> = {}): Order => ({
   expiresAt: '2026-12-10T10:12:00Z',
   attentionReason: null,
   paymentClaimedAt: null,
-  contact: { phone: '+59171234567', name: 'Ana', recipientName: null },
+  paidAt: null,
+  deliveryStatus: 'PENDING',
+  preparedAt: null,
+  deliveredAt: null,
+  contact: { phone: '+59171234567', name: 'Ana', recipientName: null, deliveryAddress: null },
   lines: [line()],
   ...over,
 });
@@ -128,20 +140,28 @@ describe('abrir el chat', () => {
     );
     expect(CHAT_HINT).toBe('Escríbele solo si ella te escribió primero');
   });
+});
 
+describe('abrir el chat sin nombre de la clienta', () => {
   it('usa quien recibe si falta la clienta y saluda sin nombre si no hay ninguno', () => {
     const phone = '+59171234567';
 
-    expect(decodeURIComponent(chatLink(order({ contact: { phone, name: null, recipientName: 'Lu' } })))).toContain(
-      'Hola Lu,'
-    );
-    expect(decodeURIComponent(chatLink(order({ contact: { phone, name: null, recipientName: null } })))).toContain(
-      'text=Hola, te escribimos por tu pedido A-0012'
-    );
+    expect(
+      decodeURIComponent(
+        chatLink(order({ contact: { phone, name: null, recipientName: 'Lu', deliveryAddress: null } }))
+      )
+    ).toContain('Hola Lu,');
+    expect(
+      decodeURIComponent(
+        chatLink(order({ contact: { phone, name: null, recipientName: null, deliveryAddress: null } }))
+      )
+    ).toContain('text=Hola, te escribimos por tu pedido A-0012');
   });
 
   it('codifica un nombre con símbolos', () => {
-    const url = chatLink(order({ contact: { phone: '+59171234567', name: 'Ana & Lu?', recipientName: null } }));
+    const url = chatLink(
+      order({ contact: { phone: '+59171234567', name: 'Ana & Lu?', recipientName: null, deliveryAddress: null } })
+    );
 
     expect(url).toContain('Ana%20%26%20Lu%3F');
   });
@@ -165,7 +185,12 @@ describe('respuesta del detalle', () => {
   it('lleva el contacto del personal y el vencimiento de las líneas a la forma de la lista', () => {
     const normal = normalizeOrder(detail());
 
-    expect(normal.contact).toEqual({ phone: '+59171234567', name: 'Ana', recipientName: null });
+    expect(normal.contact).toEqual({
+      phone: '+59171234567',
+      name: 'Ana',
+      recipientName: null,
+      deliveryAddress: null,
+    });
     expect(normal.expiresAt).toBe('2026-12-10T10:20:00Z');
   });
 
@@ -173,5 +198,111 @@ describe('respuesta del detalle', () => {
     const item = order() as unknown as RawOrder;
 
     expect(normalizeOrder(item)).toEqual(order());
+  });
+});
+
+const held = (over: Partial<Order> = {}, lineOver: Partial<OrderLine> = {}): Order =>
+  order({ status: 'CONFIRMING', attentionReason: 'SALE_NOT_APPLIED', lines: [line(lineOver)], ...over });
+
+describe('pedido con la venta retenida', () => {
+  it('«Cancelar» solo se ofrece sin una venta pendiente', () => {
+    expect(isHeldSale(held())).toBe(true);
+    expect(canCancel(held())).toBe(true);
+    expect(canCancel(held({}, { salePending: true }))).toBe(false);
+    expect(canCancel(order({ status: 'CONFIRMING' }))).toBe(false);
+    expect(canCancel(order({ status: 'RESERVED' }))).toBe(true);
+    expect(canCancel(order({ status: 'PAID' }))).toBe(false);
+  });
+
+  it('el aviso de la fila es uno solo y el de un vencido con pago sigue igual', () => {
+    expect(orderNotice(held())).toMatch(/^Pago anotado, sin descontar del inventario\. No le des el par/);
+    const expired = order({ status: 'EXPIRED', paymentClaimedAt: '2026-12-10T10:30:00Z' });
+    expect(orderNotice(expired)).toBe(expiredWithPaymentNotice(expired));
+    expect(orderNotice(order())).toBeNull();
+  });
+});
+
+describe('aviso del detalle de la venta retenida', () => {
+  it('el aviso del detalle elige por las líneas: pendiente, fallida o evento perdido', () => {
+    expect(detailNotice(held({}, { salePending: true }))).toContain('La venta se sigue intentando');
+    expect(detailNotice(held({}, { saleFailed: true }))).toContain('la venta no se pudo descontar');
+    expect(detailNotice(held())).toContain('la venta no llegó al inventario');
+    expect(
+      detailNotice(held({ lines: [line({ saleFailed: true }), line({ lineNo: 2, salePending: true })] }))
+    ).toContain('se sigue intentando');
+    expect(detailNotice(order())).toBeNull();
+  });
+});
+
+describe('motivo y diálogo de la venta retenida', () => {
+  it('el motivo se lee «La venta no se descontó del inventario»', () => {
+    expect(ATTENTION_TEXT.SALE_NOT_APPLIED).toBe('La venta no se descontó del inventario');
+  });
+
+  it('el texto de cancelar nombra los vendidos solo si hay líneas vendidas', () => {
+    const sold = held({ lines: [line({ reservationStatus: 'SOLD' }), line({ lineNo: 2, saleFailed: true })] });
+
+    expect(cancelMessage(sold)).toHaveLength(2);
+    expect(cancelMessage(held())).toEqual([
+      'Devuelve el dinero a la clienta. Los pares sin vender vuelven a la venta.',
+    ]);
+    expect(cancelMessage(order({ paymentClaimedAt: '2026-12-10T10:30:00Z' }))).toHaveLength(1);
+    expect(cancelMessage(order())).toBeNull();
+  });
+});
+
+describe('textos de la entrega', () => {
+  const paid = (over: Partial<Order> = {}): Order => order({ status: 'PAID', paidAt: '2026-12-15T13:00:00Z', ...over });
+
+  it('deliveryStepText dice cuánto hace que se pagó, «Preparado» o la entrega en hora de La Paz', () => {
+    const now = new Date('2026-12-15T15:00:00Z').getTime();
+
+    expect(deliveryStepText(paid(), now)).toBe('Pagado hace 2 h');
+    expect(deliveryStepText(paid({ paidAt: '2026-12-15T14:30:00Z' }), now)).toBe('Pagado hace 30 min');
+    expect(deliveryStepText(paid({ deliveryStatus: 'PREPARED' }), now)).toBe('Preparado');
+    const delivered = paid({ deliveryStatus: 'DELIVERED', deliveredAt: '2026-12-15T19:00:00Z' });
+    expect(deliveryStepText(delivered, now)).toBe('Entregado el 15/12, 15:00');
+  });
+});
+
+describe('acción de la entrega', () => {
+  const paid = (over: Partial<Order> = {}): Order => order({ status: 'PAID', paidAt: '2026-12-15T13:00:00Z', ...over });
+
+  it('nextDeliveryAction da dirección, preparar, entregar o nulo', () => {
+    const home = paid({ deliveryMode: 'DELIVERY' });
+    const withAddress = { ...home.contact, deliveryAddress: 'Calle Sucre 123' };
+
+    expect(nextDeliveryAction(home)).toBe('address');
+    expect(nextDeliveryAction({ ...home, contact: withAddress })).toBe('prepare');
+    expect(nextDeliveryAction(paid())).toBe('prepare');
+    expect(nextDeliveryAction(paid({ deliveryStatus: 'PREPARED' }))).toBe('deliver');
+    expect(nextDeliveryAction(paid({ deliveryStatus: 'DELIVERED' }))).toBeNull();
+    expect(nextDeliveryAction(order())).toBeNull();
+  });
+});
+
+describe('quien recibe y valores por defecto', () => {
+  it('receiverName da quien recibe, si no la clienta, si no «la clienta»', () => {
+    const contact = (name: string | null, recipientName: string | null) => ({
+      phone: '+59171234567',
+      name,
+      recipientName,
+      deliveryAddress: null,
+    });
+
+    expect(receiverName(order({ contact: contact('Ana', 'Luis') }))).toBe('Luis');
+    expect(receiverName(order({ contact: contact('Ana', null) }))).toBe('Ana');
+    expect(receiverName(order({ contact: contact(null, null) }))).toBe('la clienta');
+  });
+
+  it('normalizeOrder llena el paso con PENDING y lo demás con nulo si faltan', () => {
+    const raw = { ...order(), contact: { customerPhone: '+59171234567' } } as unknown as RawOrder;
+    const bare = { ...raw } as Record<string, unknown>;
+    for (const key of ['paidAt', 'deliveryStatus', 'preparedAt', 'deliveredAt']) delete bare[key];
+
+    const normal = normalizeOrder(bare as unknown as RawOrder);
+
+    expect(normal).toMatchObject({ deliveryStatus: 'PENDING', paidAt: null, preparedAt: null, deliveredAt: null });
+    expect(normal.contact.deliveryAddress).toBeNull();
   });
 });

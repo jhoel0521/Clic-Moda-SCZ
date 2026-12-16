@@ -1,0 +1,14 @@
+---
+import AccountsBoard from '../components/AccountsBoard';
+import AdminLayout from '../layouts/AdminLayout.astro';
+import { can } from '../lib/session';
+
+// Gerente y Atención atienden las cuentas; quien no tenga el permiso vuelve al inicio.
+const session = Astro.locals.session;
+if (!can(session, 'accounts:manage')) return Astro.redirect('/');
+const canDelete = can(session, 'accounts:delete');
+---
+
+<AdminLayout title="Cuentas" subtitle="Cuentas de clientas: validar su WhatsApp y crear enlaces de contraseña">
+  <AccountsBoard client:load canDelete={canDelete} />
+</AdminLayout>

@@ -273,7 +273,7 @@ export default function MovementTypesBoard({ canWrite }: { canWrite: boolean }) 
   const board = useTypes(canWrite);
   return (
     <div className="flex flex-col gap-4">
-      <p role="status" aria-live="polite" className="text-success font-medium empty:hidden">
+      <p role="status" aria-live="polite" className="text-success font-medium empty:sr-only">
         {board.notice}
       </p>
       {board.error && (

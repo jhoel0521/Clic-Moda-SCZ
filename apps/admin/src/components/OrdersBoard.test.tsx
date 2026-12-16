@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Order } from '../lib/orders';
 import { fakeApi, type FakeRequest } from '../test/fake-api';
+import { advance } from '../test/clock';
 import OrdersBoard from './OrdersBoard';
 
 afterEach(() => {
@@ -35,7 +36,11 @@ const order = (over: Partial<Order> = {}): Order => ({
   expiresAt: new Date(Date.now() + 12 * 60_000).toISOString(),
   attentionReason: null,
   paymentClaimedAt: null,
-  contact: { phone: '+59171234567', name: 'Ana', recipientName: null },
+  paidAt: null,
+  deliveryStatus: 'PENDING',
+  preparedAt: null,
+  deliveredAt: null,
+  contact: { phone: '+59171234567', name: 'Ana', recipientName: null, deliveryAddress: null },
   lines: [sandalLine],
   ...over,
 });
@@ -125,7 +130,7 @@ it('Pedidos: pedido web nuevo — a los 15 s aparece y se anuncia', async () => 
   await screen.findByText('A-0012');
 
   items = [order({ id: 'o13', code: 'A-0013' }), ...items];
-  await act(async () => vi.advanceTimersByTime(15_000));
+  await advance(15_000);
 
   expect(await screen.findByText('A-0013')).toBeInTheDocument();
   expect(screen.getByRole('status')).toHaveTextContent('1 pedido nuevo');
@@ -140,6 +145,7 @@ it('Pedidos: pestaña oculta — no pide la lista hasta que vuelve a verse, y en
 
   visibility.mockReturnValue('hidden');
   act(() => document.dispatchEvent(new Event('visibilitychange')));
+  await act(async () => undefined); // el sondeo se registra en un efecto
   await act(async () => vi.advanceTimersByTime(45_000));
   expect(calls).toHaveLength(1);
 
@@ -180,4 +186,139 @@ it('Pedidos: abrir el detalle — tocar la fila deja el id en la URL y abre el d
   expect(window.location.search).toBe('?pedido=o12');
   const sheet = await screen.findByRole('dialog', { name: 'Detalle del pedido' });
   expect(await within(sheet).findByRole('link', { name: /Abrir chat/ })).toBeInTheDocument();
+});
+
+it('Pedidos: pestañas con teclado — flechas, Inicio y Fin mueven y activan; solo la marcada entra con Tab', async () => {
+  const calls = fakeApi({ 'GET orders': list([order()]) });
+  board();
+  const first = await screen.findByRole('tab', { name: 'Esperando pago', selected: true });
+  expect(screen.getAllByRole('tab').map((tab) => tab.tabIndex)).toEqual([0, -1, -1, -1]);
+
+  fireEvent.keyDown(first, { key: 'ArrowRight' });
+  const second = await screen.findByRole('tab', { name: 'Atención', selected: true });
+  expect(second).toHaveFocus();
+  expect(screen.getAllByRole('tab').map((tab) => tab.tabIndex)).toEqual([-1, 0, -1, -1]);
+
+  fireEvent.keyDown(second, { key: 'End' });
+  expect(await screen.findByRole('tab', { name: 'Todos', selected: true })).toHaveFocus();
+  fireEvent.keyDown(screen.getByRole('tab', { name: 'Todos' }), { key: 'ArrowRight' });
+  expect(await screen.findByRole('tab', { name: 'Esperando pago', selected: true })).toHaveFocus();
+  fireEvent.keyDown(screen.getByRole('tab', { name: 'Esperando pago' }), { key: 'ArrowLeft' });
+  expect(await screen.findByRole('tab', { name: 'Todos', selected: true })).toHaveFocus();
+  fireEvent.keyDown(screen.getByRole('tab', { name: 'Todos' }), { key: 'Home' });
+  expect(await screen.findByRole('tab', { name: 'Esperando pago', selected: true })).toHaveFocus();
+  expect(calls.length).toBeGreaterThan(1);
+});
+
+it('Pedidos: pestañas con teclado — una tecla que no es de navegación no cambia la pestaña', async () => {
+  fakeApi({ 'GET orders': list([order()]) });
+  board();
+  const first = await screen.findByRole('tab', { name: 'Esperando pago', selected: true });
+
+  fireEvent.keyDown(first, { key: 'a' });
+
+  expect(screen.getByRole('tab', { name: 'Esperando pago', selected: true })).toBeInTheDocument();
+});
+
+it('Pedidos: pago anotado con la venta sin aplicar — la fila lleva el aviso y el motivo', async () => {
+  const held = order({ status: 'CONFIRMING', expiresAt: null, attentionReason: 'SALE_NOT_APPLIED' });
+  fakeApi({ 'GET orders': list([held]) });
+  board();
+
+  expect(await screen.findByText(/Pago anotado, sin descontar del inventario\. No le des el par/)).toBeInTheDocument();
+  expect(screen.getByText('La venta no se descontó del inventario')).toBeInTheDocument();
+});
+
+const paidOrder = (over: Partial<Order> = {}): Order =>
+  order({ status: 'PAID', expiresAt: null, paidAt: '2026-12-15T13:00:00Z', ...over });
+const filters = () => within(screen.getByRole('navigation', { name: 'Pasos de la entrega' }));
+const deliveredOrder = () =>
+  paidOrder({ deliveryStatus: 'DELIVERED', deliveredAt: '2026-12-15T19:00:00Z', deliveryMode: 'PICKUP' });
+
+it('Pedidos: Despacho abre la pantalla — «Pagados» con «Por preparar» marcado y pide delivery=pending', async () => {
+  const calls = fakeApi({ 'GET orders': list([paidOrder()], null) });
+  board(false);
+
+  expect(await screen.findByText('A-0012')).toBeInTheDocument();
+  expect(last(calls)?.query.get('group')).toBe('paid');
+  expect(last(calls)?.query.get('delivery')).toBe('pending');
+  expect(filters().getByRole('link', { name: 'Por preparar' })).toHaveAttribute('aria-current', 'page');
+  expect(filters().getAllByRole('link')).toHaveLength(3);
+});
+
+it('Pedidos: filtro compartible — ?entrega=preparados marca «Preparados» y elegir otro cambia la dirección', async () => {
+  const calls = fakeApi({ 'GET orders': list([]) });
+  board(true, '?grupo=pagados&entrega=preparados');
+
+  const link = await screen.findByRole('link', { name: 'Preparados' });
+  expect(link).toHaveAttribute('aria-current', 'page');
+  expect(last(calls)?.query.get('delivery')).toBe('prepared');
+  fireEvent.click(filters().getByRole('link', { name: 'Entregados' }));
+
+  await waitFor(() => expect(last(calls)?.query.get('delivery')).toBe('delivered'));
+  expect(window.location.search).toBe('?grupo=pagados&entrega=entregados');
+  expect(screen.getByRole('link', { name: 'Entregados' })).toHaveAttribute('aria-current', 'page');
+});
+
+it('Pedidos: sin nada que preparar — dice qué falta en cada filtro', async () => {
+  fakeApi({ 'GET orders': list([]) });
+  board(true, '?grupo=pagados');
+  expect(await screen.findByText('No hay pedidos por preparar')).toBeInTheDocument();
+
+  fireEvent.click(filters().getByRole('link', { name: 'Preparados' }));
+  expect(await screen.findByText('No hay pedidos preparados')).toBeInTheDocument();
+
+  fireEvent.click(filters().getByRole('link', { name: 'Entregados' }));
+  expect(await screen.findByText('Todavía no hay entregas')).toBeInTheDocument();
+});
+
+it('Pedidos: Despacho busca un pedido entregado — la API recibe q sin delivery y ningún filtro queda marcado', async () => {
+  const calls = fakeApi({ 'GET orders': list([deliveredOrder()], null) });
+  board(false);
+  await screen.findByText('A-0012');
+
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'A-0012' } });
+  fireEvent.submit(screen.getByRole('search'));
+
+  await waitFor(() => expect(last(calls)?.query.get('q')).toBe('A-0012'));
+  expect(last(calls)?.query.has('delivery')).toBe(false);
+  expect(await screen.findByText('Entregado el 15/12, 15:00')).toBeInTheDocument();
+  for (const link of filters().getAllByRole('link')) expect(link).not.toHaveAttribute('aria-current');
+});
+
+it('Pedidos: a domicilio sin dirección — la fila lo dice con texto', async () => {
+  const home = paidOrder({ deliveryMode: 'DELIVERY' });
+  fakeApi({ 'GET orders': list([home], null) });
+  board(false);
+
+  expect(await screen.findByText('A domicilio')).toBeInTheDocument();
+  expect(screen.getByText('Falta la dirección de entrega')).toBeInTheDocument();
+  expect(screen.getByText(/^Pagado hace /)).toBeInTheDocument();
+});
+
+it('Pedidos: fila de un pedido a domicilio con dirección — muestra la dirección y no el aviso', async () => {
+  const contact = { phone: '+59171234567', name: 'Ana', recipientName: null, deliveryAddress: 'Calle Sucre 123' };
+  fakeApi({ 'GET orders': list([paidOrder({ deliveryMode: 'DELIVERY', contact })], null) });
+  board(false);
+
+  expect(await screen.findByText('Calle Sucre 123')).toBeInTheDocument();
+  expect(screen.queryByText('Falta la dirección de entrega')).not.toBeInTheDocument();
+});
+
+it('Pedidos: fila entregada — dice cuándo y no nombra a Despacho', async () => {
+  fakeApi({ 'GET orders': list([deliveredOrder()], null) });
+  board(false, '?entrega=entregados');
+
+  expect(await screen.findByText('Entregado el 15/12, 15:00')).toBeInTheDocument();
+  expect(screen.getByText('Recojo en el showroom')).toBeInTheDocument();
+  expect(screen.queryByText(/Despacho/)).not.toBeInTheDocument();
+});
+
+it('Pedidos: fuera de «Pagados» — no hay filtros de paso y la consulta no manda delivery', async () => {
+  const calls = fakeApi({ 'GET orders': list([order()]) });
+  board();
+  await screen.findByText('A-0012');
+
+  expect(screen.queryByRole('navigation', { name: 'Pasos de la entrega' })).not.toBeInTheDocument();
+  expect(last(calls)?.query.has('delivery')).toBe(false);
 });

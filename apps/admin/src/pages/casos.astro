@@ -1,0 +1,15 @@
+---
+import CaseBoard from '../components/CaseBoard';
+import AdminLayout from '../layouts/AdminLayout.astro';
+import { can } from '../lib/session';
+
+// Gerente y Atención atienden los casos; quien no tenga el permiso (Despacho) vuelve al inicio.
+const session = Astro.locals.session;
+if (!can(session, 'chats:work')) return Astro.redirect('/');
+const canConfirm = can(session, 'orders:write');
+const viewerId = session?.user.id ?? '';
+---
+
+<AdminLayout wide title="Casos" subtitle="Chats que necesitan a una persona, pedidos apartados y borradores del agente">
+  <CaseBoard client:load canConfirm={canConfirm} viewerId={viewerId} />
+</AdminLayout>

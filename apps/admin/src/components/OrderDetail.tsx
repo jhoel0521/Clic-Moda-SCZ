@@ -4,8 +4,11 @@ import {
   ACTIONABLE,
   ATTENTION_TEXT,
   CHAT_HINT,
+  canCancel,
+  cancelMessage,
   chatLink,
-  expiredWithPaymentNotice,
+  detailNotice,
+  isHeldSale,
   IN_TRANSIT,
   money,
   normalizeOrder,
@@ -17,6 +20,7 @@ import {
 } from '../lib/orders';
 import { errorMessage } from '../lib/types';
 import ConfirmDialog from './ConfirmDialog';
+import DeliveryBlock from './DeliveryBlock';
 import Icon from './Icon';
 import { Badge, Button, ErrorBanner } from './ui';
 
@@ -26,7 +30,11 @@ type Kind = 'confirm-payment' | 'cancel';
 const POLL_MS = 2000;
 const POLL_TICKS = 15; // 15 lecturas cada 2 s = 30 s
 const NO_LONGER = 'Este pedido ya no admite esa acción';
+const SALE_RETRYING = 'La venta se sigue intentando. Espera y vuelve a abrir el pedido';
 const DELIVERY = { DELIVERY: 'A domicilio', PICKUP: 'Recojo en el showroom' } as const;
+
+// En tránsito de verdad: un pedido con la venta retenida ya no se asienta solo, hay que mirarlo.
+const inTransit = (order: Order): boolean => IN_TRANSIT.includes(order.status) && !isHeldSale(order);
 
 const readOrder = async (id: string): Promise<Order> => normalizeOrder(await api<RawOrder>('GET', `orders/${id}`));
 
@@ -65,7 +73,7 @@ function useConfirmationPolling(id: string, phase: Phase, setPhase: (phase: Phas
       ticks += 1;
       const order = await readOrder(id).catch(() => null);
       if (order) latest.current.setOrder(order);
-      const settled = !!order && !IN_TRANSIT.includes(order.status);
+      const settled = !!order && !inTransit(order);
       if (settled) latest.current.onChanged();
       if (settled || ticks >= POLL_TICKS) setPhase(settled ? 'idle' : 'slow');
     }, POLL_MS);
@@ -78,14 +86,15 @@ async function send(id: string, kind: Kind, hooks: Hooks): Promise<Phase> {
   const order = normalizeOrder(await api<RawOrder>('POST', `orders/${id}/${kind}`));
   hooks.setOrder(order);
   hooks.onChanged();
-  return IN_TRANSIT.includes(order.status) ? 'confirming' : 'idle';
+  return inTransit(order) ? 'confirming' : 'idle';
 }
 
 // Con 409 vuelve a leer el pedido y explica; con otro error da su mensaje.
 async function recover(failure: unknown, id: string, hooks: Hooks): Promise<string> {
   if (!(failure instanceof ApiError && failure.status === 409)) return errorMessage(failure);
-  hooks.setOrder(await readOrder(id));
-  return NO_LONGER;
+  const order = await readOrder(id);
+  hooks.setOrder(order);
+  return order.lines.some((line) => line.salePending) ? SALE_RETRYING : NO_LONGER;
 }
 
 function useOrderActions(id: string, hooks: Hooks) {
@@ -167,7 +176,7 @@ function Facts({ order }: { order: Order }) {
 }
 
 function Notice({ order }: { order: Order }) {
-  const notice = expiredWithPaymentNotice(order);
+  const notice = detailNotice(order);
   if (!notice) return null;
   const style = 'border-warning text-warning flex gap-2 rounded-xl border bg-amber-50 p-3 font-medium';
   return (
@@ -182,7 +191,7 @@ function Summary({ order }: { order: Order }) {
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-xl font-bold">{order.code}</h2>
+        <h1 className="text-xl font-bold">{order.code}</h1>
         <Badge tone={order.status === 'PAID' ? 'success' : 'brand'}>{STATUS_TEXT[order.status]}</Badge>
       </div>
       {order.attentionReason && <p className="text-warning font-semibold">{ATTENTION_TEXT[order.attentionReason]}</p>}
@@ -236,15 +245,20 @@ interface ActionsProps {
 }
 
 function Actions({ order, phase, onAsk }: ActionsProps) {
-  if (!ACTIONABLE.includes(order.status) || phase === 'confirming' || phase === 'slow') return null;
+  const confirmable = ACTIONABLE.includes(order.status);
+  if (phase === 'sending' || phase === 'confirming' || (!confirmable && !canCancel(order))) return null;
   return (
     <div className="flex flex-col gap-4">
-      <Button block onClick={() => onAsk('confirm-payment')}>
-        Confirmar pago
-      </Button>
-      <Button block variant="secondary" onClick={() => onAsk('cancel')}>
-        Cancelar pedido
-      </Button>
+      {confirmable && (
+        <Button block onClick={() => onAsk('confirm-payment')}>
+          Confirmar pago
+        </Button>
+      )}
+      {canCancel(order) && (
+        <Button block variant="secondary" onClick={() => onAsk('cancel')}>
+          Cancelar pedido
+        </Button>
+      )}
     </div>
   );
 }
@@ -273,6 +287,7 @@ function AskDialog({ ask, order, busy, onConfirm, onClose }: AskProps) {
   return (
     <ConfirmDialog
       {...DIALOGS[ask]}
+      message={ask === 'cancel' ? (cancelMessage(order) ?? undefined) : undefined}
       code={order.code}
       totalCents={order.totalCents}
       busy={busy}
@@ -291,6 +306,7 @@ function DetailBody({ order, canOperate, onChanged, setOrder }: BodyProps) {
       <Summary order={order} />
       {problem && <ErrorBanner>{problem}</ErrorBanner>}
       <Progress phase={phase} />
+      <DeliveryBlock order={order} canOperate={canOperate} setOrder={setOrder} onChanged={onChanged} />
       {canOperate && <Actions order={order} phase={phase} onAsk={setAsk} />}
       <ChatButton order={order} />
       {ask && (

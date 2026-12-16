@@ -1,20 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { api } from '../lib/client-api';
+import { usePolling } from '../lib/polling';
 import {
   ATTENTION_TEXT,
-  expiredWithPaymentNotice,
+  DELIVERY_FILTERS,
   GROUPS,
   lineText,
   money,
+  orderNotice,
   photoUrl,
   STATUS_TEXT,
   timeLeft,
   webHoldText,
+  type DeliveryKey,
   type GroupKey,
   type Order,
   type OrderList,
 } from '../lib/orders';
 import { errorMessage } from '../lib/types';
+import DeliveryStep from './DeliveryStep';
 import Icon from './Icon';
 import OrderDetail from './OrderDetail';
 import { Badge, Button, EmptyState, ErrorBanner, Field } from './ui';
@@ -31,6 +35,7 @@ const TABS: { key: GroupKey; label: string }[] = [
 // Lo que la persona eligió en la pantalla; vive en la URL para poder compartirlo.
 interface View {
   grupo: GroupKey | null; // nulo: no eligió pestaña
+  entrega: DeliveryKey | null; // nulo: «Por preparar» en «Pagados»
   q: string;
   page: number;
   pedido: string | null;
@@ -40,13 +45,16 @@ function parseView(search: string, canOperate: boolean): View {
   const params = new URLSearchParams(search);
   const grupo = params.get('grupo');
   const chosen = canOperate && grupo && Object.hasOwn(GROUPS, grupo) ? (grupo as GroupKey) : null;
+  const entrega = params.get('entrega');
+  const step = entrega && Object.hasOwn(DELIVERY_FILTERS, entrega) ? (entrega as DeliveryKey) : null;
   const page = Math.max(1, Math.floor(Number(params.get('pagina'))) || 1);
-  return { grupo: chosen, q: (params.get('q') ?? '').slice(0, 60), page, pedido: params.get('pedido') };
+  return { grupo: chosen, entrega: step, q: (params.get('q') ?? '').slice(0, 60), page, pedido: params.get('pedido') };
 }
 
 function viewSearch(view: View): string {
   const params = new URLSearchParams();
   if (view.grupo) params.set('grupo', view.grupo);
+  if (view.entrega) params.set('entrega', view.entrega);
   if (view.q) params.set('q', view.q);
   if (view.page > 1) params.set('pagina', String(view.page));
   if (view.pedido) params.set('pedido', view.pedido);
@@ -59,11 +67,19 @@ function activeTab(view: View, canOperate: boolean): GroupKey {
   return view.grupo ?? (view.q ? 'todos' : 'esperando');
 }
 
+// El filtro de paso de «Pagados» que está en uso; nulo en otra pestaña o al buscar (la búsqueda ve todos).
+function activeStep(view: View, canOperate: boolean): DeliveryKey | null {
+  if (activeTab(view, canOperate) !== 'pagados' || view.q) return null;
+  return view.entrega ?? 'preparar';
+}
+
 // Buscar sin elegir pestaña no manda `group`: la API busca en todos los pedidos que el rol puede ver.
 function listQuery(view: View, canOperate: boolean): string {
   const params = new URLSearchParams({ page: String(view.page), pageSize: String(PAGE_SIZE) });
   if (!canOperate) params.set('group', 'paid');
   else if (view.grupo) params.set('group', GROUPS[view.grupo]);
+  const step = activeStep(view, canOperate);
+  if (step) params.set('delivery', DELIVERY_FILTERS[step]);
   if (view.q) params.set('q', view.q);
   return params.toString();
 }
@@ -77,36 +93,6 @@ function useView(initialSearch: string, canOperate: boolean) {
     window.history.replaceState(null, '', `${window.location.pathname}${search ? `?${search}` : ''}`);
   };
   return { view, update };
-}
-
-// Repite `tick` solo con la pestaña del navegador visible; al volver a verse pide una vez y retoma.
-function watchVisibility(tick: () => void, ms: number): () => void {
-  let timer: number | undefined;
-  const stop = () => window.clearInterval(timer);
-  const start = () => {
-    stop();
-    timer = window.setInterval(tick, ms);
-  };
-  const onChange = () => {
-    stop();
-    if (document.visibilityState !== 'visible') return;
-    tick();
-    start();
-  };
-  if (document.visibilityState === 'visible') start();
-  document.addEventListener('visibilitychange', onChange);
-  return () => {
-    stop();
-    document.removeEventListener('visibilitychange', onChange);
-  };
-}
-
-function usePolling(callback: () => void, ms: number) {
-  const saved = useRef(callback);
-  useEffect(() => {
-    saved.current = callback;
-  });
-  useEffect(() => watchVisibility(() => saved.current(), ms), [ms]);
 }
 
 function newOrdersText(list: OrderList, known: Set<string> | null): string {
@@ -170,23 +156,99 @@ interface TabsProps {
   onSelect: (key: GroupKey) => void;
 }
 
+// Flechas, Inicio y Fin mueven entre pestañas (con vuelta al extremo); otra tecla no hace nada.
+function nextTabIndex(key: string, index: number, count: number): number | null {
+  const moves: Record<string, number> = {
+    ArrowRight: (index + 1) % count,
+    ArrowLeft: (index - 1 + count) % count,
+    Home: 0,
+    End: count - 1,
+  };
+  return moves[key] ?? null;
+}
+
+// Patrón ARIA de pestañas: la pestaña a la que se va recibe el foco y se activa; solo la marcada entra con Tab.
+function moveTab(event: KeyboardEvent<HTMLButtonElement>, next: number | null, select: (index: number) => void) {
+  if (next === null) return;
+  event.preventDefault();
+  event.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
+  select(next);
+}
+
 function Tabs({ active, canOperate, onSelect }: TabsProps) {
   const tabs = canOperate ? TABS : TABS.filter((tab) => tab.key === 'pagados');
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) =>
+    moveTab(event, nextTabIndex(event.key, index, tabs.length), (next) => onSelect(tabs[next]?.key ?? active));
+
   return (
     <div role="tablist" aria-label="Grupos de pedidos" className="flex flex-wrap gap-2">
-      {tabs.map((tab) => (
+      {tabs.map((tab, index) => (
         <button
           key={tab.key}
           type="button"
           role="tab"
           aria-selected={tab.key === active}
+          tabIndex={tab.key === active ? 0 : -1}
           onClick={() => onSelect(tab.key)}
+          onKeyDown={(event) => onKeyDown(event, index)}
           className={`min-h-12 rounded-xl px-4 font-semibold ${tab.key === active ? 'bg-action text-on-action' : 'border-border bg-surface border'}`}
         >
           {tab.label}
         </button>
       ))}
     </div>
+  );
+}
+
+const STEPS: { key: DeliveryKey; label: string }[] = [
+  { key: 'preparar', label: 'Por preparar' },
+  { key: 'preparados', label: 'Preparados' },
+  { key: 'entregados', label: 'Entregados' },
+];
+
+interface LinkProps {
+  label: string;
+  href: string;
+  current: boolean;
+  onSelect: () => void;
+}
+
+interface FiltersProps {
+  view: View;
+  canOperate: boolean;
+  update: (changes: Partial<View>) => void;
+}
+
+function FilterLink({ label, href, current, onSelect }: LinkProps) {
+  const style = 'inline-flex min-h-12 shrink-0 items-center rounded-xl px-4 font-semibold whitespace-nowrap';
+  const tone = current ? 'bg-action text-on-action' : 'border-border bg-surface border';
+  const go = (event: MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    onSelect();
+  };
+  return (
+    <a href={href} aria-current={current ? 'page' : undefined} className={`${style} ${tone}`} onClick={go}>
+      {label}
+    </a>
+  );
+}
+
+// Tres enlaces con el paso de la entrega; solo se marca uno si no hay texto de búsqueda.
+function DeliveryFilters({ view, canOperate, update }: FiltersProps) {
+  const active = activeStep(view, canOperate);
+  const base = { ...view, grupo: canOperate ? ('pagados' as const) : null, q: '', page: 1, pedido: null };
+  return (
+    <nav aria-label="Pasos de la entrega" className="-m-1 flex gap-2 overflow-x-auto p-1">
+      {STEPS.map(({ key, label }) => (
+        <FilterLink
+          key={key}
+          label={label}
+          href={`?${viewSearch({ ...base, entrega: key })}`}
+          current={key === active}
+          onSelect={() => update({ entrega: key, q: '', page: 1 })}
+        />
+      ))}
+    </nav>
   );
 }
 
@@ -237,7 +299,7 @@ function RowStatus({ order }: { order: Order }) {
 }
 
 function RowNotice({ order }: { order: Order }) {
-  const notice = expiredWithPaymentNotice(order);
+  const notice = orderNotice(order);
   if (!notice) return null;
   const style = 'border-warning text-warning flex gap-2 rounded-xl border bg-amber-50 p-2 text-sm font-medium';
   return (
@@ -248,7 +310,34 @@ function RowNotice({ order }: { order: Order }) {
   );
 }
 
-function OrderRow({ order, onOpen }: { order: Order; onOpen: (id: string) => void }) {
+const MODE_TEXT = { DELIVERY: 'A domicilio', PICKUP: 'Recojo en el showroom' } as const;
+
+// En «Pagados»: cómo se entrega, a dónde y en qué paso va. La falta de dirección va en texto, no solo en color.
+function RowDelivery({ order }: { order: Order }) {
+  const { deliveryAddress } = order.contact;
+  const missing = order.deliveryMode === 'DELIVERY' && !deliveryAddress;
+  return (
+    <span className="flex flex-col gap-1 text-sm">
+      <span className="font-medium">{MODE_TEXT[order.deliveryMode]}</span>
+      {deliveryAddress && <span>{deliveryAddress}</span>}
+      {missing && (
+        <span className="text-warning flex items-center gap-1 font-semibold">
+          <Icon name="alert" className="size-4 shrink-0" />
+          Falta la dirección de entrega
+        </span>
+      )}
+      <DeliveryStep order={order} />
+    </span>
+  );
+}
+
+interface RowProps {
+  order: Order;
+  paidView: boolean;
+  onOpen: (id: string) => void;
+}
+
+function OrderRow({ order, paidView, onOpen }: RowProps) {
   const { name, recipientName, phone } = order.contact;
   const style = 'border-line bg-surface shadow-card flex min-h-12 w-full gap-3 rounded-2xl border p-3 text-left';
   return (
@@ -262,6 +351,7 @@ function OrderRow({ order, onOpen }: { order: Order; onOpen: (id: string) => voi
         <span>{lineText(order)}</span>
         <span className="text-muted text-sm">{`${name ?? recipientName ?? 'Sin nombre'} · ${phone}`}</span>
         <RowStatus order={order} />
+        {paidView && <RowDelivery order={order} />}
         <RowNotice order={order} />
       </span>
     </button>
@@ -294,23 +384,33 @@ function Pager({ page, total, onPage }: { page: number; total: number; onPage: (
 interface ResultsProps {
   list: OrderList;
   q: string;
+  step: DeliveryKey | null;
+  paidView: boolean;
   onOpen: (id: string) => void;
   onPage: (page: number) => void;
 }
 
-function Results({ list, q, onOpen, onPage }: ResultsProps) {
+const EMPTY_TEXT: Record<DeliveryKey, string> = {
+  preparar: 'No hay pedidos por preparar',
+  preparados: 'No hay pedidos preparados',
+  entregados: 'Todavía no hay entregas',
+};
+
+function emptyTitle(q: string, step: DeliveryKey | null): string {
+  if (q) return `No encontramos pedidos con «${q}». Busca por código, teléfono, nombre o producto`;
+  return step ? EMPTY_TEXT[step] : 'No hay pedidos en esta pestaña';
+}
+
+function Results({ list, q, step, paidView, onOpen, onPage }: ResultsProps) {
   if (list.items.length === 0) {
-    const title = q
-      ? `No encontramos pedidos con «${q}». Busca por código, teléfono, nombre o producto`
-      : 'No hay pedidos en esta pestaña';
-    return <EmptyState title={title} icon="receipt" />;
+    return <EmptyState title={emptyTitle(q, step)} icon="receipt" />;
   }
   return (
     <>
       <ul className="flex flex-col gap-2">
         {list.items.map((order) => (
           <li key={order.id}>
-            <OrderRow order={order} onOpen={onOpen} />
+            <OrderRow order={order} paidView={paidView} onOpen={onOpen} />
           </li>
         ))}
       </ul>
@@ -326,7 +426,7 @@ interface Props {
 
 function Announcement({ text }: { text: string }) {
   return (
-    <p role="status" aria-live="polite" className="text-action font-semibold empty:hidden">
+    <p role="status" aria-live="polite" className="text-action font-semibold empty:sr-only">
       {text}
     </p>
   );
@@ -357,15 +457,38 @@ interface ControlsProps {
 function Controls({ view, canOperate, hold, notice, update }: ControlsProps) {
   return (
     <>
-      <SearchForm initial={view.q} onSearch={(q) => update({ q, grupo: null, page: 1 })} />
+      <SearchForm key={view.q} initial={view.q} onSearch={(q) => update({ q, grupo: null, page: 1 })} />
       <Tabs
         active={activeTab(view, canOperate)}
         canOperate={canOperate}
         onSelect={(grupo) => update({ grupo, page: 1 })}
       />
+      {activeTab(view, canOperate) === 'pagados' && (
+        <DeliveryFilters view={view} canOperate={canOperate} update={update} />
+      )}
       {hold && <p className="bg-tint rounded-xl p-3 font-medium">{hold}</p>}
       <Announcement text={notice} />
     </>
+  );
+}
+
+interface ListProps {
+  view: View;
+  canOperate: boolean;
+  data: OrderList;
+  update: (changes: Partial<View>) => void;
+}
+
+function ListResults({ view, canOperate, data, update }: ListProps) {
+  return (
+    <Results
+      list={data}
+      q={view.q}
+      step={activeStep(view, canOperate)}
+      paidView={activeTab(view, canOperate) === 'pagados'}
+      onOpen={(pedido) => update({ pedido })}
+      onPage={(page) => update({ page })}
+    />
   );
 }
 
@@ -386,9 +509,7 @@ export default function OrdersBoard({ canOperate, initialSearch = '' }: Props) {
           onChanged={reload}
         />
       )}
-      {data && (
-        <Results list={data} q={view.q} onOpen={(pedido) => update({ pedido })} onPage={(page) => update({ page })} />
-      )}
+      {data && <ListResults view={view} canOperate={canOperate} data={data} update={update} />}
     </div>
   );
 }

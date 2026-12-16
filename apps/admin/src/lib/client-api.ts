@@ -8,7 +8,9 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
-    readonly issues: FieldIssue[] = []
+    readonly issues: FieldIssue[] = [],
+    readonly code: string | null = null,
+    readonly details: Record<string, unknown> | null = null
   ) {
     super(message);
     this.name = 'ApiError';
@@ -20,6 +22,16 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 const issuesOf = (body: unknown): FieldIssue[] => {
   const issues = (body as { issues?: unknown } | null)?.issues;
   return Array.isArray(issues) ? (issues as FieldIssue[]) : [];
+};
+
+const codeOf = (body: unknown): string | null => {
+  const code = (body as { error?: unknown } | null)?.error;
+  return typeof code === 'string' ? code : null;
+};
+
+const detailsOf = (body: unknown): Record<string, unknown> | null => {
+  const details = (body as { details?: unknown } | null)?.details;
+  return typeof details === 'object' && details !== null ? (details as Record<string, unknown>) : null;
 };
 
 const messageOf = (body: unknown, fallback: string): string => {
@@ -45,7 +57,8 @@ async function settle<T>(response: Response, path: string): Promise<T> {
     window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname)}`);
   }
   if (!response.ok) {
-    throw new ApiError(response.status, messageOf(data, 'No se pudo completar la acción'), issuesOf(data));
+    const message = messageOf(data, 'No se pudo completar la acción');
+    throw new ApiError(response.status, message, issuesOf(data), codeOf(data), detailsOf(data));
   }
   return data as T;
 }

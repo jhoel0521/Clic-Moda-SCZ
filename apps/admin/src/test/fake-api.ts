@@ -15,7 +15,9 @@ type Handler = ((request: FakeRequest) => unknown) | unknown;
 // Solo es una respuesta HTTP si trae 'body' o un 'status' numérico (un comando con status 'APPLIED' es un dato).
 const isReply = (value: unknown): value is Reply => {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  return 'body' in value || typeof (value as Reply).status === 'number';
+  if (typeof (value as Reply).status === 'number') return true;
+  // Un dato con `body` y más campos (un mensaje del chat) no es una respuesta.
+  return 'body' in value && Object.keys(value).every((key) => key === 'body' || key === 'status');
 };
 
 function resolve(handler: Handler, request: FakeRequest): unknown {

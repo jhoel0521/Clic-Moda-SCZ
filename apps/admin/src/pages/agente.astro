@@ -1,0 +1,13 @@
+---
+import AgentTextsEditor from '../components/AgentTextsEditor';
+import AdminLayout from '../layouts/AdminLayout.astro';
+import { can } from '../lib/session';
+
+// Solo el Gerente edita los textos del agente; quien no tenga el permiso vuelve al inicio.
+const session = Astro.locals.session;
+if (!can(session, 'texts:edit')) return Astro.redirect('/');
+---
+
+<AdminLayout title="Agente" subtitle="Los textos del negocio que el agente usa para responder">
+  <AgentTextsEditor client:load />
+</AdminLayout>

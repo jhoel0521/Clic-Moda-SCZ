@@ -10,3 +10,6 @@ if (typeof HTMLDialogElement !== 'undefined') {
     this.dispatchEvent(new Event('close'));
   };
 }
+
+// jsdom no trae `scrollIntoView`: las pruebas lo sustituyen por una función vacía.
+Element.prototype.scrollIntoView ??= function scrollIntoView() {};

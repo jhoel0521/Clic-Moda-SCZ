@@ -1,0 +1,13 @@
+---
+import ChatSimulator from '../components/ChatSimulator';
+import AdminLayout from '../layouts/AdminLayout.astro';
+import { can } from '../lib/session';
+
+// Solo el Gerente usa el simulador; quien no tenga el permiso vuelve al inicio.
+const session = Astro.locals.session;
+if (!can(session, 'chats:simulate')) return Astro.redirect('/');
+---
+
+<AdminLayout title="Simulador" subtitle="Chatea como una clienta o como una persona del equipo. Nada sale a WhatsApp">
+  <ChatSimulator client:load />
+</AdminLayout>

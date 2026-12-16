@@ -115,3 +115,13 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Un diálogo modal no deja que el desplazamiento se encadene a la página de atrás. */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}

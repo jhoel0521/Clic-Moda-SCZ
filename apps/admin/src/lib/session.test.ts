@@ -40,9 +40,43 @@ it('permisos por rol — Atención opera pedidos y Despacho no', () => {
   expect(can(null, 'orders:write')).toBe(false);
 });
 
+it('permisos por rol — Gerente y Atención manejan cuentas; solo el Gerente las borra', () => {
+  for (const role of ['GERENTE', 'ATENCION'] as const) expect(can(session([role]), 'accounts:manage')).toBe(true);
+  expect(can(session(['DESPACHO']), 'accounts:manage')).toBe(false);
+  expect(can(session(['GERENTE']), 'accounts:delete')).toBe(true);
+  expect(can(session(['ATENCION']), 'accounts:delete')).toBe(false);
+  expect(can(session(['DESPACHO']), 'accounts:delete')).toBe(false);
+  expect(can(null, 'accounts:manage')).toBe(false);
+});
+
+// Lo que filtra el menú de AdminLayout: «Cuentas» pide accounts:manage.
+it('ACA Manager and Attention see Accounts / ACA Dispatch does not see Accounts — filtro del menú', () => {
+  const sees = (role: Session['user']['roles'][number]) => can(session([role]), 'accounts:manage');
+  expect([sees('GERENTE'), sees('ATENCION'), sees('DESPACHO')]).toEqual([true, true, false]);
+});
+
 it('destino tras iniciar sesión — solo acepta rutas internas', () => {
   expect(safeNext('/productos')).toBe('/productos');
   expect(safeNext('//malo.com')).toBe('/');
   expect(safeNext('https://malo.com')).toBe('/');
   expect(safeNext(null)).toBe('/');
+});
+
+it('permisos de chats — el simulador es del Gerente; trabajar chats y el interruptor, de Gerente y Atención', () => {
+  const grants = (permission: 'chats:simulate' | 'chats:work' | 'agent:switch') =>
+    (['GERENTE', 'ATENCION', 'DESPACHO'] as const).map((role) => can(session([role]), permission));
+
+  expect(grants('chats:simulate')).toEqual([true, false, false]);
+  expect(grants('chats:work')).toEqual([true, true, false]);
+  expect(grants('agent:switch')).toEqual([true, true, false]);
+  expect(can(null, 'chats:simulate')).toBe(false);
+});
+
+it('AT Attention opens the screen — «texts:edit» es solo del Gerente y «chats:work» abre Casos y Clientas', () => {
+  const grants = (permission: 'texts:edit' | 'chats:work') =>
+    (['GERENTE', 'ATENCION', 'DESPACHO'] as const).map((role) => can(session([role]), permission));
+
+  expect(grants('texts:edit')).toEqual([true, false, false]);
+  expect(grants('chats:work')).toEqual([true, true, false]);
+  expect(can(null, 'texts:edit')).toBe(false);
 });

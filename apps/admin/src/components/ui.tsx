@@ -1,6 +1,7 @@
 import {
   useId,
   type ButtonHTMLAttributes,
+  type ComponentProps,
   type InputHTMLAttributes,
   type ReactNode,
   type SelectHTMLAttributes,
@@ -17,7 +18,7 @@ const BUTTON_STYLES = {
   ghost: 'text-action hover:bg-tint',
 } as const;
 
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+type ButtonProps = ComponentProps<'button'> & {
   variant?: keyof typeof BUTTON_STYLES;
   icon?: IconName;
   block?: boolean;
@@ -91,6 +92,45 @@ export function Field({ label, error, hint, className = '', ...props }: FieldPro
       />
       <FieldMessage id={`${id}-hint`} text={hint} />
       <FieldMessage id={`${id}-error`} text={error} alert />
+    </div>
+  );
+}
+
+interface TextAreaFieldProps extends ComponentProps<'textarea'> {
+  label: string;
+  error?: string | null;
+  hint?: string;
+}
+
+function TextAreaError({ id, text }: { id: string; text?: string | null }) {
+  if (!text) return null;
+  return (
+    <p id={id} role="alert" className="text-danger flex items-start gap-1.5 text-sm font-medium">
+      <Icon name="alert" className="mt-0.5 size-4 shrink-0" />
+      {text}
+    </p>
+  );
+}
+
+// Igual a Field pero con `textarea`: etiqueta visible, ayuda asociada y error con icono y texto.
+export function TextAreaField({ label, error, hint, className = '', ...props }: TextAreaFieldProps) {
+  const id = useId();
+  const described = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ');
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-sm font-semibold">
+        {label}
+      </label>
+      <textarea
+        id={id}
+        rows={3}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={described || undefined}
+        {...props}
+        className={inputClass(error, `py-3 ${className}`)}
+      />
+      <FieldMessage id={`${id}-hint`} text={hint} />
+      <TextAreaError id={`${id}-error`} text={error} />
     </div>
   );
 }
