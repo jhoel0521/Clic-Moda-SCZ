@@ -43,9 +43,9 @@ También se puede escribir directo al chat sin pasar por la tienda. Hasta la eta
 
 ## Avance
 
-Actualizado el 2026-12-15.
+Actualizado el 2026-12-16.
 
-«Construido y probado en local» quiere decir: el código y sus pruebas están escritos y pasaron en la máquina de desarrollo. Los ocho changes completos se archivaron el 2026-12-15; `sales-agent` y `production-deploy` siguen abiertos. Nada está publicado ni en producción.
+«Construido y probado en local» quiere decir: el código y sus pruebas están escritos y pasaron en la máquina de desarrollo. No hay changes abiertos: los últimos cinco se archivaron el 2026-12-16 por decisión del dueño, tres de ellos con tareas sin hacer, que están en «Pendientes al archivar». La demo está publicada en Coolify con el catálogo real; no hay producción.
 
 | Etapa | Change | Qué entrega | Estado |
 |---|---|---|---|
@@ -55,14 +55,32 @@ Actualizado el 2026-12-15.
 | 1 | `paid-order-hold` | Un pedido con el pago anotado retiene su par y no vence | Archivado el 2026-12-15. Construido y probado en local (2026-12-15). Falta la corrida final de `pnpm check:full` |
 | 1 | `customer-accounts` | Cuentas de clienta con correo o Google, perfil con WhatsApp validado a mano, historial, lista de deseos, carrito guardado, página de privacidad | Archivado el 2026-12-15. Construido y probado en local (2026-12-15), con un emisor de Google de prueba. Falta la corrida final de `pnpm check:full` y las medidas en navegador de las páginas de cuenta. Entrar con Google de verdad espera la cuenta de Google |
 | 1 | `order-delivery` | Paso 7: preparar, despachar y entregar; dirección de entrega; pantalla de Despacho | Archivado el 2026-12-15. Construido y probado en local (2026-12-15). Falta la corrida final de `pnpm check:full` |
-| 2. Abrir la tienda al público | `production-deploy` | Servidor, dominio, HTTPS, copias, guía de operación, pantalla de permiso de Google | Construido y ensayado en local (2026-12-15), en Docker Desktop. No hay servidor: falta el servidor y el dominio de los socios y la cuenta de Google. Todo el grupo 6 (instalación, copias, enlaces, Google y criterio de aceptación en producción) espera eso |
+| 2. Abrir la tienda al público | `production-deploy` | Servidor, dominio, HTTPS, copias, guía de operación, pantalla de permiso de Google | Archivado el 2026-12-16 con 8 tareas sin hacer. Construido y ensayado en local (2026-12-15), en Docker Desktop, y demo publicada en Coolify (2026-12-16). No hay servidor de producción: falta el servidor y el dominio de los socios y la cuenta de Google. Todo el grupo 6 (instalación, copias, enlaces, Google y criterio de aceptación en producción) espera eso |
 | 2 | `privacy-retention` | Plazo y borrado de los datos de quien nunca pagó y de las cuentas sin uso | Archivado el 2026-12-15. Construido y probado en local (2026-12-15). El borrado viene en simulación. Falta la corrida final de `pnpm check:full` y que los socios confirmen el plazo (valor inicial 90 días) |
 | 3. La tienda como la demo | `shop-storefront-v2` | Portada en bento y catálogo en masonry | Archivado el 2026-12-15. Construido y probado en local (2026-12-15). Lighthouse móvil en la máquina de desarrollo: rendimiento 100, accesibilidad 98 o 100, SEO 100, LCP de 1,45 a 1,6 s y CLS 0 en `/catalogo`, `/p/stiletto-luna` y `/`. Falta la corrida final de `pnpm check:full` |
 | 4. Automatizar con WhatsApp | `whatsapp-channel` | Puerto del canal, simulador, conversaciones, pausa | Archivado el 2026-12-15. Construido y probado en local con el simulador (2026-12-15). Falta elegir la conexión de WhatsApp y construir el adaptador real, y la corrida final de `pnpm check:full` |
-| 4 | `sales-agent` | Agente que automatiza los pasos 4 a 6, validador, límites, evaluación | Aplicado sin la medición con DeepSeek: construido y probado en local con el modelo guionado (2026-12-15). Validador: la primera medida a ciegas, con 20 casos escritos por otra persona, frenó 19 de 20 respuestas falsas y dejó pasar 19 de 20 correctas; después de corregir dio 40 de 40 y 40 de 40, ya sin ser a ciegas. Falta la clave de DeepSeek, los textos del negocio, definir autónomo o copiloto y la corrida final de `pnpm check:full` |
+| 4 | `sales-agent` | Agente que automatiza los pasos 4 a 6, validador, límites, evaluación | Archivado el 2026-12-16 con 4 tareas sin hacer, sin la medición con DeepSeek: construido y probado en local con el modelo guionado (2026-12-15). Validador: la primera medida a ciegas, con 20 casos escritos por otra persona, frenó 19 de 20 respuestas falsas y dejó pasar 19 de 20 correctas; después de corregir dio 40 de 40 y 40 de 40, ya sin ser a ciegas. Falta la clave de DeepSeek, los textos del negocio, definir autónomo o copiloto y la corrida final de `pnpm check:full` |
 | 4 | `admin-orders-crm` | Tablero de casos, «en cobro», pantalla de clientas, cola de aprobación | Archivado el 2026-12-15. Construido y probado en local con el simulador (2026-12-15). Falta la corrida final de `pnpm check:full`. Congelamiento de la reserva: queda el valor inicial en uso hasta que los socios decidan |
+| Marca y demo | `vera-shoes-brand`, `shop-hero-and-controls`, `catalog-dynamic-filters` | Marca Vera Shoes, banner y controles de la tienda, filtros con casillas y conteos dinámicos | Archivados el 2026-12-16. Publicados en la demo |
+| Marca y demo | `panel-ui-kit` | Componentes propios del panel y contraseña visible | Archivado el 2026-12-16 con 2 tareas sin hacer. Publicado en la demo |
 | 4 | Segunda fase de las cuentas (sin nombre de change todavía) | Registrarse por WhatsApp y validar el número de forma automática | Sin proponer |
 | Después | `growth-seo-analytics` | Analytics, SEO adicional y asistentes de IA | Sin proponer |
+
+## Pendientes al archivar
+
+El 2026-12-16 el dueño pidió no dejar propuestas abiertas. Estas tareas quedaron **sin hacer** al archivar; el detalle y la forma de comprobarlas están en el `tasks.md` de cada change, en `openspec/changes/archive/`.
+
+| Change | Tarea | Qué falta | Qué espera |
+|---|---|---|---|
+| `production-deploy` | 6.1 a 6.4 | Servidor y DNS, instalación cronometrada, copias y restauración, 10 enlaces de producto | Servidor y dominio de los socios |
+| `production-deploy` | 6.5 | Pantalla de permiso de Google | Cuenta de Google y dominio |
+| `production-deploy` | 6.6 y 6.7 | Criterio de aceptación en producción y su registro aquí | Las anteriores |
+| `production-deploy` | 7.7 | En la demo: un pedido completo y la IP real desde dos redes. Las fotos y la entrada del Gerente ya se comprobaron | Nada |
+| `sales-agent` | 9.1 | Decir en `/privacidad` que el texto de los chats va a DeepSeek. La spec `shop-account-pages` no lo incluye: el texto está en `no-aplicado-privacidad-deepseek.md` del change archivado. Obligatorio antes de encender el agente | Decisión de los socios |
+| `sales-agent` | 9.2 a 9.4 | Contrato y medición con DeepSeek, y su resultado | Clave de DeepSeek |
+| `panel-ui-kit` | 6.2 y 6.3 | Peso de JavaScript por pantalla y revisión con `web-design-guidelines` | Nada |
+
+La spec `production-deployment` describe también lo que se comprueba en el servidor real (tiempos de instalación y de restauración): hasta hacer el grupo 6, eso no está demostrado.
 
 ## Cómo se trabaja este plan
 
@@ -330,7 +348,7 @@ En modo copiloto el agente no envía nada por su cuenta: escribe un borrador y u
 
 ## Estado de lo construido al 2026-12-15
 
-- **Resumen del 2026-12-15:** los diez changes de las etapas 1 a 4 están construidos y probados en local (la API con sus pruebas contra Postgres, el panel y la tienda con sus pruebas de navegador, Lighthouse y `check:proxy`). Los ocho completos se archivaron el 2026-12-15 (quedan abiertos `sales-agent` y `production-deploy`); ninguno está publicado, y `production-deploy` solo se ensayó en Docker Desktop. Faltan, y no dependen del código: el servidor y el dominio, la cuenta de Google, la clave de DeepSeek con los textos del negocio y la definición de autónomo o copiloto, y la elección de la conexión de WhatsApp. Tampoco se probó con lectores de pantalla, teléfonos ni WhatsApp reales.
+- **Resumen del 2026-12-15:** los diez changes de las etapas 1 a 4 están construidos y probados en local (la API con sus pruebas contra Postgres, el panel y la tienda con sus pruebas de navegador, Lighthouse y `check:proxy`). Los ocho completos se archivaron el 2026-12-15 (`sales-agent` y `production-deploy`, el 2026-12-16); ese día ninguno estaba publicado, y `production-deploy` solo se ensayó en Docker Desktop. Faltan, y no dependen del código: el servidor y el dominio, la cuenta de Google, la clave de DeepSeek con los textos del negocio y la definición de autónomo o copiloto, y la elección de la conexión de WhatsApp. Tampoco se probó con lectores de pantalla, teléfonos ni WhatsApp reales.
 - **Lo que había al 2026-12-08, antes de esas piezas.**
 - **API (NestJS, hexagonal):** inicio de sesión del personal con roles (Gerente, Despacho, Atención); categorías, modelos con variantes de color y talla, precio por variante y fotos; inventario con cola de comandos atómica, tipos de movimiento y eventos de dominio con entregas y reintentos; imágenes con formatos para compartir; configuración de marca y contacto. Desde `orders-reservations`: reservas en la misma cola con un barrido que las vence, pedidos con sus siete estados y confirmación de pago, registro de la clienta por su teléfono y código del carrito.
 - **Panel (Astro con islas React):** inventario en matriz color por talla, productos, categorías, imágenes, configuración y tipos de movimiento.
