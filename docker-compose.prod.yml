@@ -1,6 +1,6 @@
 # Producción en una sola máquina: Caddy (HTTPS), tienda, panel, API y PostgreSQL.
 # Se maneja con deploy/install.sh y los demás scripts de deploy/; las claves salen de deploy/.env.
-# Solo el proxy publica puertos (80 y 443). Ver openspec/changes/production-deploy/design.md.
+# Solo el proxy publica puertos (80 y 443). Ver openspec/changes/archive/2026-12-16-production-deploy/design.md.
 #
 # El proyecto se llama distinto al de desarrollo (clic-moda): así levantar producción en la máquina de
 # desarrollo no reemplaza sus contenedores, redes ni volúmenes.

@@ -1,6 +1,6 @@
 # Demo pública en Coolify (servidor compartido): tienda, panel, API y PostgreSQL. Sin proxy propio: Coolify
 # (Traefik) pone el HTTPS y enruta por dominio. Se despliega como aplicación «Docker Compose» (carpeta base /).
-# Es solo para la demo; producción usa docker-compose.prod.yml con Caddy (ver openspec/changes/production-deploy).
+# Es solo para la demo; producción usa docker-compose.prod.yml con Caddy (ver openspec/changes/archive/2026-12-16-production-deploy).
 #
 # Reglas para convivir con otras aplicaciones del mismo servidor: sin `name`, `container_name`, `ports`,
 # nombres fijos de imagen, subredes ni IP fijas. Solo la tienda y el panel se anuncian al proxy (`expose` y

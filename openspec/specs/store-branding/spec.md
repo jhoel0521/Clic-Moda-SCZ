@@ -32,7 +32,7 @@ El sistema SHALL usar como logo una imagen subida por el modulo de medios (no un
 - **THEN** se muestra el nombre como texto y el diseno no se rompe
 
 ### Requirement: The brand palette derives from one primary color
-El sistema SHALL permitir elegir un color primario y MUST derivar de el las variantes oscura, clara y suave; todo color de marca de la tienda SHALL venir de esa paleta y no de valores literales en componentes.
+El sistema SHALL permitir elegir un color primario y MUST derivar de el las variantes oscura, clara y suave; todo color de marca de la tienda SHALL venir de esa paleta y no de valores literales en componentes. El bronce de acento y el beige del banner y de la pagina MUST ser tokens de la tienda, no valores escritos en las paginas.
 
 #### Scenario: Primary color changed
 - **WHEN** el Gerente guarda un nuevo color primario
@@ -40,7 +40,7 @@ El sistema SHALL permitir elegir un color primario y MUST derivar de el las vari
 
 #### Scenario: Default palette
 - **WHEN** no hay color configurado
-- **THEN** se usa la paleta rosa del estandar `.ux` (`action` #c7305a), que cumple el contraste
+- **THEN** se usa el azul noche `#1f2a3c` de la marca Vera Shoes, que cumple el contraste (14,4:1 con texto blanco), y su paleta derivada es azul oscuro, azul pizarra y un gris azulado muy claro
 
 ### Requirement: Brand colors must meet contrast AA
 El sistema MUST rechazar un color primario cuando el texto blanco encima tenga un contraste menor a 4.5:1 o cuando el color sobre el fondo de la pagina tenga menos de 3:1, e informar la razon obtenida y el color aceptable mas cercano.

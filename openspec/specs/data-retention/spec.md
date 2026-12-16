@@ -111,7 +111,7 @@ Abrir una sesión de clienta, con contraseña, con Google o con el enlace de con
 - **THEN** la fila se crea con la hora de la inserción
 
 ### Requirement: A simulation never deletes
-El modo simulación SHALL calcular lo mismo que una pasada real y devolver cuántos pedidos, clientas, cuentas y chats borraría, cuántos pedidos retienen un caso abierto o el stock y cuántos chats retiene un caso abierto. MUST NOT cambiar ninguna fila ni archivo, salvo la fila de su registro, con cualquier configuración.
+El modo simulación SHALL calcular lo mismo que una pasada real y devolver cuántos pedidos, clientas, cuentas y chats borraría, cuántos pedidos retienen un caso abierto o el stock, cuántos chats retiene un caso abierto y cuántos registros del agente vaciaría. MUST NOT cambiar ninguna fila ni archivo, salvo la fila de su registro, con cualquier configuración.
 
 #### Scenario: Simulated pass
 - **WHEN** corre una pasada simulada con un pedido sin pago fuera del plazo y una cuenta sin uso
@@ -148,7 +148,7 @@ La API SHALL correr una pasada al levantar el servidor HTTP y otra cada 24 horas
 - **THEN** no se agrega ninguna fila en `retention_runs` salvo la del propio comando de borrado
 
 ### Requirement: Each pass is recorded without personal data
-Cada pasada que termina SHALL guardar una fila con su inicio, su fin, su modo, quién la lanzó (pasada diaria o comando), los dos plazos y los siete conteos (los cinco de pedidos, clientas y cuentas, más chats borrados y chats retenidos por un caso abierto), y escribir una línea en el log con lo mismo. MUST NOT guardar ni escribir ids, nombres, teléfonos, correos ni códigos de pedido.
+Cada pasada que termina SHALL guardar una fila con su inicio, su fin, su modo, quién la lanzó (pasada diaria o comando), los dos plazos y los ocho conteos (los siete de pedidos, clientas, cuentas y chats, más registros del agente vaciados), y escribir una línea en el log con lo mismo. MUST NOT guardar ni escribir ids, nombres, teléfonos, correos ni códigos de pedido.
 
 #### Scenario: Recorded pass
 - **WHEN** termina una pasada real que borró 2 pedidos
@@ -247,3 +247,25 @@ La pasada SHALL borrar, con sus mensajes y adjuntos, la conversación sin mensaj
 #### Scenario: Without terms
 - **WHEN** la ruta de plazos no responde
 - **THEN** la página dice que se borran los chats de quien no compró pasado un plazo, sin número
+
+### Requirement: Agent records go with their chat
+Cuando la pasada borra una conversación por plazo, SHALL borrar con ella sus corridas del agente, sus llamadas al modelo y sus llamadas a herramientas. Ninguna fila del agente MUST quedar apuntando a una conversación que ya no existe.
+
+#### Scenario: Chat purged with agent runs
+- **WHEN** una pasada real borra un chat que tiene 3 corridas, 4 llamadas al modelo y 5 llamadas a herramientas
+- **THEN** ninguna de esas filas existe después
+
+### Requirement: Model call bodies are cleared after 90 days
+La pasada SHALL vaciar el cuerpo enviado y la respuesta de cada llamada al modelo con más de `RETENTION_AGENT_LOG_DAYS` días (90 por defecto), y MUST conservar sus tokens, su costo, su tiempo y su error. Con `simulate` solo cuenta.
+
+#### Scenario: Old call body
+- **WHEN** corre una pasada real y una llamada al modelo tiene 91 días
+- **THEN** su cuerpo y su respuesta quedan vacíos, sus tokens y su costo siguen, y la pasada cuenta 1 registro vaciado
+
+#### Scenario: Recent call body
+- **WHEN** una llamada al modelo tiene 89 días
+- **THEN** su cuerpo y su respuesta siguen
+
+#### Scenario: Simulation counts bodies
+- **WHEN** corre una pasada con `RETENTION_PURGE=simulate`
+- **THEN** ningún cuerpo se vacía y el registro dice cuántos vaciaría
