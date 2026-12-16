@@ -10,17 +10,16 @@ import FilterForm from './FilterForm.astro';
 interface Props {
   state: CatalogState;
   filters: Filters;
-  /** Cantidad de opciones marcadas (para «Filtrar (N)»). */
+  /** Cantidad de opciones marcadas (para el pie y el aviso de Limpiar). */
   active: number;
 }
 
 const { state, filters, active } = Astro.props;
 const clearHref = catalogHref(clearedFilters(state));
-const count = active > 0 ? ` (${String(active)})` : '';
 const modelos = (n: number): string => (n === 1 ? '1 modelo' : `${String(n)} modelos`);
 ---
 
-<!-- Teléfono: sin JavaScript, un <details> con el formulario; con él, un botón pegado bajo la cabecera que abre el panel. -->
+<!-- Teléfono: sin JavaScript, un <details> con el formulario; con él, el botón «Filtrar» de la barra del catálogo abre el panel. -->
 <details class="no-js-only rounded-2xl border border-line bg-white md:hidden">
   <summary class="flex min-h-12 cursor-pointer items-center px-4 font-semibold">Filtrar</summary>
   <div class="border-t border-line p-4">
@@ -33,30 +32,6 @@ const modelos = (n: number): string => (n === 1 ? '1 modelo' : `${String(n)} mod
     />
   </div>
 </details>
-<div class="js-only sticky top-14 z-30 -mx-4 bg-page/95 px-4 py-2 backdrop-blur md:hidden">
-  <button
-    type="button"
-    data-open-filters
-    aria-haspopup="dialog"
-    class="btn btn-secondary w-full justify-between"
-  >
-    <span>
-      Filtrar<span data-active-count>{count}</span>
-    </span>
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-      class="size-5"
-    >
-      <path d="M3 6h18M7 12h10M10 18h4"></path>
-    </svg>
-  </button>
-</div>
 <dialog
   data-filter-dialog
   aria-labelledby="filtros-titulo"

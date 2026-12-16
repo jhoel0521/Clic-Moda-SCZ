@@ -117,3 +117,27 @@ test.describe('sin JavaScript', () => {
     await expect(page).toHaveURL(/categoria=[^&]+&categoria=/);
   });
 });
+
+test('en el teléfono la barra es de dos filas: buscar con lupa dentro y Filtrar junto a Ordenar, de 44 px o más', async ({
+  page,
+}) => {
+  test.skip(!phone(page), 'solo en el teléfono');
+  await openCatalog(page);
+
+  const search = await page.getByRole('searchbox', { name: 'Buscar' }).boundingBox();
+  const magnifier = await page.getByRole('button', { name: 'Buscar' }).boundingBox();
+  const filter = await page.locator('[data-open-filters]').boundingBox();
+  const sort = await page.getByRole('combobox', { name: 'Ordenar por' }).boundingBox();
+
+  expect(magnifier?.x).toBeGreaterThan(search?.x ?? 0);
+  expect((magnifier?.x ?? 0) + (magnifier?.width ?? 0)).toBeLessThanOrEqual(
+    (search?.x ?? 0) + (search?.width ?? 0)
+  );
+  expect(Math.abs((filter?.y ?? 0) - (sort?.y ?? 99))).toBeLessThanOrEqual(2);
+  expect(filter?.y).toBeGreaterThan((search?.y ?? 0) + (search?.height ?? 0) - 1);
+  for (const box of [magnifier, filter, sort]) {
+    expect(box?.height).toBeGreaterThanOrEqual(44);
+    expect(box?.width).toBeGreaterThanOrEqual(44);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});

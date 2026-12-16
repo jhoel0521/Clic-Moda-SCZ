@@ -25,7 +25,7 @@ const dash = 'h-0.5 rounded-full bg-accent';
 // El título es la letra exacta del banner del dueño, dibujada en SVG con el color del texto (también en alto contraste).
 const title = titleSvg.replace(
   '<svg ',
-  '<svg aria-hidden="true" focusable="false" class="h-auto w-[min(100%,19rem)] md:w-[min(100%,22rem)] lg:w-[24rem]" '
+  '<svg aria-hidden="true" focusable="false" class="h-auto w-[min(100%,19rem)] md:w-full md:max-w-[22rem] xl:max-w-[26rem]" '
 );
 const wideSizes = '(min-width: 75rem) 740px, 62vw';
 ---
@@ -33,10 +33,10 @@ const wideSizes = '(min-width: 75rem) 740px, 62vw';
 <section
   aria-labelledby="portada-titulo"
   data-hero
-  class="relative isolate col-span-2 flex flex-col overflow-hidden rounded-3xl bg-banner shadow-tile ring-1 ring-black/5 md:col-span-4 md:min-h-[30rem] md:flex-row md:items-center lg:min-h-[34rem]"
+  class="relative isolate col-span-2 flex flex-col overflow-hidden rounded-3xl bg-banner shadow-tile ring-1 ring-black/5 md:col-span-4 md:min-h-[30rem] md:flex-row md:items-center lg:min-h-[36rem]"
 >
   <!-- Escritorio: la foto ocupa la mitad derecha y se funde a la izquierda con el fondo. -->
-  <div class="pointer-events-none order-2 aspect-[6/5] w-full md:absolute md:inset-y-0 md:right-0 md:order-none md:aspect-auto md:w-[62%] md:[mask-image:linear-gradient(to_right,transparent_10%,#000_42%)]">
+  <div class="pointer-events-none order-2 aspect-[6/5] w-full md:absolute md:inset-y-0 md:right-0 md:order-none md:aspect-auto md:w-[60%] md:[mask-image:linear-gradient(to_right,transparent,#000_7%)]">
     <picture>
       <source
         media="(min-width: 48em)"
@@ -69,7 +69,7 @@ const wideSizes = '(min-width: 75rem) 740px, 62vw';
     </picture>
   </div>
 
-  <div class="relative z-10 flex flex-col items-center gap-3 px-5 pt-6 pb-2 text-center md:max-w-[56%] md:items-start md:gap-5 md:p-12 md:text-left lg:p-16">
+  <div class="relative z-10 flex flex-col items-center gap-3 px-5 pt-6 pb-2 text-center md:w-[40%] md:items-start md:gap-5 md:p-8 md:text-left lg:p-10">
     <!-- Las dos rayas de la composición original, en CSS: no son contenido. -->
     <div aria-hidden="true" class="flex items-center gap-2">
       <span class={`${dash} w-24 lg:w-32`}></span>

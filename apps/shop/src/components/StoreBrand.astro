@@ -35,16 +35,18 @@ const fixed = usesFixedLogo(brandName, logo);
           alt={brandName}
           width="879"
           height="293"
-          class="hidden h-11 w-auto md:block"
+          class="h-9 w-auto md:h-11"
         />
       )}
-      <span class:list={['flex min-w-0 items-center gap-2', fixed && 'md:hidden']}>
-        <BrandMark class="size-8 shrink-0 text-brand-dark" />
-        <span class="block truncate text-xl font-bold tracking-tight text-ink sm:text-2xl">
-          {lead}
-          {accent && <span class="text-brand-dark"> {accent}</span>}
+      {!fixed && (
+        <span class="flex min-w-0 items-center gap-2">
+          <BrandMark class="size-8 shrink-0 text-brand-dark" />
+          <span class="block truncate text-xl font-bold tracking-tight text-ink sm:text-2xl">
+            {lead}
+            {accent && <span class="text-brand-dark"> {accent}</span>}
+          </span>
         </span>
-      </span>
+      )}
     </>
   )}
 </a>

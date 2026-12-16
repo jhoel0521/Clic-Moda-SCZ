@@ -71,13 +71,14 @@ describe('inicio: marca desde la configuración', () => {
 });
 
 describe('inicio: logo fijo', () => {
-  it('con el nombre Vera Shoes y sin logo subido muestra el logo fijo en escritorio y el monograma con el nombre en teléfono', async () => {
+  it('con el nombre Vera Shoes y sin logo subido muestra el logo completo en todos los anchos', async () => {
     withApi({ brandName: 'Vera Shoes' });
     const html = await render(Index);
 
     expect(html).toContain('src="/brand/logo-horizontal.svg"');
     expect(html).toContain('src="/brand/logo-horizontal-oscuro.svg"');
-    expect(html).toMatch(/<svg[^>]*viewBox="0 0 383.2 383.9"/);
+    // Ya no hay monograma con texto aparte en teléfono: el logo completo se ve siempre.
+    expect(html).not.toMatch(/<svg[^>]*viewBox="0 0 383.2 383.9"/);
   });
 });
 

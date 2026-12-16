@@ -31,7 +31,7 @@ describe('cardView: variante mostrada', () => {
   });
 });
 
-describe('cardView: resumen en texto', () => {
+describe('cardView: tallas en el resumen', () => {
   it('con pocas tallas las lista; con muchas, cuántas son y entre qué números', () => {
     const few = cardView([v('37', 'Rojo', '1'), v('36', 'Rojo', '1')]);
     const many = cardView(['36', '37', '38', '39', '43'].map((size) => v(size, 'Rojo', '1')));
@@ -40,10 +40,18 @@ describe('cardView: resumen en texto', () => {
     expect(many?.summary).toBe('5 tallas, de 36 a 43');
   });
 
+  it('tres o más tallas seguidas se dicen como un tramo', () => {
+    const sizes = ['36', '37', '38', '39'];
+
+    expect(cardView(sizes.map((size) => v(size, 'Rojo', '1')))?.summary).toBe('Tallas 36 a 39');
+  });
+
   it('las tallas se ordenan como número ("9" antes que "10")', () => {
     expect(cardView([v('10', 'Rojo', '1'), v('9', 'Rojo', '1')])?.summary).toBe('Tallas 9, 10');
   });
+});
 
+describe('cardView: colores en el resumen', () => {
   it('con varios colores lo dice con un número y no cuenta los agotados', () => {
     const view = cardView([
       v('36', 'Rojo', '1'),

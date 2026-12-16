@@ -11,15 +11,17 @@ interface Props {
   label: string;
   options: { value: string; label: string }[];
   value: string;
+  /** Clases de la etiqueta (p. ej. ocultarla a la vista pero no a los lectores). */
+  labelClass?: string;
 }
 
-const { id, name, label, options, value } = Astro.props;
+const { id, name, label, options, value, labelClass = '' } = Astro.props;
 const chevron =
   'pointer-events-none size-5 shrink-0 text-muted transition-transform group-aria-expanded:rotate-180';
 ---
 
 <div class="flex flex-col gap-1.5" data-select>
-  <label id={`${id}-label`} for={id} class="text-sm font-semibold">
+  <label id={`${id}-label`} for={id} class:list={['text-sm font-semibold', labelClass]}>
     {label}
   </label>
   <select id={id} name={name} class:list={['ui-select-native w-full', control]}>

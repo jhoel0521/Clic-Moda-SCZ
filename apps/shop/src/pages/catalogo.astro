@@ -70,7 +70,7 @@ const path = state.page > 1 ? `/catalogo?pagina=${state.page}` : '/catalogo';
     <div class="mt-6 grid gap-4 md:grid-cols-[16rem_minmax(0,1fr)] md:gap-8">
       <CatalogFilters state={state} filters={filters} active={active} />
       <section aria-label="Productos" class="flex min-w-0 flex-col gap-4">
-        <CatalogToolbar state={state} />
+        <CatalogToolbar state={state} active={active} />
         <p role="status" class="sr-only" data-live-total></p>
         <div
           data-live-error
