@@ -41,7 +41,7 @@
 
 #### Scenario: Order that cannot be added
 - **WHEN** la cuenta pregunta por un pedido de otra cuenta, por uno `STAFF`, por un uuid que no existe y por `abc`
-- **THEN** las cuatro respuestas son 200 con `NONE`
+- **THEN** las cuatro respuestas son 200 con `NONE`, iguales entre sí
 
 #### Scenario: Question without a session
 - **WHEN** se pregunta sin sesión

@@ -17,6 +17,10 @@ Al entrar con contraseña, al crear la cuenta o al volver de Google, la tienda S
 - **WHEN** la clienta hizo dos pedidos sin cuenta en el mismo navegador y después crea su cuenta ahí
 - **THEN** los dos aparecen en `/cuenta/pedidos`
 
+#### Scenario: Orders made before signing in to an existing account
+- **WHEN** la clienta, sin sesión, hace dos pedidos y después entra en ese navegador a una cuenta que ya tenía
+- **THEN** los dos aparecen en `/cuenta/pedidos`
+
 ### Requirement: My orders lists her orders with their links
 `/cuenta/pedidos` SHALL listar los pedidos de la cuenta con código, fecha, estado en palabras y total, cada uno enlazado a `/pedido/<código de enlace>`, 20 por página con `?pagina=`. El estado de un pedido pagado MUST nombrar su paso de entrega, con los textos de la página del pedido. Sin pedidos MUST decirlo y enlazar al catálogo.
 
@@ -39,8 +43,8 @@ Al entrar con contraseña, al crear la cuenta o al volver de Google, la tienda S
 ## ADDED Requirements
 
 ### Requirement: The privacy page names the orders kept in the browser
-`/privacidad` SHALL decir que la tienda recuerda en el navegador los pedidos hechos ahí durante 30 días, para volver a verlos y sumarlos a la cuenta, que «Cerrar sesión» los olvida, y que quien tiene el enlace de un pedido puede ver qué se pidió y en qué estado está, sin nombre, teléfono ni dirección.
+`/privacidad` SHALL decir que la tienda recuerda en el navegador cada pedido hecho ahí durante 30 días, hasta 20; que los suma a la cuenta con la que se entre en ese navegador; que «Cerrar sesión» los olvida; y que quien tiene el enlace de un pedido puede ver qué se pidió y en qué estado está, sin nombre, teléfono ni dirección.
 
 #### Scenario: Orders in the browser
 - **WHEN** una visita abre `/privacidad`
-- **THEN** lee que los pedidos se recuerdan 30 días en ese navegador, cómo olvidarlos y qué ve quien tiene el enlace
+- **THEN** lee que cada pedido se recuerda 30 días en ese navegador, que entra a la cuenta que se abra ahí, cómo olvidarlo y qué ve quien tiene el enlace

@@ -43,7 +43,7 @@ La tienda SHALL mostrar cada tarjeta como **un solo objetivo táctil** que abre 
 ## ADDED Requirements
 
 ### Requirement: The gallery follows the chosen color
-Al elegir un color, la galería SHALL mostrar la primera foto de ese color sin recargar ni mover la página. Si ninguna foto tiene ese color, MUST quedarse donde está. La posición de la foto MUST nombrar su color si lo tiene («Foto 2 de 5, beige»). Elegir una foto MUST NOT cambiar el color elegido.
+Al elegir un color, la galería SHALL mostrar la primera foto de ese color sin recargar ni mover la página. Si ninguna foto tiene ese color, MUST quedarse donde está. La posición de la foto MUST nombrar su color, en minúsculas, si lo tiene («Foto 2 de 5, beige»). Elegir una foto MUST NOT cambiar el color elegido.
 
 #### Scenario: Choose another color
 - **WHEN** el visitante ve la foto «Negro» y elige el color «Beige», que tiene foto

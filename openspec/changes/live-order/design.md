@@ -2,45 +2,72 @@
 
 ## Context
 
-Motivo y alcance: `proposal.md`. Comportamiento: `specs/`.
+Motivo y alcance: `proposal.md`. Comportamiento: `specs/`. Revisión que dio forma a esta versión: `review/ronda-1/`.
+
+### Términos
+
+| Término | Qué es |
+|---|---|
+| Estado | El del pedido: `RESERVING`, `RESERVED`, `CONFIRMING`, `PAID`, `EXPIRED`, `REJECTED` o `CANCELLED` |
+| Paso de entrega | Solo en un pedido `PAID`: por preparar (`PENDING`), preparado (`PREPARED`) o entregado (`DELIVERED`) |
+| Modalidad | A domicilio (`DELIVERY`) o recojo en el showroom (`PICKUP`) |
+| Final | Ya no va a cambiar: `PAID` con paso `DELIVERED`, `CANCELLED` o `REJECTED`. `EXPIRED` no es final |
+| Apartado | La reserva de los pares mientras la clienta paga; tiene hora de vencimiento |
+| Pago tardío | El equipo confirma el pago de un pedido ya vencido: la API vuelve a apartar los pares si quedan |
+| Revisión periódica | El proceso de la API que compara pedidos abiertos con sus reservas |
+| Id | El uuid interno del pedido |
+| Código del pedido | `A-0012`: se dicta por teléfono y se puede adivinar |
+| Código de enlace | `7K3M9QX2AB`: va en la dirección y no se puede adivinar |
+| Aviso | El mensaje sin datos que la API manda a una página abierta |
+| Tema | A qué corresponde un aviso: `order:<id>`; en la parte 3, también `conversation:<id>` |
+| Leer | La página pide su propio HTML y cambia solo los bloques distintos |
+| Reclamar | Sumar a una cuenta un pedido de la web que no tiene ninguna |
+| Foto principal | La primera foto publicada del producto |
+| Familia de color | La agrupación que ya usa el filtro: «Negro charol» es de la familia negro (`colorFamily`, en `services/api/src/catalog/domain/color-family.ts`) |
+
+Equipo: Gerente, Atención y Despacho. «Clienta» es quien compra, con cuenta o sin ella.
 
 ### Lo que dijo el dueño
 
-Citado de `.local/crm/respuestas-2026-12-16.md` y de su pedido del 2026-12-16:
+De `.local/crm/respuestas-2026-12-16.md` y de sus mensajes del 2026-12-16:
 
 - «que el cliente vea el estado de su pedido en tiempo real […] no es posible tener a un cliente con f5 f5 para eso esta ws»
 - «hay que poner reglas cuando comportao el mensaje un acrotador o el link del pedido. para que luego ella vea el estado de su pedido»
 - «ise un pedido en mi maquina, ise otro pedido cree mi cuetna y el pedido 1 no se anexo a mi cuetna»
+- Tras la revisión aceptó tres recomendaciones («si es logico»): los pedidos del navegador entran también a una cuenta que ya existía; cada uno se recuerda 30 días desde que se hizo; y por ahora el equipo no puede devolver un pedido que otra persona agregó a su cuenta.
 - De antes, en `openspec/ROADMAP.md`: comprar nunca exige una cuenta, y un número sin validar no trae pedidos a una cuenta.
 
-Todo lo demás de este documento lo decide este change. Donde se aparta de sus palabras (D1: no es un WebSocket) lo dice.
+Todo lo demás lo decide este change. Donde se aparta de sus palabras (D1: no es un WebSocket) lo dice.
 
 ### Estado verificado del código
 
 Comprobado el 2026-12-16 sobre `main` (`ada77c2`).
 
-- **La página se apaga pronto.** `apps/shop/src/scripts/order-live.ts` lee la página cada 10 s y reemplaza los bloques `[data-live]`, pero solo en `RESERVING`, `RESERVED` y `CONFIRMING`. En `PAID` y `EXPIRED` se detiene.
-- **`EXPIRED` no es final.** `confirmExpired` (`order-confirm.ts`) empieza un intento nuevo con un pago tardío: el pedido vuelve a `RESERVING` y puede llegar a `PAID`. `CANCELLED` y `REJECTED` sí son finales (`confirmClosed`).
-- **Todo cambio visible pasa por un solo sitio.** Estado, paso de entrega y modalidad se guardan con `TypeOrmOrdersRepository.modify`, en una transacción. `modify` escribe aunque nada cambie, y la revisión periódica lo llama seguido. La entrega no publica eventos de dominio.
-- **La API no es pública.** El navegador solo habla con la tienda (Astro, adaptador Node 11); la tienda habla con la API.
-- **No hay canal en vivo.** Nest 12.4.2 trae `@Sse` sin instalar nada; `rxjs` y `pg` ya son dependencias. No están `@nestjs/websockets` ni `ws`.
-- **Un solo pedido recordado.** `checkout-post.ts` pisa la cookie `ultimo_pedido` con cada pedido, y `finish-sign-in.ts` reclama solo ese. Esa es la causa del pedido que no entró a la cuenta.
-- **La foto no sabe su color.** `product_photos` tiene `product_id`, `position` y `media_id`. Las líneas del pedido y del carrito usan siempre la principal.
-- **El catálogo real ya trae el dato.** 47 modelos, 33 con varios colores, 102 fotos: cada foto tiene un color que existe en su modelo y ningún color queda sin foto.
+- **La página se apaga pronto.** `apps/shop/src/scripts/order-live.ts` lee la página cada 10 s, pero solo en `RESERVING`, `RESERVED` y `CONFIRMING`.
+- **`EXPIRED` revive.** `confirmExpired` (`order-confirm.ts`) empieza un intento nuevo con un pago tardío. Sin pares, el pedido vuelve a `EXPIRED` con un caso abierto.
+- **Estado, paso y modalidad cambian en un solo sitio:** `TypeOrmOrdersRepository.modify`. Escribe aunque nada cambie, y la revisión periódica lo llama seguido. No pasan por ahí la hora del apartado, que vive en la reserva, ni el borrado por plazo.
+- **La API es un solo proceso** en producción y en la demo, y todo lo que llama a `modify` corre dentro de él.
+- **La API no es pública.** El navegador solo habla con la tienda (Astro, adaptador Node 11), y la tienda con la API.
+- **Nest 12.4.2 trae `@Sse` y `@SseSignal`.** Un error antes de devolver el flujo pasa por el filtro de errores y sale con su código HTTP. Uno posterior llega como `event: error` dentro de un 200.
+- **Cada ruta tiene su propio contador de límite:** la clave de `@nestjs/throttler` incluye la clase y el método. `PublicOrderReadThrottlerGuard` usa la IP tal cual, sin agrupar IPv6.
+- **Un solo pedido recordado.** `checkout-post.ts` pisa la cookie `ultimo_pedido` (7 días) con cada pedido, y `finish-sign-in.ts` reclama solo ese, en cada entrada. Por eso el primer pedido del dueño no entró a su cuenta.
+- **La foto no sabe su color.** `product_photos` tiene `product_id`, `position` y `media_id`. Las líneas usan siempre la principal.
+- **El catálogo real ya trae el dato.** De 47 modelos, 33 tienen varios colores. Las 102 fotos tienen un color que existe en su modelo.
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- Que la clienta no tenga que recargar nunca mientras su pedido siga vivo.
+- Que la clienta no tenga que recargar mientras su pedido pueda cambiar.
 - Una pieza de avisos que el chat (parte 3) use sin cambiarla.
 - Que un corte nunca deje la página peor que hoy.
 
 **Non-Goals:**
 
-- Mandar el contenido nuevo dentro del aviso. El aviso solo despierta a la página.
+- Mandar el contenido nuevo dentro del aviso.
 - Garantizar cada aviso. La página se pone al día al conectarse y cada 60 s.
-- Cambiar cómo se apaga la API en Docker. Hoy `main.ts` no llama a `enableShutdownHooks()` y, como proceso principal del contenedor, no atiende la orden de parar: Docker la corta a los 10 s. Es anterior a este change y queda anotado para decidirlo aparte.
+- Avisar entre varias copias de la API.
+- Cambiar cómo se apaga la API en Docker (ver Open Questions).
 
 ## Decisions
 
@@ -48,119 +75,182 @@ Comprobado el 2026-12-16 sobre `main` (`ada77c2`).
 
 El navegador abre una conexión que queda abierta y la API le escribe (`text/event-stream`). Para la clienta es lo mismo que un WebSocket: ve el cambio al instante.
 
-- **Por qué.** El aviso va en un solo sentido. El navegador se reconecta solo. Pasa por Astro, Caddy y Traefik como una respuesta normal, sin servidor propio ni dependencias. Nest ya lo trae.
-- **El chat también cabe.** Escribir un mensaje es un `POST` común, como hoy; recibirlo es un aviso por esta misma vía.
-- **Alternativas.** WebSocket: pide dos dependencias, un servidor propio en la tienda (el adaptador de Astro no los atiende) y reconexión escrita a mano. Leer cada 2 s: más carga y sigue sin ser inmediato.
+- **Por qué.** El aviso va en un solo sentido. Pasa por Astro, Caddy y Traefik como una respuesta normal. Nest ya lo trae y el navegador lo lee con `EventSource`.
+- **El chat también cabe.** Escribir un mensaje es un `POST`, como hoy; recibirlo es un aviso por esta misma vía.
+- **Alternativas.** WebSocket: pide dos dependencias y un servidor propio en la tienda, porque el adaptador de Astro no los atiende. Leer cada 2 s: más carga y sigue sin ser inmediato.
 
 ### D2. El aviso no lleva datos; la página se vuelve a leer
 
-Los mensajes son `ready`, `changed` y `ping`, sin contenido. Con `changed` la página hace lo que ya hace hoy: pide su propio HTML y reemplaza los bloques que cambiaron. Así hay una sola forma de pintar el pedido y la conexión no puede filtrar nada.
+Los mensajes son `ready`, `changed` y `ping`, con `data` vacío. Con `changed`, la página se lee como ya lo hace hoy. Así hay una sola forma de pintar el pedido y la conexión no puede filtrar nada.
 
-### D3. `pg_notify` dentro de la transacción
+- **Dos plazos.** 2 s van del guardado al navegador (`live-updates`); 5 s, del guardado a lo que se ve (`shop-checkout`), con la lectura incluida.
+- **Alternativa.** Mandar el estado en el aviso ahorra una lectura, pero obliga a pintar el pedido también en el navegador y a cuidar qué dato sale.
 
-`modify` compara lo visible antes y después (estado, paso de entrega y modalidad). Si cambió, ejecuta `pg_notify('live_changes', 'order:<id>')` con el mismo `manager`. PostgreSQL lo entrega solo si la transacción se confirma.
+### D3. El aviso vive en la memoria de la API y sale después de guardar
 
-- **Por qué.** No hay avisos de cambios que se deshicieron, y funciona con varias copias de la API o con un comando aparte.
-- **Alternativas.** Los eventos de dominio: la entrega no los publica, se reparten por sondeo y solo a una copia de la API. Un aviso en memoria tras guardar: se pierde en cuanto haya más de un proceso. Un disparador en la base: cubre lo mismo, pero esconde la regla fuera del código.
+`modify` calcula `visibleState(order)` antes y después de `fn`. Cuando la transacción termina bien, y solo si cambió, llama a `live.notify('order:' + order.id)`. Un cambio que se deshace nunca llega a esa línea.
 
-### D4. Una conexión que escucha, compartida y perezosa
+- **`visibleState`** une estado, paso de entrega y modalidad en un texto. La hora del apartado y el estado de cada línea se ven con la lectura de cada 60 s (D7).
+- **`notify` nunca lanza.** Una página con problemas no puede hacer fallar un pedido ya guardado.
+- **Alternativas.** `pg_notify` con una conexión que escucha: sirve para varias copias de la API, que no existen, y trae tipos nuevos (`@types/pg`), reconexión, latido y una falla más que atender. Los eventos de dominio: la entrega no los publica y se reparten por sondeo. Un disparador en la base: esconde la regla fuera del código.
+- **Si algún día hay dos copias,** se cambia esta pieza detrás del mismo puerto. Mientras tanto, una página conectada a la otra copia se entera en 60 s.
 
-`PgLiveChanges` abre una conexión propia de `pg` con `LISTEN live_changes` la primera vez que alguien mira algo. Las pruebas y los comandos que no miran nada no abren ninguna.
+### D4. Vida de una conexión
 
-- Si se corta, vuelve a conectar con espera de 1 s a 30 s, y al volver avisa a todos los que miran, porque pudo perderse un cambio.
-- `watch` termina cuando ya está escuchando. Si no lo logra en 3 s, falla con 503.
-- Al cerrar la API (`beforeApplicationShutdown`, antes de que Nest cierre el servidor HTTP) termina las conexiones abiertas; si no, el cierre las esperaría.
+1. La ruta busca el pedido (404 si no se puede mirar).
+2. Si la clienta ya cortó (`signal.aborted`), termina sin tomar lugar.
+3. `watch` revisa los tres topes y toma el lugar en un solo paso síncrono. Si no hay, 503.
+4. Nest se suscribe al flujo. El primer mensaje es `ready`.
+5. `ping` cada 25 s y `changed` con cada aviso.
+6. A los 30 minutos la API la cierra.
+
+El lugar se suelta con el `abort` de `@SseSignal`, que Nest dispara en todos los finales: corte, error, fin de vida, o corte antes de suscribirse. Soltarlo dos veces no hace nada.
+
+Entre tomar el lugar y `ready` puede perderse un aviso, y no importa: al recibir `ready` la página lee el pedido.
+
+**Topes:** 10 por pedido, 20 por IP y 500 en total. El de IP evita que alguien llene los 500 con pedidos propios; varias clientas detrás de una misma red móvil rara vez llegan a 20, y la que no entra lee cada 10 s. Son constantes, no configuración. Sin `X-Forwarded-For` no se cuenta por IP, como en los límites de hoy.
 
 ### D5. Piezas y capas de los avisos
 
 | Pieza | Capa | Archivo (desde `services/api/src`) |
 |---|---|---|
-| Puerto `LiveChangesPort` + `LIVE_CHANGES`: `watch(topic, { onChange, onEnd }): Promise<() => void>` | `shared/application` | `shared/application/live/live-changes.port.ts` |
-| `LiveUnavailableError` (503) y `LiveLimitReachedError` (503) | `shared/domain` | `shared/domain/errors/live.errors.ts` |
-| `LiveWatchers`: quién mira cada tema y los límites (10 por tema, 500 en total) | `shared/application` | `shared/application/live/live-watchers.ts` |
-| `PgLiveChanges`, implementación del puerto | `shared/infrastructure` | `shared/infrastructure/live/pg-live-changes.ts` |
-| `LiveNotifier.notify(manager, topic)`, al lado de `EventOutbox` | `shared/infrastructure` | `shared/infrastructure/live/live-notifier.ts` |
-| `liveStream(port, topic)`: pasa los avisos a `Observable<MessageEvent>` con `ready` y `ping` cada 25 s | `shared/infrastructure` | `shared/infrastructure/live/live-stream.ts` |
+| `UnavailableError` (código `UNAVAILABLE`), clase base que el filtro traduce a 503 | `shared/domain` | `shared/domain/errors/domain.error.ts` |
+| `LiveLimitReachedError` (código `LIVE_LIMIT_REACHED`, «Hay demasiadas páginas abiertas») | `shared/domain` | `shared/domain/errors/live.errors.ts` |
+| Puerto `LiveChangesPort` + token `LIVE_CHANGES` | `shared/application` | `shared/application/live/live-changes.port.ts` |
+| `LocalLiveChanges`, su implementación, con los topes | `shared/infrastructure` | `shared/infrastructure/live/local-live-changes.ts` |
+| `liveStream`: pasa los avisos a un flujo SSE | `shared/infrastructure` | `shared/infrastructure/live/live-stream.ts` |
 | `LiveModule`, global | `shared/infrastructure` | `shared/infrastructure/live/live.module.ts` |
-| `InMemoryLiveChanges` y `liveChangesContract` | `shared/testing` | `shared/testing/` |
-| `FindPublicOrderIdUseCase`: de id o código de enlace al id de un pedido `WEB` | `orders/application` | `orders/application/use-cases/find-public-order-id.use-case.ts` |
+| `liveChangesContract` | `shared/testing` | `shared/testing/live-changes.contract.ts` |
+| `findWebOrder`: de id o código de enlace a un pedido `WEB` | `orders/application` | `orders/application/support/find-web-order.ts` |
+| `FindPublicOrderIdUseCase` | `orders/application` | `orders/application/use-cases/find-public-order-id.use-case.ts` |
+| `visibleState` | `orders/infrastructure` | `orders/infrastructure/persistence/visible-state.ts` |
 | Ruta `@Sse(':id/live')` | `orders/infrastructure` | `orders/infrastructure/http/public-orders.controller.ts` |
 
-`liveChangesContract` corre contra el falso y contra Postgres. `LiveWatchers` es una clase pura que usan los dos. El filtro de errores suma el caso 503 si no lo tiene.
+```ts
+interface LiveChangesPort {
+  // Síncrono. Avisa a quienes miran el tema; nunca lanza.
+  notify(topic: string): void;
+  // Síncrono. Toma el lugar o lanza LiveLimitReachedError. Devuelve cómo soltarlo.
+  watch(topic: string, owner: string | null, onChange: () => void): () => void;
+}
+
+function liveStream(
+  changes: LiveChangesPort,
+  input: { topic: string; owner: string | null; signal: AbortSignal }
+): Observable<MessageEvent>; // toma el lugar al llamarla; con la señal ya cortada devuelve EMPTY
+
+// En el controlador: un método `async`, para que 404 y 503 salgan antes que las cabeceras.
+async live(id, signal, request): Promise<Observable<MessageEvent>>;
+```
+
+`owner` es la IP normalizada con `normalizeIp` de `@nestjs/throttler`, que agrupa IPv6 por /64. `PublicOrderReadThrottlerGuard` pasa a usar la misma (`super.getTracker`), y la ruta en vivo lo reutiliza: cuenta aparte, con los mismos 120 por minuto.
+
+No hay un falso en memoria: `LocalLiveChanges` ya lo es y las pruebas lo usan. El contrato queda para la implementación que venga si un día hay varias copias.
 
 ### D6. La ruta de la tienda
 
-`apps/shop/src/pages/pedido/[id]/vivo.ts` (`GET`) pide la ruta de la API con la IP de la clienta y devuelve su cuerpo tal cual.
+`apps/shop/src/pages/pedido/[id]/vivo.ts` (`GET`) llama a `proxyLive({ id, clientIp }): Promise<Response>`, en `lib/order-live-proxy.ts`.
 
-- Espera la respuesta inicial hasta 8 s; después no hay plazo. Los `ping` cada 25 s evitan el corte de `fetch` a los 5 minutos sin datos.
-- Cabeceras: `text/event-stream`, `Cache-Control: no-store, no-transform`, `X-Accel-Buffering: no`, `noindex` y `Referrer-Policy: no-referrer`. `no-transform` hace falta porque el Caddy de producción comprime `text/*` y podría juntar los avisos.
-- Un 404, 429 o 503 de la API sale con el mismo código y sin cuerpo.
-- Al cerrar la pestaña, el adaptador cancela el cuerpo y eso corta la conexión con la API. Una prueba lo comprueba: si no, las conexiones quedarían ocupadas.
+- **IP:** de `Astro.locals.clientIp`, en `X-Forwarded-For`, como `lib/orders.ts`.
+- **Plazo:** un `AbortController` con un temporizador de 8 s que se apaga al llegar las cabeceras. `AbortSignal.timeout` no sirve: cortaría el flujo a los 8 s.
+- **Cuerpo:** un `ReadableStream` que pasa cada trozo y cuyo `cancel()` aborta el `fetch`. Al cerrarse la pestaña, el adaptador de Astro llama a `cancel()`.
+- **Cabeceras:** `text/event-stream`, `Cache-Control: no-store, no-transform`, `X-Accel-Buffering: no`, `noindex` y `Referrer-Policy: no-referrer`.
+- **Errores:** 404, 429 y 503 salen iguales y sin cuerpo. Cualquier otro error, un corte o el plazo vencido dan 503.
+- **Caddy:** `deploy/Caddyfile` comprime hoy todo `text/*`, y eso podría juntar los avisos. Pasa a no comprimir esta ruta: `@comprimible not path_regexp ^/pedido/[^/]+/vivo$` y `encode @comprimible zstd gzip`. `reverse_proxy` ya entrega `text/event-stream` sin esperar.
 
 ### D7. El guion de la página
 
-`order-live.ts` se reescribe y sigue recibiendo un entorno falso en las pruebas.
+`order-live.ts` se reescribe con `EventSource` y sigue recibiendo un entorno falso en las pruebas. `EventSource` no dice qué código HTTP falló, así que todos los errores se tratan igual. El guion cierra siempre la conexión anterior antes de abrir otra: nunca hay dos por pestaña, y el reintento propio del navegador no llega a actuar.
 
 | Situación | Qué hace |
 |---|---|
-| `ready` | Lee la página una vez y pasa a leerla cada 60 s |
-| `changed` | La lee; si ya la estaba leyendo, la lee otra vez al terminar |
-| Error o 60 s sin señales | Lee cada 10 s y vuelve a intentar la conexión |
-| Pestaña oculta | Cierra la conexión y no lee |
-| Vuelta a la pestaña | Lee enseguida y vuelve a conectar |
-| `data-final="true"` | Cierra todo |
+| Al cargar, con la pestaña visible y sin estado final | Abre la conexión y lee cada 10 s |
+| `ready` | Lee una vez y pasa a leer cada 60 s |
+| `changed` | Lee; si ya estaba leyendo, lee otra vez al terminar |
+| `ping` | Nada más: cuenta como señal, igual que `ready` y `changed` |
+| Error de la conexión, o 60 s sin señales | La cierra, lee cada 10 s y abre otra a los 30 s más 0 a 5 s al azar |
+| Pestaña oculta | Cierra la conexión y apaga los temporizadores |
+| Vuelta a la pestaña | Lee enseguida y abre la conexión |
+| La lectura falla | Conserva lo que muestra, dice «Sin conexión. Seguimos intentando» y sigue el ciclo |
+| La lectura da 404 | Conserva lo que muestra, cierra todo y deja «Actualizar estado» |
+| Estado final | Cierra todo y quita el texto de actualización |
 
-- La lectura cada 60 s cubre lo que no pasa por `modify`: el equipo puede alargar el apartado, y eso cambia «Apartado hasta las…» sin tocar el pedido.
-- El servidor decide qué es final y lo escribe en `data-final` (entregado, `CANCELLED` o `REJECTED`). Se borra la lista de estados que hoy está repetida en el guion y en `order-status.ts`.
+- **El texto depende de la lectura, no de la conexión en vivo.** Si la conexión falla pero la lectura funciona, la página sí se actualiza sola.
+- **El servidor decide qué es final** y lo escribe en `data-final`. Se borra `OPEN_STATUSES`, que hoy está repetido en el guion y en `order-status.ts`.
 - La modalidad entra en un bloque `data-live`.
-- El navegador no reintenta solo después de un 503: el guion lo hace a los 30 s, con unos segundos al azar para que no vuelvan todas las páginas a la vez.
+- **Consumo:** con la conexión, una lectura por minuto; sin ella, seis. El límite de 120 por minuto alcanza para unas 20 páginas sin conexión detrás de una misma IP.
 
 ### D8. El código de enlace
 
-`orders.link_code char(10)`, único y obligatorio, con las 32 letras y cifras que ya usa el código de carrito.
+`orders.link_code varchar(10)`, obligatorio y único, con las 32 cifras y letras que ya usa el código de carrito.
 
-- **Por qué 10.** Son 50 bits. El código de carrito tiene 40 y vive 24 horas; un pedido pagado vive para siempre. Con 10.000 pedidos y el límite de 120 lecturas por minuto, acertar uno al azar desde una IP toma más de mil años.
-- **Dónde.** Objeto de valor `OrderLinkCode` (`orders/domain/value-objects/order-link-code.vo.ts`). El alfabeto, la generación y la lectura tolerante salen de `CartCode` a `crockford.ts` y los usan los dos. `Order.place` recibe el código ya generado, como los ids.
+- **Por qué 10.** Son 50 bits. Con 10.000 pedidos y 240 intentos por minuto (dos rutas de 120), acertar uno al azar desde una IP toma cientos de años.
+- **Cómo sale.** `orders/domain/value-objects/crockford.ts` exporta `ALPHABET`, `encodeBits(bytes, chars)` (toma los primeros `chars × 5` bits) y `normalize(raw)` (mayúsculas, `O` a `0`, `I` y `L` a `1`). `OrderLinkCode.generate()` usa `randomBytes(7)` y 10 caracteres. `CartCode` pasa a usarlos con sus 5 bytes y 8 caracteres, sin cambiar lo que da.
+- **`OrderLinkCode.parse(raw)`** devuelve `null` si el texto no tiene la forma. La ruta no distingue ese caso de un pedido que no existe.
+- **Dónde nace.** `Order.place` lo recibe ya generado, como los ids.
 - **Choque.** Lo rechaza el índice único y la clienta reintenta. No se escribe un reintento para algo que no va a pasar.
-- **Lectura.** `OrdersRepository` suma `findIdByLinkCode(code): Promise<string | null>`, con casos en `orders-repository.contract.ts`.
+- **Lectura.** `OrdersRepository` suma `findIdByLinkCode(code: OrderLinkCode): Promise<string | null>`, con casos en `orders-repository.contract.ts`.
+- **Quién lo ve.** La vista pública y la lista de la cuenta. `toOrderResponse` lo quita de las respuestas del personal, que no cambian.
 - **Todos los orígenes lo tienen**, pero solo los `WEB` se ven por él, como hoy por id.
 
-### D9. Una sola dirección: `/pedido/<código o id>`
+### D9. Una sola dirección: `/pedido/<código de enlace o id>`
 
-La misma página acepta los dos. No hay ruta `/v/…` con redirección: serían dos direcciones para lo mismo, y `/pedido/7K3M9QX2AB` ya es corta y se entiende. La tienda usa siempre el código en lo que muestra: destino al confirmar, mensaje y «Mis pedidos». Los enlaces con id siguen abriendo.
+La misma página acepta los dos. No hay una ruta `/v/…` con redirección: `/pedido/7K3M9QX2AB` ya es corta y se entiende.
+
+La tienda usa el código de enlace en todo lo que muestra: destino al confirmar, mensaje y «Mis pedidos». Hay una excepción: el enlace al último pedido del carrito vacío usa el id, que es lo que guarda la cookie. Los enlaces con id ya mandados siguen abriendo.
 
 El enlace del mensaje sale de `siteOrigin`, no del `Host` de la petición.
 
-### D10. La cookie conserva su nombre
+### D10. La cookie conserva su nombre y recuerda la fecha de cada pedido
 
-`ultimo_pedido` pasa a guardar una lista de ids separados por punto, el más nuevo primero, hasta 20. Un valor viejo (un solo id) es una lista de uno: nadie pierde su pedido y no hay dos cookies. Lo que no es un uuid se descarta. Pesa menos de 800 bytes.
+`ultimo_pedido` pasa a guardar `<id>~<segundos>` por pedido, separados por punto, el más nuevo primero, hasta 20 (menos de 1.000 bytes). La cookie dura 30 días desde el último pedido.
 
-- **30 días, no más.** En un teléfono compartido, quien entra a su cuenta se lleva los pedidos del navegador. «Cerrar sesión» ya borra la cookie.
-- Vive en `apps/shop/src/lib/recent-orders.ts`; la usan `checkout-post.ts`, `finish-sign-in.ts` y `carrito.astro`.
-- Al entrar se reclaman todos a la vez con la ruta de hoy. Uno que falla no frena a los demás. No hace falta una ruta nueva para listas.
+- **30 días por pedido, no por cookie.** Al leerla se descartan los de más de 30 días; si no, cada compra renovaría a los anteriores y la política de privacidad diría algo falso. Hoy son 7 días y un pedido.
+- **Valor anterior.** Un id sin fecha vale y toma la fecha de hoy al reescribirse. Lo que no es un uuid se descarta.
+- **Reclamo.** Corre al crear la cuenta y en cada entrada, como hoy, con todos a la vez. Uno que falla no frena a los demás. No hace falta una ruta nueva para listas.
+- **Los reclamados se quedan en la cookie.** Otra cuenta no puede llevárselos, porque la API solo enlaza pedidos sin cuenta, y el carrito vacío los usa para su enlace. «Cerrar sesión» la borra.
+- Vive en `apps/shop/src/lib/recent-orders.ts` (`readRecent`, `addRecent`, `RECENT_COOKIE`); la usan `checkout-post.ts`, `finish-sign-in.ts` y `carrito.astro`.
+- **Alternativas.** Una cookie nueva: dejaría dos a la vez y perdería el pedido recordado. Guardarlo en el servidor: pide una identidad de navegador que hoy no existe.
 
 ### D11. «Agregar a mi cuenta»
 
-`OrderAccountLinksPort` suma `linkStateOf(orderId, accountId): Promise<'MINE' | 'AVAILABLE' | 'NONE'>`, con casos en `order-account-links.contract.ts`. Lo usa `GetOrderAccountLinkUseCase` detrás de `GET /customer/orders/:id/account-link`.
+`OrderAccountLinksPort` suma `linkStateOf(orderId, accountId): Promise<'MINE' | 'AVAILABLE' | 'NONE'>`, con casos en `order-account-links.contract.ts`. Lo usa `GetOrderAccountLinkUseCase` detrás de `GET /customer/orders/:id/account-link`, que responde `{ link }` (`OrderAccountLinkResult`), con `no-store`, y 401 sin sesión.
 
 - **Con un botón, nunca solo.** Quien recibe un enlace reenviado se llevaría el pedido con solo abrirlo.
 - `NONE` junta «es de otra cuenta», «no existe» y «no es de la web», para no contar nada de nadie.
-- El botón es un formulario `POST` a la misma página, que reclama y vuelve con 303 y un aviso. Funciona sin JavaScript y lo protege la revisión de origen que ya existe.
-- La consulta va en paralelo con la del pedido y, si falla, la página sale sin el bloque.
+- **La página lee primero el pedido y después pregunta** con su `id`, porque la dirección puede traer el código de enlace. Si la consulta falla, la página sale sin el bloque.
+- El botón es un formulario `POST` a la misma página: lee el pedido, lo reclama con `claimOrder` y vuelve con 303. Funciona sin JavaScript y lo protege la revisión de origen que ya existe.
+- **Después del 303:** si entró, la página ya dice «Este pedido está en tu cuenta». Si no, vuelve con `?aviso=pedido-no-agregado` («No pudimos agregar este pedido»), en `account-notices.ts`. Con la sesión vencida, va a entrar y vuelve, como las páginas de cuenta.
 
 ### D12. El color de la foto
 
 `product_photos.color varchar(30)`, nulo = todos los colores.
 
 - **Por texto y no por variante.** Una foto vale para todas las tallas de un color; enlazarla a una variante obligaría a repetirla por talla.
-- `PhotoRef` pasa a llevar `mediaId` y `color`. `Product.setPhotos` comprueba que el color exista en sus variantes y guarda la escritura de la variante. `Product.changeVariant` arrastra las fotos cuando el color anterior desaparece.
-- **Contrato.** `PUT /catalog/products/:id/photos` recibe `{ photos: [{ mediaId, color? }] }` y el producto responde `photos: [{ mediaId, color }]`. No se acepta la forma vieja: solo la usan el panel, `scripts/lib/seed-photos.mjs` y el script privado.
-- **Qué foto se elige para un color:** 1) la primera publicada de ese color; 2) la primera sin color; 3) la primera publicada. Vale para la línea del pedido (SQL en `sql-line-descriptions.ts`), el carrito y la galería. En la tienda vive en `apps/shop/src/lib/color-photo.ts`.
-- **Listado filtrado por color:** compara la familia del color de la foto (`colorFamily`) con las pedidas; si no hay, la principal.
+- **Mismo color:** iguales sin distinguir mayúsculas ni espacios al borde. Las tildes sí cuentan. Hace falta porque un producto puede tener «Negro» en una talla y «negro» en otra.
+- `PhotoRef` pasa a llevar `mediaId` y `color`. `Product.setPhotos` busca cada color entre sus variantes (primero idéntico, después el mismo color), guarda la escritura de la variante y, si no está, lanza `FieldValidationError` en `photos.<posición>.color` con «Ese color no es de este producto». `Product.changeVariant` pasa las fotos al color nuevo cuando ninguna variante conserva el anterior.
+- **Contrato.** `PUT /catalog/products/:id/photos` recibe `{ photos: [{ mediaId, color? }] }` y el producto responde `photos: [{ mediaId, color }]`. La forma anterior da 400: solo la usan el panel, `scripts/lib/seed-photos.mjs` y el script privado, que cambian a la vez.
+- **Qué foto se elige para un color:** 1) la primera publicada del mismo color; 2) la primera sin color; 3) la primera publicada.
+- **Dónde vive esa regla.** En la API, `photoForColor` en `orders/application/support/photo-for-color.ts`: `SqlLineDescriptions` trae las fotos publicadas de cada producto en orden y elige con ella, igual que el falso. En la tienda, que es otro proyecto, `photoForColor` en `apps/shop/src/lib/color-photo.ts`, para el carrito. Las dos pruebas usan la misma tabla de casos:
+
+| Fotos en orden | Color pedido | Elegida |
+|---|---|---|
+| Negro, Beige | beige | 2.ª |
+| Negro, Beige, Beige | Beige | 2.ª |
+| Negro, sin color | Rojo | 2.ª |
+| Negro, Beige | Rojo | 1.ª |
+| Café, Cafe | Cafe | 2.ª |
+| Negro, sin color | ninguno | 2.ª |
+| ninguna | Negro | ninguna |
+
+- **Galería:** si ninguna foto tiene el color elegido, no se mueve (D13); no usa los pasos 2 y 3.
+- **Listado filtrado por color:** la primera foto con `colorFamily(foto.color)` entre las familias pedidas; si no hay, la principal.
 
 ### D13. La galería se mueve, no se vuelve a pintar
 
-El servidor pone primero las fotos del color de la URL; eso basta sin JavaScript. Con JavaScript, `picker.ts` avisa el color elegido con un evento `color-chosen` y `gallery.ts` va a la primera foto con ese `data-color`. No se reemplaza el HTML de la galería: no parpadea ni vuelve a cargar imágenes.
+El servidor pone primero las fotos del color de la URL (`colorFirst`, en `color-photo.ts`); eso basta sin JavaScript. Con JavaScript, `picker.ts` emite `color-chosen` en `document`, con el color en `detail`, y `gallery.ts` va a la primera foto con ese `data-color`. El texto de la posición lleva el color en minúsculas, como el mensaje de WhatsApp.
+
+**Alternativa.** Reemplazar el HTML de la galería con cada color: parpadea y vuelve a cargar imágenes.
 
 ### D14. La tarjeta no cambia de precio
 
@@ -177,20 +267,25 @@ La tarjeta sigue abriendo la variante más barata. Solo cuando varias cuestan lo
 
 ## Risks / Trade-offs
 
-- [El proxy junta o comprime los avisos y llegan tarde] → `no-transform` y una prueba con el stack de producción real. Si aun así fallara, la página lee cada 10 s.
-- [Conexiones que no se sueltan ocupan el límite] → pruebas de que cerrar la pestaña libera el lugar en la tienda y en la API; la señal de vida descubre las muertas.
-- [Una conexión más a PostgreSQL por cada API] → es una sola, sin importar cuántas páginas haya.
-- [Alguien abre muchas conexiones para dejar a otras sin lugar] → el tope por pedido obliga a crear 50 pedidos para llenar el total, y crear pedidos ya tiene límite. Las que no entran siguen leyendo cada 10 s.
+- [Un proxy junta los avisos y llegan tarde] → Caddy deja de comprimir esa ruta y se prueba con el stack de producción real. La demo, con Traefik, se comprueba al publicarla. Si fallara, la página lee cada 10 s.
+- [La API se cae entre guardar y avisar] → la conexión también se corta, y al volver la página lee el pedido.
+- [Alguien junta pedidos propios para llenar las conexiones] → tope de 20 por IP y vida de 30 minutos. Las que no entran leen cada 10 s.
 - [Quien tiene el enlace ve el pedido] → ya es así; la vista no lleva nombre, teléfono ni dirección, y la política de privacidad ahora lo dice.
-- [Alguien con el enlace agrega el pedido a su cuenta antes que la dueña] → el enlace solo se le manda a la tienda, la cuenta no ve datos personales y el pedido sigue abriendo por su enlace.
+- [Otra persona con el enlace agrega el pedido a su cuenta] → lo aceptó el dueño: la clienta lo sigue viendo por su enlace y no hay función para devolverlo. Un caso real se corrige a mano en la base.
+- [En un teléfono compartido, quien entra a su cuenta se lleva los pedidos sin cuenta de ese navegador] → lo aceptó el dueño: el reclamo corre en cada entrada. «Cerrar sesión» olvida los pedidos y `/privacidad` lo explica.
+- [El código de enlace quedaría en un registro de accesos] → hoy ni Caddy ni la tienda guardan uno. Si se activa, debe recortar `/pedido/…`.
 - [Las fotos quedan sin color hasta que se cargue el dato] → sin color todo se ve como hoy.
-- [Un pedido de un color sin foto muestra la de otro] → es lo de hoy; el color va escrito al lado.
 
 ## Migration Plan
 
-1. `1795500000001-AddOrderLinkCode`: agrega la columna, da un código al azar a cada pedido (generado en la migración, que no importa código del proyecto), y la vuelve obligatoria y única con un CHECK de formato.
-2. `1795500000002-AddPhotoColor`: agrega `color`, nulo, con un CHECK que impide el texto vacío.
-3. Las dos corren solas al arrancar la API, como las demás. API, tienda y panel se publican juntos.
-4. Después de publicar, el script privado carga el color de las fotos: primero en el stack local; en la demo, cuando el dueño lo diga, porque pide su contraseña.
+1. `1795500000001-AddOrderLinkCode`: agrega la columna nula; da a cada pedido un código con `randomBytes` de `node:crypto`, en tandas, sin importar código del proyecto; la vuelve obligatoria; y suma `UQ_orders_link_code` y `CK_orders_link_code CHECK (link_code ~ '^[0-9A-HJKMNP-TV-Z]{10}$')`.
+2. `1795500000002-AddPhotoColor`: agrega `color`, nulo, con `CK_product_photos_color CHECK (color <> '')`.
+3. API, tienda y panel se publican juntos. En la demo, las migraciones corren al arrancar la API; en producción, en un paso aparte de `deploy/install.sh`.
+4. Entre la migración y el arranque de la API nueva, una API anterior que siga atendiendo no puede crear pedidos: la clienta ve «No pudimos confirmar tu pedido» y reintenta con la misma clave. Se acepta: son segundos, y producción todavía no recibe clientas.
+5. Después de publicar, el script privado carga el color de las fotos: primero en el stack local; en la demo, cuando el dueño lo diga, porque pide su contraseña.
 
 **Volver atrás:** las dos migraciones tienen `down`. Se pierden los códigos de enlace (los enlaces cortos ya mandados dejan de abrir; los de id siguen) y los colores de las fotos.
+
+## Open Questions
+
+- **Cierre de la API en Docker.** `main.ts` no llama a `enableShutdownHooks()` y, como proceso principal del contenedor, no atiende la orden de parar: Docker la corta a los 10 s. Es anterior a este change y no lo frena: la página se reconecta sola. Se decide aparte.

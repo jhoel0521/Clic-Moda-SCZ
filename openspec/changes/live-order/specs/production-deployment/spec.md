@@ -12,3 +12,7 @@ En producción y en la demo, los avisos en vivo de `/pedido/<id>` SHALL llegar a
 #### Scenario: Quiet connection through the proxy
 - **WHEN** la conexión pasa 5 minutos sin cambios
 - **THEN** sigue abierta y recibiendo señales de vida
+
+#### Scenario: Page closed behind the proxy
+- **WHEN** hay 10 páginas mirando un pedido por HTTPS, se cierra una pestaña y se abre otra
+- **THEN** la nueva recibe los avisos en vivo

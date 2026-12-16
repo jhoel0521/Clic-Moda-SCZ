@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Order lines are described
-La descripción de una línea SHALL traer, por su variante, el nombre del producto, su `slug`, la talla, el color y una foto con su id y su revisión, o null. La foto MUST ser la primera publicada de ese color; si no hay, la primera sin color; si tampoco, la primera publicada. MUST describir también variantes y productos inactivos, porque un pedido viejo sigue mostrándose.
+La descripción de una línea SHALL traer, por su variante, el nombre del producto, su `slug`, la talla, el color y una foto con su id y su revisión, o null. La foto MUST ser la primera publicada de ese color, sin distinguir mayúsculas; si no hay, la primera sin color; si tampoco, la primera publicada. MUST describir también variantes y productos inactivos, porque un pedido viejo sigue mostrándose.
 
 #### Scenario: First photo was deleted
 - **WHEN** el producto tiene fotos sin color en las posiciones 0 y 1 y la imagen de la posición 0 se borró

@@ -7,7 +7,7 @@ Avisar en segundos a una página abierta que algo cambió, sin recargar y sin ma
 ## ADDED Requirements
 
 ### Requirement: A visible change is announced without its data
-Cuando cambia lo que la clienta ve de su pedido (el estado, el paso de entrega o la modalidad), el sistema SHALL avisar en 2 segundos o menos a cada página que lo está mirando. El aviso MUST decir solo que hubo un cambio: sin código, estado, montos ni datos de personas. Un cambio que no se guardó o que la clienta no ve MUST NOT avisarse.
+Cuando cambia el estado, el paso de entrega o la modalidad de un pedido, la API SHALL avisar en 2 segundos o menos a cada página que lo está mirando. El aviso MUST decir solo que hubo un cambio: sin código del pedido, código de enlace, id, estado, montos ni datos de personas. Un cambio que no se guardó, o que no toca ninguno de esos tres datos, MUST NOT avisarse.
 
 #### Scenario: Order marked prepared
 - **WHEN** una página mira un pedido `PAID` y Despacho lo marca «preparado»
@@ -15,7 +15,7 @@ Cuando cambia lo que la clienta ve de su pedido (el estado, el paso de entrega o
 
 #### Scenario: Content of the notice
 - **WHEN** se lee todo lo que llega por la conexión mientras un pedido pasa de `RESERVED` a `PAID` y a entregado
-- **THEN** no aparece su código, su id, su estado, su total, un nombre ni un teléfono
+- **THEN** no aparece su código del pedido, su código de enlace, su id, su estado, su total, un nombre ni un teléfono
 
 #### Scenario: Change that was not saved
 - **WHEN** marcar «entregado» falla y el pedido queda como estaba
@@ -24,6 +24,10 @@ Cuando cambia lo que la clienta ve de su pedido (el estado, el paso de entrega o
 #### Scenario: Reconciliation without changes
 - **WHEN** la revisión periódica lee un pedido apartado y no cambia nada
 - **THEN** la página no recibe ningún aviso
+
+#### Scenario: Two changes at once
+- **WHEN** dos personas del equipo cambian a la vez el paso y la modalidad de un mismo pedido
+- **THEN** la página recibe un aviso después de cada cambio guardado, y al leer el pedido tras el último ve los dos
 
 #### Scenario: Change of another order
 - **WHEN** una página mira un pedido y cambia otro
@@ -41,7 +45,7 @@ Cuando cambia lo que la clienta ve de su pedido (el estado, el paso de entrega o
 - **THEN** las tres respuestas son 404 `ORDER_NOT_FOUND`
 
 ### Requirement: The connection tells that it is alive
-Al abrirse, la conexión SHALL mandar una señal `ready` solo cuando ya puede recibir cambios, y después una señal de vida cada 25 segundos o menos, para que la página distinga «no hubo cambios» de «se cortó».
+La conexión SHALL mandar primero una señal `ready`, solo cuando ya puede recibir cambios, y después una señal de vida cada 25 segundos o menos, para que la página distinga «no hubo cambios» de «se cortó».
 
 #### Scenario: Change right after opening
 - **WHEN** un pedido cambia justo después de que la página recibe `ready`
@@ -51,35 +55,32 @@ Al abrirse, la conexión SHALL mandar una señal `ready` solo cuando ya puede re
 - **WHEN** pasan 60 segundos sin cambios
 - **THEN** la página recibió al menos dos señales de vida y ningún aviso de cambio
 
-### Requirement: Changes missed during a cut are recovered
-Si el servidor pierde la fuente de los avisos, SHALL volver a conectarse solo y, al lograrlo, MUST avisar un cambio a todas las páginas abiertas, porque pudo perderse alguno. Mientras no pueda recibir cambios, una conexión nueva MUST responder 503 y no quedar abierta sin avisos.
+### Requirement: A new connection recovers what was missed
+Una conexión SHALL durar como máximo 30 minutos, y puede cortarse antes. La página MUST volver a conectarse sola y MUST leer el pedido al recibir `ready`, para no perder lo que cambió mientras no estaba conectada.
 
-#### Scenario: Source lost and recovered
-- **WHEN** se corta la conexión de avisos con la base, un pedido cambia y la conexión vuelve
-- **THEN** la página que lo miraba recibe un aviso sin volver a abrirse
+#### Scenario: API back after a restart
+- **WHEN** la API se reinicia con la página de un pedido abierta y el pedido cambia mientras la página está sin conexión
+- **THEN** la página muestra el cambio sin que la clienta recargue
 
-#### Scenario: Source unavailable on opening
-- **WHEN** se abre la ruta y la base no acepta la conexión de avisos
-- **THEN** la respuesta es 503
+#### Scenario: Connection reaches its age limit
+- **WHEN** una conexión cumple 30 minutos
+- **THEN** la API la cierra, su lugar queda libre y la página abre otra sola
 
 ### Requirement: Open connections are limited
-El sistema SHALL admitir como máximo 10 conexiones abiertas por pedido y 500 en total; las que pasan MUST responder 503 sin afectar a las abiertas. Abrir una conexión MUST contar en el límite de lecturas por IP de la clienta, y cerrar la página MUST liberar su lugar.
+La API SHALL admitir como máximo 10 conexiones abiertas por pedido, 20 por IP de la clienta y 500 en total; las que pasan MUST responder 503 `LIVE_LIMIT_REACHED` sin afectar a las abiertas. Abrir conexiones MUST tener su propio límite de 120 por IP en 60 segundos (429), aparte del de leer el pedido. Cerrar la página MUST liberar su lugar.
 
 #### Scenario: Too many pages of one order
 - **WHEN** hay 10 conexiones abiertas de un pedido y se abre otra
 - **THEN** la nueva recibe 503, las 10 siguen recibiendo avisos y otro pedido se puede mirar
 
+#### Scenario: Too many pages from one network
+- **WHEN** una IP tiene 20 conexiones abiertas de varios pedidos y abre otra
+- **THEN** la nueva recibe 503 y desde otra IP se puede abrir
+
 #### Scenario: Page closed
 - **WHEN** hay 10 conexiones de un pedido, una se cierra y se abre otra
 - **THEN** la nueva se acepta
 
-### Requirement: Open pages do not delay an orderly close
-Cuando la API se cierra de forma ordenada, SHALL cerrar antes las conexiones de avisos, y las páginas abiertas MUST NOT alargar ese cierre más de 2 segundos. Cada página MUST poder volver a conectarse sola cuando la API vuelve.
-
-#### Scenario: Close with open pages
-- **WHEN** se cierra la API de forma ordenada con 3 páginas mirando pedidos
-- **THEN** las 3 conexiones se cierran y el cierre termina en 2 segundos o menos
-
-#### Scenario: API back after a restart
-- **WHEN** la API se reinicia con la página de un pedido abierta y el pedido cambia después
-- **THEN** la página muestra el cambio sin que la clienta recargue
+#### Scenario: Too many openings from one IP
+- **WHEN** una IP abre y cierra la ruta 121 veces dentro de 60 segundos
+- **THEN** la apertura 121 recibe 429, y leer el pedido desde esa IP sigue respondiendo 200

@@ -39,3 +39,14 @@ La respuesta pública de un pedido SHALL llevar solo `id`, `code`, `linkCode`, `
 #### Scenario: Staff order by link code
 - **WHEN** alguien pide la vista pública con el código de enlace de un pedido `STAFF`
 - **THEN** recibe 404 `ORDER_NOT_FOUND`
+
+### Requirement: Reading a web order has its own limit per IP
+`GET /public/orders/:id` SHALL admitir como máximo 120 lecturas por IP de la clienta en 60 s; las que pasan el límite MUST responder 429. Una lectura sin IP de la clienta MUST NOT contarse. Este cupo MUST NOT compartirse con el de crear pedidos ni con el de abrir los avisos en vivo. Las direcciones IPv6 de una misma subred /64 MUST contarse como una sola IP.
+
+#### Scenario: Too many reads from one IP
+- **WHEN** una misma IP pide 121 veces la vista pública dentro de 60 s
+- **THEN** la lectura 121 recibe 429
+
+#### Scenario: IPv6 addresses of one network
+- **WHEN** se pide 121 veces la vista pública dentro de 60 s desde dos direcciones IPv6 de la misma subred /64
+- **THEN** la lectura 121 recibe 429

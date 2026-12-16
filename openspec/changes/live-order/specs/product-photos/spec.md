@@ -17,6 +17,14 @@ Cada foto de un producto SHALL poder llevar uno de los colores de sus variantes,
 - **WHEN** se lee un producto cuyas fotos se guardaron antes de existir el color
 - **THEN** todas vienen sin color y en su mismo orden
 
+#### Scenario: Color in other case
+- **WHEN** el Gerente guarda una foto con «beige» y la variante dice «Beige»
+- **THEN** la foto queda con «Beige»
+
+#### Scenario: Old request shape
+- **WHEN** se guardan las fotos con la forma anterior, `mediaIds`
+- **THEN** recibe 400 y las fotos no cambian
+
 ### Requirement: A photo keeps up with a renamed color
 Si al cambiar el color de una variante ninguna otra queda con el color anterior, las fotos de ese color SHALL pasar al color nuevo, o quedar sin color si la variante quedó sin él. Mientras otra variante conserve el color anterior, las fotos MUST NOT cambiar.
 

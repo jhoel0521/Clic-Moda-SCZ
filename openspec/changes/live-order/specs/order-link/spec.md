@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Dar a cada pedido un enlace corto que nadie puede adivinar, para mandarlo por WhatsApp y seguir el pedido sin cuenta, separado del código legible `A-0012`, que sí se puede adivinar.
+Dar a cada pedido un enlace corto que nadie puede adivinar, para mandarlo por WhatsApp y seguir el pedido sin cuenta, separado del código del pedido (`A-0012`), que sí se puede adivinar.
 
 ## ADDED Requirements
 
