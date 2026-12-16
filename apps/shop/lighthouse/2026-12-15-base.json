@@ -1,0 +1,110 @@
+{
+  "fecha": "2026-12-15",
+  "base": "http://localhost:10012",
+  "puerta": false,
+  "pages": {
+    "/catalogo": {
+      "performance": 100,
+      "accessibility": 98,
+      "seo": 100,
+      "lcp": 1.45,
+      "cls": 0,
+      "bfcache": true,
+      "runs": [
+        {
+          "performance": 100,
+          "accessibility": 98,
+          "seo": 100,
+          "lcp": 1.47,
+          "cls": 0,
+          "bfcache": 1
+        },
+        {
+          "performance": 100,
+          "accessibility": 98,
+          "seo": 100,
+          "lcp": 1.45,
+          "cls": 0,
+          "bfcache": 1
+        },
+        {
+          "performance": 100,
+          "accessibility": 98,
+          "seo": 100,
+          "lcp": 1.45,
+          "cls": 0,
+          "bfcache": 1
+        }
+      ]
+    },
+    "/p/stiletto-luna": {
+      "performance": 100,
+      "accessibility": 100,
+      "seo": 100,
+      "lcp": 1.6,
+      "cls": 0,
+      "bfcache": true,
+      "runs": [
+        {
+          "performance": 100,
+          "accessibility": 100,
+          "seo": 100,
+          "lcp": 1.6,
+          "cls": 0,
+          "bfcache": 1
+        },
+        {
+          "performance": 100,
+          "accessibility": 100,
+          "seo": 100,
+          "lcp": 1.6,
+          "cls": 0,
+          "bfcache": 1
+        },
+        {
+          "performance": 100,
+          "accessibility": 100,
+          "seo": 100,
+          "lcp": 1.59,
+          "cls": 0,
+          "bfcache": 1
+        }
+      ]
+    },
+    "/": {
+      "performance": 100,
+      "accessibility": 100,
+      "seo": 100,
+      "lcp": 1.44,
+      "cls": 0,
+      "bfcache": true,
+      "runs": [
+        {
+          "performance": 100,
+          "accessibility": 100,
+          "seo": 100,
+          "lcp": 1.44,
+          "cls": 0,
+          "bfcache": 1
+        },
+        {
+          "performance": 100,
+          "accessibility": 100,
+          "seo": 100,
+          "lcp": 1.44,
+          "cls": 0,
+          "bfcache": 1
+        },
+        {
+          "performance": 100,
+          "accessibility": 100,
+          "seo": 100,
+          "lcp": 1.45,
+          "cls": 0,
+          "bfcache": 1
+        }
+      ]
+    }
+  },
+  "failures": []
+}
