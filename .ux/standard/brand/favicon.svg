@@ -1,6 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Vera Shoes">
 <title>Vera Shoes</title>
-<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e63f6e"/><stop offset="1" stop-color="#c7305a"/></linearGradient></defs>
-<rect width="64" height="64" rx="14" fill="url(#g)"/>
+<rect width="64" height="64" rx="14" fill="#c7305a"/>
 <g transform="translate(3.16 7.50) scale(0.056)" fill="none" stroke="#ffffff" stroke-width="96" stroke-linecap="round" stroke-linejoin="round"><path d="M198 760 L160 760 L160 700 C160 560 150 460 118 375 C95 315 90 290 98 240 C110 180 150 120 203 85 L340 230 C400 300 440 380 500 470 C560 560 610 590 704 548 L880 630 C930 655 945 715 900 725 C820 742 700 758 620 758 C540 758 510 740 465 700"/></g>
 </svg>
