@@ -24,6 +24,7 @@ const variant = (
 ): PublishedVariant => ({ sku, size, color, price: Money.ofDecimal(price), available });
 
 const product = (slug: string, over: Partial<PublishedProduct> = {}): PublishedProduct => ({
+  id: id(900),
   slug,
   name: `Bota ${slug}`,
   description: 'Cuero',
@@ -48,6 +49,10 @@ class StubReader implements PublicCatalogReader {
 
   findBySlug(slug: string) {
     return Promise.resolve(this.items.find((item) => item.slug === slug) ?? null);
+  }
+
+  listByIds(ids: readonly string[]) {
+    return Promise.resolve(this.items.filter((item) => ids.includes(item.id)));
   }
 
   filters() {

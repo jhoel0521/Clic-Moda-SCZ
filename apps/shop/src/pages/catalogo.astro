@@ -1,7 +1,7 @@
 ---
+import CatalogChunk from '../components/CatalogChunk.astro';
 import CatalogFilters from '../components/CatalogFilters.astro';
-import Pagination from '../components/Pagination.astro';
-import ProductCard from '../components/ProductCard.astro';
+import CatalogMore from '../components/CatalogMore.astro';
 import StoreLayout from '../layouts/StoreLayout.astro';
 import { CatalogUnavailableError, catalog, type CatalogPage, type Filters } from '../lib/catalog';
 import {
@@ -27,8 +27,8 @@ try {
 const pages = result ? totalPages(result.total, result.pageSize) : 1;
 const chips = result && filters ? activeChips(state, filters) : [];
 const prevHref = state.page > 1 ? catalogHref(withFilter(state, { page: state.page - 1 })) : null;
-const nextHref =
-  state.page < pages ? catalogHref(withFilter(state, { page: state.page + 1 })) : null;
+const nextState = state.page < pages ? withFilter(state, { page: state.page + 1 }) : null;
+const nextHref = nextState ? catalogHref(nextState) : null;
 // La dirección canónica ignora los filtros (son vistas del mismo catálogo) y conserva solo la página.
 const path = state.page > 1 ? `/catalogo?pagina=${state.page}` : '/catalogo';
 ---
@@ -60,9 +60,18 @@ const path = state.page > 1 ? `/catalogo?pagina=${state.page}` : '/catalogo';
         <CatalogFilters state={state} filters={filters} active={chips.length} />
       </div>
       <section aria-label="Productos">
-        <p class="text-sm text-muted" role="status">
+        <p id="catalogo" class="scroll-mt-20 text-sm text-muted">
           {result.total === 1 ? '1 producto' : `${result.total} productos`}
         </p>
+        {prevHref && state.page > 1 && (
+          <a
+            href={prevHref}
+            data-earlier
+            class="mt-2 inline-flex min-h-12 items-center font-semibold text-brand-dark underline"
+          >
+            Ver modelos anteriores
+          </a>
+        )}
         {chips.length > 0 && (
           <ul class="mt-2 flex flex-wrap gap-2" aria-label="Filtros activos">
             {chips.map((chip) => (
@@ -90,13 +99,24 @@ const path = state.page > 1 ? `/catalogo?pagina=${state.page}` : '/catalogo';
             </a>
           </div>
         ) : (
-          <ul class="mt-4 grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 lg:grid-cols-3">
-            {result.items.map((product, index) => (
-              <ProductCard product={product} priority={index < 2} />
-            ))}
-          </ul>
+          <>
+            <div class="mt-4">
+              <CatalogChunk
+                items={result.items}
+                total={result.total}
+                next={nextState}
+                first={true}
+              />
+            </div>
+            <CatalogMore
+              page={state.page}
+              pages={pages}
+              prevHref={prevHref}
+              nextHref={nextHref}
+              filtered={chips.length > 0}
+            />
+          </>
         )}
-        <Pagination page={state.page} pages={pages} prevHref={prevHref} nextHref={nextHref} />
       </section>
     </div>
   )}

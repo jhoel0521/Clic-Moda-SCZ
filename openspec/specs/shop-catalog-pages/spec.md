@@ -6,19 +6,23 @@ Define las páginas públicas de la tienda (listado con filtros, detalle con fot
 ## Requirements
 
 ### Requirement: The shop lists products with filters
-La tienda SHALL mostrar en `/catalogo` los productos publicados en tarjetas con foto principal, nombre, precio (con "Desde" si las tallas o colores cuestan distinto) y aviso de disponibilidad, con filtros por categoria, talla, solo disponibles y orden, y paginacion. MUST funcionar sin JavaScript (los filtros son enlaces y un formulario GET) y conservar los filtros en la URL.
+La tienda SHALL mostrar en `/catalogo` los productos publicados en tarjetas con foto principal, nombre, precio (con «Desde» si las tallas o colores cuestan distinto) y aviso de disponibilidad, en masonry, con filtros por categoría, talla, solo disponibles y orden, y paginación por enlaces de 24 en 24. MUST funcionar sin JavaScript (los filtros son enlaces y un formulario GET) y conservar los filtros en la URL.
 
 #### Scenario: Shareable filters
-- **WHEN** el visitante filtra por categoria y talla
+- **WHEN** el visitante filtra por categoría y talla
 - **THEN** la URL contiene esos filtros y al abrirla otra persona ve el mismo resultado
 
 #### Scenario: No results
-- **WHEN** ningun producto cumple los filtros
+- **WHEN** ningún producto cumple los filtros
 - **THEN** la tienda lo dice con un mensaje claro y ofrece quitar los filtros
 
 #### Scenario: API unavailable
 - **WHEN** la API no responde
-- **THEN** la tienda muestra un mensaje de reintento y no una pagina rota
+- **THEN** la tienda muestra un mensaje de reintento y no una página rota
+
+#### Scenario: Page size
+- **WHEN** se abre `/catalogo` con 30 productos publicados
+- **THEN** la página muestra 24 tarjetas y un enlace «Siguiente» a `/catalogo?pagina=2`
 
 ### Requirement: A product page shows photos, sizes and price
 La tienda SHALL mostrar en `/p/<slug>` la galeria de fotos (la principal primero), el nombre, la descripcion, el precio en bolivianos de la variante elegida, el selector de talla y color con su disponibilidad y las tallas agotadas deshabilitadas. MUST responder 404 si el producto no esta publicado.
@@ -73,11 +77,15 @@ La tienda SHALL ofrecer en la galeria botones "Foto anterior" y "Foto siguiente"
 - **THEN** cambia de foto con los botones o las miniaturas
 
 ### Requirement: Availability and prices use clear words
-La tienda SHALL mostrar "Ultimas unidades" para `low` y "Agotada" para `out`, siempre con texto o icono ademas del color, y los precios como "Bs 349,90" con formato de Bolivia. MUST incluir en el pie una linea que diga que no se guardan datos personales.
+La tienda SHALL mostrar "Ultimas unidades" para `low` y "Agotada" para `out`, siempre con texto o icono ademas del color, y los precios como "Bs 349,90" con formato de Bolivia. MUST incluir en el pie un texto que diga que el nombre y el WhatsApp se usan para atender el pedido.
 
 #### Scenario: Low stock wording
 - **WHEN** una talla tiene `low`
 - **THEN** se lee "Ultimas unidades" y no se muestra ninguna cantidad
+
+#### Scenario: Footer data line
+- **WHEN** el visitante mira el pie de cualquier pagina
+- **THEN** lee "Usamos tu nombre y tu WhatsApp para atender tu pedido" y ya no lee "No guardamos datos personales."
 
 ### Requirement: The fixed bar never hides focus
 La tienda SHALL dejar en el detalle un margen inferior igual a la altura de la barra fija y un `scroll-padding-bottom` equivalente para que el elemento enfocado nunca quede detras de ella, y el ancla "Elige tu talla" MUST llevar el foco al selector.
@@ -109,11 +117,15 @@ La tienda SHALL emitir para cada producto, en el HTML del servidor, titulo, desc
 - **THEN** la descripcion de busqueda se arma con su nombre, categoria y precio
 
 ### Requirement: The shop publishes a sitemap and robots file
-La tienda SHALL publicar `/sitemap.xml` con la portada, el catalogo, contacto y cada producto publicado (con su fecha de actualizacion) y `/robots.txt` que lo referencia con la URL absoluta del sitio.
+La tienda SHALL publicar `/sitemap.xml` con la portada, el catalogo, contacto y cada producto publicado (con su fecha de actualizacion) y `/robots.txt` que lo referencia con la URL absoluta del sitio y MUST excluir `/carrito`, `/pedido/` y `/cuenta`. El sitemap MUST NOT incluir esas paginas.
 
 #### Scenario: Sitemap content
 - **WHEN** un rastreador pide `/sitemap.xml`
 - **THEN** recibe una entrada por cada producto publicado y ninguna de uno inactivo
+
+#### Scenario: Private pages excluded
+- **WHEN** un rastreador pide `/robots.txt`
+- **THEN** recibe `Disallow: /carrito`, `Disallow: /pedido/` y `Disallow: /cuenta` ademas del enlace al sitemap
 
 ### Requirement: Browsing is fast and comfortable on a phone
 La tienda SHALL poder usarse con una mano en 360 px sin desplazamiento horizontal, con objetivos tactiles de al menos 44 px, texto de al menos 16 px en campos y contraste AA, usando los colores de la marca configurada.
@@ -124,14 +136,14 @@ La tienda SHALL poder usarse con una mano en 360 px sin desplazamiento horizonta
 
 #### Scenario: Call to action always reachable on a phone
 - **WHEN** el visitante esta en el detalle en un telefono
-- **THEN** una barra fija de una sola fila, encima de la barra de navegacion inferior, muestra el precio con su nota y el boton de consulta (o "Elige tu talla", que lleva al selector) sin tapar el contenido
+- **THEN** una barra fija de una sola fila, encima de la barra de navegacion inferior, muestra el precio con su nota y el boton "Agregar al carrito" (o "Elige tu talla", que lleva al selector, o "Preguntar cuándo vuelve" si todo esta agotado) sin tapar el contenido
 
 ### Requirement: Navigation reaches the catalog
-La tienda SHALL enlazar el catalogo desde la cabecera, el pie y la portada, y la portada MUST mostrar los productos mas nuevos.
+La tienda SHALL enlazar el catálogo desde la cabecera, el pie y la portada, y la portada MUST mostrar los productos más nuevos dentro de su bento.
 
 #### Scenario: Home
 - **WHEN** el visitante abre la portada
-- **THEN** ve los productos mas nuevos y un enlace a todo el catalogo
+- **THEN** ve los productos más nuevos y un enlace a todo el catálogo
 
 ### Requirement: The price always says what it applies to
 La tienda SHALL mostrar el precio junto a una nota que diga a que aplica, aunque todas las variantes cuesten lo mismo. MUST mostrar el precio de cada opcion cuando los precios difieren, repetirlo en la barra fija del telefono e incluir en el mensaje de WhatsApp el de la variante elegida; los datos estructurados SHALL llevar el de cada variante.
@@ -178,12 +190,12 @@ Con JavaScript, la tienda SHALL aplicar la talla o el color elegidos sin recarga
 La tienda SHALL cumplir Fitts en un telefono: todo control mide al menos 44x44 px, con 8 px entre vecinos y 16 px entre acciones opuestas, y la navegacion principal y la accion principal estan en el tercio inferior.
 
 #### Scenario: Every control is large enough
-- **WHEN** se mide cada enlace y boton de las pantallas de inicio, catalogo, producto y contacto a 390 px
+- **WHEN** se mide cada enlace y boton de las pantallas de inicio, catalogo, producto, contacto, carrito y pedido a 390 px
 - **THEN** ninguno mide menos de 44 px de alto ni esta a menos de 8 px de otro
 
 #### Scenario: Primary actions within reach
 - **WHEN** el visitante esta en cualquier pantalla en un telefono
-- **THEN** la barra de 4 pestanas esta abajo y, en el producto, la barra de consulta va encima de ella
+- **THEN** la barra de 5 pestanas (Inicio, Catalogo, Carrito, Contacto y WhatsApp) esta abajo y, en el producto, la barra de la accion principal va encima de ella
 
 ### Requirement: Each screen offers few options and one primary action
 La tienda SHALL cumplir Hick: como maximo 7 opciones principales visibles por nivel (cabecera, barra inferior, filtros, tarjetas) y una sola accion principal dominante por vista.
@@ -193,8 +205,58 @@ La tienda SHALL cumplir Hick: como maximo 7 opciones principales visibles por ni
 - **THEN** ningun nivel pasa de 7 y cada tarjeta ofrece una sola accion
 
 ### Requirement: The flow explains how it ends
-La tienda SHALL decir, en el detalle del producto y para todos los anchos, que ocurre al consultar: se abre el chat de WhatsApp con el mensaje listo, el equipo responde ahi y coordinan el pago y la entrega a domicilio o el recojo (cierre del flujo, apogeo y final).
+La tienda SHALL decir, en el detalle del producto y para todos los anchos, que ocurre al pedir: la clienta agrega al carrito, confirma el pedido con su nombre y su WhatsApp, sus pares quedan apartados un tiempo, paga por WhatsApp con el mensaje listo y coordinan la entrega a domicilio o el recojo (cierre del flujo, apogeo y final). Sin reglas de compra, la explicacion MUST omitir el tiempo del apartado.
 
 #### Scenario: Phone product page
 - **WHEN** el visitante esta en el detalle en un telefono y hay un numero de WhatsApp valido
-- **THEN** ve la explicacion de lo que ocurre al consultar, sin depender del ancho de pantalla
+- **THEN** ve la explicacion de lo que ocurre al pedir, sin depender del ancho de pantalla
+
+#### Scenario: Hold time from the rules
+- **WHEN** las reglas de compra dicen `holdSeconds` 1800
+- **THEN** la explicacion dice que los pares quedan apartados 30 minutos
+
+#### Scenario: Rules unavailable on the product page
+- **WHEN** las reglas de compra no se pueden leer
+- **THEN** la explicacion dice lo que ocurre al pedir sin nombrar un tiempo
+
+### Requirement: The product page's primary action adds to the cart
+En el detalle, la accion principal SHALL ser "Agregar al carrito" con la variante elegida, y "Consultar por WhatsApp" MUST quedar como accion secundaria, menos destacada. Sin talla elegida, la accion principal es "Elige tu talla" y el enlace de consulta no se muestra. Si todo el producto esta agotado, MUST NOT ofrecerse agregar y la accion principal es "Preguntar cuándo vuelve". Al cambiar la eleccion sin recargar, el formulario de agregar MUST tomar la variante nueva.
+
+#### Scenario: Size chosen
+- **WHEN** el visitante abre `/p/sandalia-mia?talla=37&color=Beige` con esa variante disponible
+- **THEN** ve "Agregar al carrito" como boton principal y "Consultar por WhatsApp" como enlace secundario
+
+#### Scenario: Everything sold out
+- **WHEN** todas las tallas del producto estan agotadas
+- **THEN** no hay boton de agregar y el boton principal es "Preguntar cuándo vuelve"
+
+#### Scenario: The cart form follows the choice
+- **WHEN** el visitante con JavaScript cambia de la talla 37 a la 38 sin recargar y toca "Agregar al carrito"
+- **THEN** se agrega el SKU de la talla 38
+
+#### Scenario: No size chosen yet
+- **WHEN** el visitante abre `/p/sandalia-mia` sin talla elegida
+- **THEN** el boton principal es "Elige tu talla", que lleva al selector, y no se muestra el enlace de consulta
+
+### Requirement: The product page saves the product to the list
+El detalle SHALL ofrecer «Guardar en mi lista», o «Quitar de mi lista» si ya está guardado, como formulario `POST` con el mismo estilo secundario que «Consultar por WhatsApp». Sin sesión, MUST llevar a `/cuenta/entrar?volver=/p/<slug>` sin guardar nada. El detalle MUST preguntar a la API solo con la cookie de sesión y, con ella, responder `Cache-Control: private, no-store`.
+
+#### Scenario: Save with a session
+- **WHEN** una clienta con sesión toca «Guardar en mi lista» en `/p/sandalia-mia`
+- **THEN** vuelve al mismo producto con «Quitar de mi lista» y el producto está en `/cuenta/deseos`
+
+#### Scenario: Save without a session
+- **WHEN** una visita sin sesión toca «Guardar en mi lista» en `/p/sandalia-mia`
+- **THEN** llega a `/cuenta/entrar?volver=/p/sandalia-mia` y, después de entrar, vuelve al producto con «Guardar en mi lista»
+
+#### Scenario: Secondary action
+- **WHEN** el detalle muestra «Agregar al carrito» y «Guardar en mi lista»
+- **THEN** «Agregar al carrito» es el botón principal y «Guardar en mi lista» usa el estilo de «Consultar por WhatsApp»
+
+#### Scenario: Product page with a session
+- **WHEN** se pide `/p/sandalia-mia` con la cookie de sesión
+- **THEN** la respuesta trae `Cache-Control: private, no-store`; sin la cookie, la cabecera es la de siempre
+
+#### Scenario: List full on the product page
+- **WHEN** la API responde 422 al guardar
+- **THEN** el detalle muestra «Tu lista llegó a 100 productos. Quita alguno para guardar otro» junto al botón

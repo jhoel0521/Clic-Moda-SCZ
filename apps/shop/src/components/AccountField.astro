@@ -1,0 +1,65 @@
+---
+interface Props {
+  id: string;
+  name: string;
+  label: string;
+  type?: 'text' | 'email' | 'password' | 'tel';
+  value?: string;
+  autocomplete?: string;
+  inputmode?: 'tel' | 'email' | 'text';
+  maxlength?: number;
+  minlength?: number;
+  required?: boolean;
+  help?: string;
+  error?: string | null;
+}
+
+const {
+  id,
+  name,
+  label,
+  type = 'text',
+  value,
+  autocomplete,
+  inputmode,
+  maxlength,
+  minlength,
+  required = true,
+  help,
+  error,
+} = Astro.props;
+const describedBy = [help ? `${id}-ayuda` : null, error ? `${id}-error` : null].filter(Boolean);
+const spellcheck = type === 'email' || type === 'password' ? 'false' : undefined;
+---
+
+<div class="flex flex-col gap-1.5">
+  <label for={id} class="text-sm font-semibold">
+    {label}
+  </label>
+  <input
+    id={id}
+    name={name}
+    type={type}
+    value={value}
+    autocomplete={autocomplete}
+    inputmode={inputmode}
+    maxlength={maxlength}
+    minlength={minlength}
+    required={required}
+    spellcheck={spellcheck}
+    aria-invalid={error ? 'true' : undefined}
+    aria-describedby={describedBy.length ? describedBy.join(' ') : undefined}
+    class="min-h-12 w-full rounded-xl border border-neutral-500 bg-white px-3 text-base"
+  />
+  {help && (
+    <p id={`${id}-ayuda`} class="text-sm text-muted">
+      {help}
+    </p>
+  )}
+  {error && (
+    <p id={`${id}-error`} class="text-sm font-semibold text-danger">
+      {error}
+    </p>
+  )}
+  <slot />
+</div>

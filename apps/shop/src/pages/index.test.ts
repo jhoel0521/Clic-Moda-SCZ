@@ -5,6 +5,7 @@ import { FALLBACK_SETTINGS, settingsStore, type StoreSettings } from '../lib/set
 import { card, page, stubApi } from '../test/api-stub';
 import Contacto from './contacto.astro';
 import Index from './index.astro';
+import { testLocals, type TestLocals } from '../test/locals';
 
 const LOGO = '0a1b2c3d-0000-4000-8000-000000000001';
 
@@ -30,7 +31,8 @@ const withApi = (over: Partial<StoreSettings> = {}) => {
   stubApi({ settings, list: page([card()]) });
 };
 
-const render = async (page: typeof Index) => (await AstroContainer.create()).renderToString(page);
+const render = async (page: typeof Index, over: Partial<TestLocals> = {}) =>
+  (await AstroContainer.create()).renderToString(page, { locals: testLocals(over) });
 
 beforeEach(() => {
   settingsStore.reset();
@@ -212,3 +214,240 @@ describe('esqueleto de la tienda', () => {
     expect(html).toContain('+591 7123 4567');
   });
 });
+
+const bottomNav = (html: string): string =>
+  html.slice(
+    html.indexOf('aria-label="Navegación inferior"'),
+    html.indexOf('</nav>', html.indexOf('Navegación inferior'))
+  );
+
+describe('carrito en la navegación', () => {
+  it('SC Count in the navigation: cabecera y barra inferior muestran Carrito con un 2', async () => {
+    withApi({ contact: { whatsapp: '59171234567', address: '', pickupHours: '', mapUrl: null } });
+    const html = await render(Index, { cartCount: 2 });
+    expect(html.match(/aria-label="Carrito, 2 pares"/g)).toHaveLength(2);
+    expect(html.match(/rounded-full bg-brand px-1\.5[^>]*>2<\/span>/g)).toHaveLength(2);
+  });
+
+  it('SC One pair in the navigation: el nombre accesible va en singular', async () => {
+    withApi();
+    const html = await render(Index, { cartCount: 1 });
+    expect(html).toContain('aria-label="Carrito, 1 par"');
+    expect(html).not.toContain('Carrito, 1 pares');
+  });
+
+  it('SCP Primary actions within reach: 5 pestañas en su orden', async () => {
+    withApi({ contact: { whatsapp: '59171234567', address: '', pickupHours: '', mapUrl: null } });
+    const tabs = bottomNav(await render(Index));
+    // Con letra grande el rótulo pasa a ser solo para lectores de pantalla (`sr-only`), pero sigue en su lugar.
+    const labels = [...tabs.matchAll(/<span(?: class="[^"]*sr-only")?>([^<]+)<\/span>/g)].map(
+      (m) => m[1]
+    );
+    expect(labels).toEqual(['Inicio', 'Catálogo', 'Carrito', 'Contacto', 'WhatsApp']);
+    expect(tabs.match(/<a /g)).toHaveLength(5);
+  });
+});
+
+describe('cuenta en la cabecera', () => {
+  const headerOf = (html: string): string =>
+    html.slice(html.indexOf('<header'), html.indexOf('</header>'));
+
+  it('SAP Header on a phone: un enlace a /cuenta con nombre «Cuenta», al lado de la lupa', async () => {
+    withApi();
+    const header = headerOf(await render(Index));
+    expect(header).toMatch(
+      /<a[^>]*href="\/cuenta"[^>]*aria-label="Cuenta"|<a[^>]*aria-label="Cuenta"[^>]*href="\/cuenta"/
+    );
+    expect(header).toContain('aria-label="Buscar en el catálogo"');
+    expect(header).toContain('size-11');
+  });
+
+  it('SAP Header on a phone: es igual con o sin sesión', async () => {
+    withApi();
+    const anonymous = headerOf(await render(Index, { signedIn: false }));
+    const signedIn = headerOf(await render(Index, { signedIn: true }));
+    expect(signedIn).toBe(anonymous);
+  });
+
+  it('SAP Header on a phone: la barra inferior sigue con sus 5 pestañas', async () => {
+    withApi({ contact: { whatsapp: '59171234567', address: '', pickupHours: '', mapUrl: null } });
+    const tabs = bottomNav(await render(Index));
+    expect(tabs.match(/<a /g)).toHaveLength(5);
+    expect(tabs).not.toContain('/cuenta');
+  });
+});
+
+// ---- Portada en bento (shop-storefront-v2, D6) ----
+
+const PICKUP = {
+  whatsapp: '59171234567',
+  address: 'Av. Banzer 123',
+  pickupHours: 'Lun a sáb 9 a 18',
+  mapUrl: null,
+};
+const CATEGORIES = [
+  { name: 'Botas', slug: 'botas', count: 9 },
+  { name: 'Tacos', slug: 'tacos', count: 7 },
+  { name: 'Sandalias', slug: 'sandalias', count: 5 },
+  { name: 'Zapatillas', slug: 'zapatillas', count: 3 },
+  { name: 'Pantuflas', slug: 'pantuflas', count: 1 },
+];
+const nine = Array.from({ length: 9 }, (_, i) =>
+  card({
+    slug: `m${i}`,
+    name: `Modelo ${i}`,
+    category: i < 5 ? { name: 'Botas', slug: 'botas' } : { name: 'Tacos', slug: 'tacos' },
+  })
+);
+
+const bento = async (world: Parameters<typeof stubApi>[0] = {}): Promise<string> => {
+  stubApi({
+    settings: { ...FALLBACK_SETTINGS, brandName: 'Verashoe', tagline: 'Calzado', contact: PICKUP },
+    list: page(nine, { pageSize: 24 }),
+    filters: { categories: CATEGORIES, sizes: [] },
+    ...world,
+  });
+  return render(Index);
+};
+
+const mainOf = (html: string): string => html.slice(html.indexOf('<main'), html.indexOf('</main>'));
+
+function homeCases(): void {
+  it('SCP Home: la portada trae 4 novedades, 4 categorías y un enlace a todo el catálogo', async () => {
+    const main = mainOf(await bento());
+
+    expect(main.match(/<h3/g)).toHaveLength(4);
+    expect(main.match(/href="\/catalogo\?categoria=[a-z]+"/g)).toHaveLength(4);
+    expect(main).not.toContain('categoria=pantuflas');
+    expect(main).toMatch(/<a[^>]*href="\/catalogo"[^>]*>[\s\S]*Ver el catálogo/);
+  });
+
+  it('el recuadro de la marca lleva el h1, el lema y la foto del modelo más nuevo con prioridad', async () => {
+    const main = mainOf(await bento());
+
+    expect(main).toMatch(/<h1[^>]*>Verashoe<\/h1>/);
+    expect(main).toContain('Calzado');
+    expect(main).toMatch(
+      /<img src="\/m\/a\/card-1\.webp"[^>]*loading="eager"[^>]*fetchpriority="high"/
+    );
+  });
+}
+
+function stepsCases(): void {
+  it('SF Steps: «Cómo comprar» dice los tres pasos en orden y no dice «Consúltanos por WhatsApp»', async () => {
+    const main = mainOf(await bento());
+    const steps = [
+      'Elige el modelo, la talla y el color.',
+      'Confirma tu pedido: los pares quedan apartados para ti.',
+      'Paga por WhatsApp y elige entrega a domicilio o recojo.',
+    ].map((step) => main.indexOf(step));
+
+    expect(steps.every((at) => at > 0)).toBe(true);
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+    expect(main).not.toContain('Consúltanos por WhatsApp');
+  });
+
+  it('SF Steps are informative: «Cómo comprar» es una sección con nombre, sin enlace ni efecto al pasar el puntero', async () => {
+    const main = mainOf(await bento());
+    const how = /<section[^>]*aria-labelledby="como-comprar"[^>]*>[\s\S]*?<\/section>/.exec(main);
+
+    expect(how?.[0]).toContain('id="como-comprar"');
+    expect(how?.[0]).not.toMatch(/<a[\s>]|href=|<button|tabindex/);
+    expect(how?.[0]).not.toContain('hover:');
+    expect(main.match(/href="\/catalogo"/g)).toHaveLength(1);
+  });
+}
+
+function missingDataCases(): void {
+  it('SF Catalog down: con el catálogo caído responde con la marca, «Cómo comprar» y el recojo', async () => {
+    stubApi({ settings: { ...FALLBACK_SETTINGS, contact: PICKUP } });
+    const base = fetch;
+    vi.stubGlobal('fetch', (input: string | URL, init?: RequestInit) =>
+      new URL(String(input)).pathname.startsWith('/public/catalog')
+        ? Promise.reject(new Error('API caída'))
+        : base(input, init)
+    );
+
+    const main = mainOf(await render(Index));
+
+    expect(main).toContain('<h1');
+    expect(main).toContain('Cómo comprar');
+    expect(main).toContain('Recojo en el showroom');
+    expect(main).not.toContain('Novedades');
+    expect(main).not.toContain('Categorías');
+  });
+}
+
+function pickupCases(): void {
+  it('SF Pickup without address: sin dirección dice «Escríbenos para coordinar el recojo»', async () => {
+    const settings = { ...FALLBACK_SETTINGS, contact: { ...PICKUP, address: '' } };
+
+    const main = mainOf(await bento({ settings }));
+
+    expect(main).toContain('Escríbenos para coordinar el recojo');
+    expect(main).not.toContain('Lun a sáb 9 a 18');
+  });
+
+  it('con dirección y horario los dice en el recuadro de recojo', async () => {
+    const main = mainOf(await bento());
+
+    expect(main).toContain('Recojo en el showroom');
+    expect(main).toContain('Av. Banzer 123');
+    expect(main).toContain('Lun a sáb 9 a 18');
+  });
+}
+
+function absentCases(): void {
+  it('sin WhatsApp no hay su recuadro y el recojo ocupa todo el ancho', async () => {
+    const settings = { ...FALLBACK_SETTINGS, contact: { ...PICKUP, whatsapp: '' } };
+
+    const main = mainOf(await bento({ settings }));
+
+    expect(main).not.toContain('wa.me');
+    expect(main).not.toContain('Escríbenos por WhatsApp');
+    expect(main).toContain('col-span-2 md:col-span-4');
+  });
+
+  it('sin productos ni categorías responde 200, sin grupos y con la marca sin foto', async () => {
+    const main = mainOf(await bento({ list: page([]), filters: { categories: [], sizes: [] } }));
+
+    expect(main).toContain('<h1');
+    expect(main).not.toContain('Novedades');
+    expect(main).not.toContain('Categorías');
+    expect(main).not.toContain('fetchpriority="high"');
+  });
+}
+
+function structureCases(): void {
+  it('SF Category without a photo: una categoría sin modelos entre los 24 sale con su nombre y sin foto', async () => {
+    const main = mainOf(await bento({ list: page(nine.slice(0, 1), { pageSize: 24 }) }));
+
+    const tacos = /<a[^>]*href="\/catalogo\?categoria=tacos"[\s\S]*?<\/a>/.exec(main)?.[0] ?? '';
+    expect(tacos).toContain('Tacos');
+    expect(tacos).not.toContain('<img');
+  });
+
+  it('SF One link per tile: ningún enlace contiene otro enlace ni un botón', async () => {
+    const anchors = mainOf(await bento()).match(/<a [\s\S]*?<\/a>/g) ?? [];
+
+    expect(anchors.length).toBeGreaterThan(8);
+    for (const anchor of anchors) {
+      expect(anchor.match(/<a /g)).toHaveLength(1);
+      expect(anchor).not.toContain('<button');
+    }
+  });
+
+  it('SF One primary action: «Ver el catálogo» es un span con el color de acción y el único de la portada', async () => {
+    const main = mainOf(await bento());
+
+    expect(main).toMatch(/<span[^>]*bg-brand[^"]*text-on-brand[^>]*>\s*Ver el catálogo\s*<\/span>/);
+    expect(main.match(/bg-brand(?=[\s"])/g)).toHaveLength(1);
+  });
+}
+
+describe('portada en bento: contenido', homeCases);
+describe('portada en bento: pasos', stepsCases);
+describe('portada en bento: datos que faltan', missingDataCases);
+describe('portada en bento: recojo', pickupCases);
+describe('portada en bento: sin WhatsApp ni productos', absentCases);
+describe('portada en bento: estructura', structureCases);

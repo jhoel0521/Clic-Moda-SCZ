@@ -45,7 +45,7 @@ function SheetHeader({ row, kind }: { row: StockRow; kind: MovementKind }) {
   const detail = [`Talla ${row.size}`, row.color].filter(Boolean).join(' · ');
   return (
     <div>
-      <h2 className="text-xl font-bold">{KIND_LABELS[kind]}</h2>
+      <h1 className="text-xl font-bold">{KIND_LABELS[kind]}</h1>
       <p className="font-semibold">{row.productName}</p>
       <p className="text-muted text-sm">
         {detail} · {row.sku} · Hay {row.available} disponibles

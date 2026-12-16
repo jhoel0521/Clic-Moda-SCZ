@@ -13,11 +13,13 @@ import { Email } from '../../src/identity/domain/value-objects/email.vo.js';
 import { PersonName } from '../../src/identity/domain/value-objects/person-name.vo.js';
 import { Role } from '../../src/identity/domain/value-objects/role.vo.js';
 import { truncateAll } from './db.js';
+import { registerSubscribersAgain } from './events.js';
 
 export const STAFF_PASSWORD = 'clave-segura-123';
 
 export async function resetDatabase(app: INestApplication): Promise<void> {
   await truncateAll(app.get(DataSource));
+  await registerSubscribersAgain(app);
 }
 
 // Crea un usuario del personal con los roles dados y la contraseña STAFF_PASSWORD.

@@ -2,8 +2,18 @@ import type { INestApplication } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import type { App } from 'supertest/types.js';
 import { EVENT_DELIVERIES } from '../../src/shared/application/events/event-deliveries.port.js';
+import { EventSubscriberRegistry } from '../../src/shared/application/events/event-subscriber.registry.js';
 import { ProcessNextStockCommandUseCase } from '../../src/inventory/application/use-cases/process-next-stock-command.use-case.js';
+import { ReservationCommand } from '../../src/inventory/domain/entities/reservation-command.entity.js';
+import { RESERVATION_COMMANDS_REPOSITORY } from '../../src/inventory/domain/reservation-commands.repository.port.js';
+import { ReservationId, VariantId } from '../../src/inventory/domain/value-objects/ids.vo.js';
+import { HolderRef } from '../../src/inventory/domain/value-objects/reservation-values.js';
+import { CLOCK } from '../../src/shared/application/clock.port.js';
+import { FakeClock } from '../../src/shared/testing/fake-clock.js';
+import { StockReservation } from '../../src/inventory/domain/entities/stock-reservation.entity.js';
 import { call, resetCatalog, seedTokens, startApp, type StaffTokens } from '../support/http.js';
+import { stockedVariant } from '../support/work.js';
+import { insertReservation } from './inventory-sql.js';
 
 let app: INestApplication<App>;
 let tokens: StaffTokens;
@@ -68,6 +78,36 @@ describe('Inventario: cola de comandos', () => {
     expect(again.body.id).toBe(first.body.id);
     const done = await call(app, 'get', `/inventory/commands/${first.body.id}`, tokens.gerente);
     expect([done.body.status, done.body.rejectReason]).toEqual(['REJECTED', 'INSUFFICIENT_STOCK']);
+  });
+});
+
+// Encola un RESERVE como lo haría el suscriptor de pedidos (no hay ruta para el personal).
+async function queuedReserve(variantId: string): Promise<ReservationCommand> {
+  const reserve = ReservationCommand.reserve(
+    {
+      ...{ reservationId: ReservationId.generate(), variantId: VariantId.of(variantId), units: 1 },
+      ...{ holderRef: HolderRef.of('pedido-1'), lineNo: 1 },
+    },
+    new Date()
+  );
+  await app.get(RESERVATION_COMMANDS_REPOSITORY).enqueueAll([reserve]);
+  return reserve;
+}
+
+describe('Inventario: comandos de reserva en la cola del personal', () => {
+  it('la consulta por id de un RESERVE responde 404', async () => {
+    const reserve = await queuedReserve(await newVariant());
+
+    await call(app, 'get', `/inventory/commands/${reserve.id.value}`, tokens.gerente).expect(404);
+  });
+
+  it('una salida con la clave de un RESERVE responde 409', async () => {
+    const variantId = await newVariant();
+    const reserve = await queuedReserve(variantId);
+
+    await send(tokens.gerente, variantId, 'WITHDRAW', 1)
+      .set('Idempotency-Key', reserve.idempotencyKey.value)
+      .expect(409);
   });
 });
 
@@ -226,7 +266,8 @@ describe('Inventario: eventos al aplicar', () => {
     await drain();
 
     const [event] = await app.get(DataSource).query('SELECT type, payload FROM domain_events');
-    expect([await count('domain_events'), await count('event_deliveries')]).toEqual([1, 2]);
+    const n = app.get(EventSubscriberRegistry).names().length;
+    expect([await count('domain_events'), await count('event_deliveries')]).toEqual([1, 2 + n]);
     expect(event).toMatchObject({
       type: 'stock.applied',
       payload: { typeCode: 'PURCHASE', delta: 5, onHandAfter: 5, availableAfter: 5 },
@@ -260,6 +301,54 @@ describe('Inventario: eventos y transacción', () => {
   });
 });
 
+// Una reserva ACTIVE de 1 par en una variante con 3 físicas, ya procesada.
+async function reservedPair(): Promise<{ variantId: string; reserve: ReservationCommand }> {
+  const variantId = await newVariant();
+  await send(tokens.gerente, variantId, 'RECEIVE', 3).expect(202);
+  const reserve = await queuedReserve(variantId);
+  await drain();
+  return { variantId, reserve };
+}
+
+const stockOf = async (variantId: string) =>
+  (
+    await app
+      .get(DataSource)
+      .query('SELECT on_hand, reserved FROM stock_levels WHERE variant_id = $1', [variantId])
+  )[0];
+
+const sellOf = (variantId: string, reserve: ReservationCommand) =>
+  ReservationCommand.sell(
+    {
+      ...{ reservationId: reserve.reservationId, variantId: VariantId.of(variantId), units: 1 },
+      ...{ orderNumber: '1', confirmedBy: 'u-1' },
+    },
+    new Date()
+  );
+
+describe('Inventario: eventos y transacción', () => {
+  it('si guardar el evento de una venta falla, no queda movimiento, evento ni cambio de stock', async () => {
+    const db = app.get(DataSource);
+    const { variantId, reserve } = await reservedPair();
+    const before = [await count('stock_movements'), await count('domain_events')];
+    await db.query(`CREATE FUNCTION fail_event() RETURNS trigger AS $$
+      BEGIN RAISE EXCEPTION 'evento rechazado a propósito'; END; $$ LANGUAGE plpgsql`);
+    await db.query(`CREATE TRIGGER tr_fail_event BEFORE INSERT ON domain_events
+      FOR EACH ROW EXECUTE FUNCTION fail_event()`);
+    try {
+      await app.get(RESERVATION_COMMANDS_REPOSITORY).enqueueAll([sellOf(variantId, reserve)]);
+      await drain();
+
+      expect([await count('stock_movements'), await count('domain_events')]).toEqual(before);
+      expect(await stockOf(variantId)).toEqual({ on_hand: 3, reserved: 1 });
+      expect((await call(app, 'get', '/inventory/queue', tokens.gerente)).body.pending).toBe(1);
+    } finally {
+      await db.query('DROP TRIGGER tr_fail_event ON domain_events');
+      await db.query('DROP FUNCTION fail_event()');
+    }
+  });
+});
+
 // Reclama una entrega ya creada y la deja agotada, esperando revisión (se prepara con el puerto).
 async function sendOneToReview(): Promise<string> {
   const deliveries = app.get(EVENT_DELIVERIES);
@@ -285,8 +374,9 @@ describe('Inventario: estado de las entregas de eventos', () => {
     await sendOneToReview();
     const after = await call(app, 'get', '/inventory/queue', tokens.atencion).expect(200);
 
-    expect(before.body.events).toMatchObject({ pending: 2, needsReview: 0 });
-    expect(after.body.events).toMatchObject({ pending: 1, needsReview: 1 });
+    const n = app.get(EventSubscriberRegistry).names().length;
+    expect(before.body.events).toMatchObject({ pending: 2 + n, needsReview: 0 });
+    expect(after.body.events).toMatchObject({ pending: 1 + n, needsReview: 1 });
   });
 });
 
@@ -306,5 +396,39 @@ describe('Inventario: revisión de entregas (solo el Gerente)', () => {
       lastError: 'falla de prueba',
       eventType: 'stock.applied',
     });
+  });
+});
+
+describe('Inventario: reservas vencidas en el estado de la cola', () => {
+  it('el estado de la cola trae overdueReservations en 0 sin reservas vencidas', async () => {
+    const res = await call(app, 'get', '/inventory/queue', tokens.gerente).expect(200);
+    expect(res.body.overdueReservations).toBe(0);
+  });
+});
+
+describe('Inventario: reserva vencida sin barrer', () => {
+  const fakeClock = new FakeClock();
+  let clocked: INestApplication<App>;
+
+  beforeAll(async () => {
+    clocked = await startApp({ overrides: [{ token: CLOCK, useValue: fakeClock }] });
+  });
+
+  afterAll(async () => {
+    await clocked.close();
+  });
+
+  it('Gerente, Despacho y Atención ven overdueReservations en 1', async () => {
+    const input = {
+      ...{ id: ReservationId.generate(), holderRef: HolderRef.of('pedido-vencido'), lineNo: 1 },
+      ...{ variantId: VariantId.of(await stockedVariant(clocked, 1)), units: 1 },
+    };
+    const started = new Date(fakeClock.now().getTime() - 61_000);
+    await insertReservation(app.get(DataSource), StockReservation.activate(input, started, 1));
+
+    for (const token of [tokens.gerente, tokens.despacho, tokens.atencion]) {
+      const res = await call(clocked, 'get', '/inventory/queue', token).expect(200);
+      expect(res.body.overdueReservations).toBe(1);
+    }
   });
 });

@@ -31,6 +31,10 @@ export class DomainErrorFilter implements ExceptionFilter<DomainError> {
     const status = statusFor(error);
     const message = status === HttpStatus.INTERNAL_SERVER_ERROR ? 'Error interno' : error.message;
     const issues = error instanceof FieldValidationError ? { issues: error.issues } : {};
+    const details =
+      error.details && status !== HttpStatus.INTERNAL_SERVER_ERROR
+        ? { details: error.details }
+        : {};
     host
       .switchToHttp()
       .getResponse<Response>()
@@ -40,6 +44,7 @@ export class DomainErrorFilter implements ExceptionFilter<DomainError> {
         error: error.code,
         message,
         ...issues,
+        ...details,
       });
   }
 }

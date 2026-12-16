@@ -1,0 +1,62 @@
+---
+import Pagination from './Pagination.astro';
+
+interface Props {
+  page: number;
+  pages: number;
+  /** Enlaces ya armados (conservan los filtros): son la paginación de respaldo sin JavaScript. */
+  prevHref: string | null;
+  nextHref: string | null;
+  /** Con filtros activos, el final de la lista ofrece quitarlos. */
+  filtered: boolean;
+}
+
+const { page, pages, prevHref, nextHref, filtered } = Astro.props;
+const button =
+  'inline-flex min-h-12 items-center justify-center rounded-xl border-2 border-brand-dark px-6 font-semibold text-brand-dark aria-disabled:opacity-60';
+const link = 'inline-flex min-h-12 items-center px-2 font-semibold text-brand-dark underline';
+---
+
+<div data-catalog-more>
+  <p role="status" class="sr-only" data-status></p>
+  <div class="more-ui" data-more-ui>
+    <div data-sentinel aria-hidden="true"></div>
+    <p data-loading hidden class="py-3 text-center text-muted">
+      Cargando más modelos…
+    </p>
+    <div
+      data-error
+      hidden
+      class="flex flex-col items-center gap-2 rounded-2xl border border-line p-6 text-center"
+    >
+      <p class="font-semibold">No pudimos cargar más modelos</p>
+      <button type="button" data-retry class={button}>
+        Reintentar
+      </button>
+    </div>
+    <button type="button" data-load-more hidden class={button}>
+      Ver más modelos
+    </button>
+    <div data-end hidden class="flex flex-col items-center gap-2 text-center">
+      <p class="font-semibold" data-end-text></p>
+      <a href="#catalogo" class={link}>
+        Volver arriba
+      </a>
+      {filtered && (
+        <a href="/catalogo" class={link}>
+          Quitar filtros
+        </a>
+      )}
+    </div>
+  </div>
+  <div class="more-fallback" data-fallback>
+    <Pagination page={page} pages={pages} prevHref={prevHref} nextHref={nextHref} />
+  </div>
+</div>
+
+<script>
+  import { initCatalogMore } from '../scripts/catalog-more';
+  import { initCatalogRestore } from '../scripts/catalog-restore';
+  initCatalogMore();
+  initCatalogRestore();
+</script>

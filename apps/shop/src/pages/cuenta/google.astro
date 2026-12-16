@@ -1,0 +1,13 @@
+---
+import { markPrivate } from '../../lib/account-page';
+import { startGoogle } from '../../lib/google-flow';
+
+markPrivate(Astro.response);
+
+// Solo `POST`: empezar con Google cambia cookies, así que un enlace no debe hacerlo.
+if (Astro.request.method !== 'POST') {
+  return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+}
+const to = await startGoogle(Astro, await Astro.request.formData());
+return Astro.redirect(to, 303);
+---

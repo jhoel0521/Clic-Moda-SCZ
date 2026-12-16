@@ -1,5 +1,9 @@
 import type { INestApplication } from '@nestjs/common';
 import type { App } from 'supertest/types.js';
+import { ReservationCommand } from '../../src/inventory/domain/entities/reservation-command.entity.js';
+import { RESERVATION_COMMANDS_REPOSITORY } from '../../src/inventory/domain/reservation-commands.repository.port.js';
+import { ReservationId, VariantId } from '../../src/inventory/domain/value-objects/ids.vo.js';
+import { HolderRef } from '../../src/inventory/domain/value-objects/reservation-values.js';
 import { call, resetCatalog, seedTokens, startApp, type StaffTokens } from '../support/http.js';
 
 let app: INestApplication<App>;
@@ -151,6 +155,30 @@ describe('Productos: edición', () => {
     }).expect(200);
     expect(edited.body.name).toBe('Bota Pro');
     expect(edited.body.variants[0]).toMatchObject({ price: '400.00', sku: 'NUEVO-1' });
+  });
+});
+
+const queueReservation = (variantId: string) =>
+  app.get(RESERVATION_COMMANDS_REPOSITORY).enqueueAll([
+    ReservationCommand.reserve(
+      {
+        ...{ reservationId: ReservationId.generate(), variantId: VariantId.of(variantId) },
+        ...{ units: 1, holderRef: HolderRef.of('pedido-1'), lineNo: 1 },
+      },
+      new Date()
+    ),
+  ]);
+
+describe('Productos: SKU de una variante con reservas', () => {
+  it('una variante sin movimientos pero con una reserva en cola no cambia de SKU (409)', async () => {
+    const product = await newProduct(await newCategory());
+    const variantId = product.variants[0].id;
+    await queueReservation(variantId);
+
+    await call(app, 'patch', `/catalog/variants/${variantId}`, tokens.gerente, {
+      price: '400',
+      sku: 'nuevo-1',
+    }).expect(409);
   });
 });
 

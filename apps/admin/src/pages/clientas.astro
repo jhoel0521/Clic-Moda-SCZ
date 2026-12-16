@@ -1,0 +1,13 @@
+---
+import CustomersBoard from '../components/CustomersBoard';
+import AdminLayout from '../layouts/AdminLayout.astro';
+import { can } from '../lib/session';
+
+// Gerente y Atención buscan clientas; quien no tenga el permiso vuelve al inicio.
+const session = Astro.locals.session;
+if (!can(session, 'chats:work')) return Astro.redirect('/');
+---
+
+<AdminLayout title="Clientas" subtitle="Busca por nombre o WhatsApp y mira sus pedidos y su chat">
+  <CustomersBoard client:load />
+</AdminLayout>

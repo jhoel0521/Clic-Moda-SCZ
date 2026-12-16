@@ -1,0 +1,91 @@
+---
+import AccountField from '../../components/AccountField.astro';
+import AccountLayout from '../../layouts/AccountLayout.astro';
+import { markPrivate } from '../../lib/account-page';
+import { EMPTY_VIEW, submitCredentials } from '../../lib/credentials-post';
+import { withReturn } from '../../lib/return-to';
+
+markPrivate(Astro.response);
+const volver = Astro.url.searchParams.get('volver') ?? '';
+let view = EMPTY_VIEW;
+if (Astro.request.method === 'POST') {
+  const result = await submitCredentials(Astro, await Astro.request.formData(), 'crear');
+  if (result.kind === 'redirect') return Astro.redirect(result.to, 303);
+  view = result.view;
+}
+
+const signInHref = volver ? withReturn('/cuenta/entrar', volver) : '/cuenta/entrar';
+const taken = !!view.emailError?.startsWith('Ese correo ya tiene cuenta');
+const secondary =
+  'inline-flex min-h-12 w-full items-center justify-center rounded-xl border border-neutral-500 bg-white px-5 font-semibold text-ink';
+---
+
+<AccountLayout title="Crear tu cuenta" path="/cuenta/crear">
+  <h1 class="text-3xl font-bold text-brand-dark">Crea tu cuenta</h1>
+  <p class="mt-2 text-muted">
+    Guarda tus pedidos, tu lista de deseos y tu carrito. Comprar sin cuenta sigue siendo posible.
+  </p>
+  <div class="mt-6 flex max-w-md flex-col gap-4">
+    <form
+      method="post"
+      action="/cuenta/crear"
+      class="flex flex-col gap-5 rounded-2xl border border-line bg-white p-4"
+    >
+      {view.banner && (
+        <p
+          role="alert"
+          class="rounded-xl border border-danger p-3 text-sm font-semibold text-danger"
+        >
+          {view.banner}
+        </p>
+      )}
+      <input type="hidden" name="volver" value={volver} />
+      <AccountField
+        id="correo"
+        name="correo"
+        label="Tu correo"
+        type="email"
+        value={view.email}
+        autocomplete="email"
+        maxlength={254}
+        error={view.emailError}
+      >
+        {taken && (
+          <a
+            href={signInHref}
+            class="inline-flex min-h-12 items-center font-semibold text-brand-dark underline"
+          >
+            Entrar a mi cuenta
+          </a>
+        )}
+      </AccountField>
+      <AccountField
+        id="clave"
+        name="clave"
+        label="Tu contraseña"
+        type="password"
+        autocomplete="new-password"
+        minlength={8}
+        maxlength={128}
+        help="De 8 a 128 caracteres."
+        error={view.passwordError}
+      />
+      <p class="text-sm text-muted">
+        Al crear tu cuenta aceptas la{' '}
+        <a
+          href="/privacidad"
+          class="inline-block min-h-11 py-3 font-semibold text-brand-dark underline"
+        >
+          política de privacidad
+        </a>
+        .
+      </p>
+      <button type="submit" class="min-h-12 rounded-xl bg-brand px-5 font-semibold text-on-brand">
+        Crear cuenta
+      </button>
+    </form>
+    <a href={signInHref} class={secondary}>
+      Ya tengo cuenta
+    </a>
+  </div>
+</AccountLayout>

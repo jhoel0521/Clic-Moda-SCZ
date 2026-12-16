@@ -1,0 +1,42 @@
+---
+import AccountUnavailable from '../../components/AccountUnavailable.astro';
+import AccountLayout from '../../layouts/AccountLayout.astro';
+import { isUnavailable, loadAccount, markPrivate } from '../../lib/account-page';
+
+markPrivate(Astro.response);
+const loaded = await loadAccount(Astro, '/cuenta');
+if (loaded instanceof Response) return loaded;
+const LINKS = [
+  { href: '/cuenta/pedidos', label: 'Mis pedidos', hint: 'Revisa el estado de tus pedidos' },
+  { href: '/cuenta/deseos', label: 'Mi lista', hint: 'Los productos que guardaste' },
+  { href: '/cuenta/datos', label: 'Mis datos', hint: 'Tu nombre, tu WhatsApp y tu contraseña' },
+];
+const card =
+  'flex min-h-12 flex-col justify-center rounded-xl border border-line bg-white px-4 py-3 text-ink';
+---
+
+<AccountLayout title="Mi cuenta" path="/cuenta">
+  {isUnavailable(loaded) ? (
+    <AccountUnavailable path="/cuenta" />
+  ) : (
+    <>
+      <h1 class="text-3xl font-bold text-brand-dark">Hola, {loaded.account.name}</h1>
+      <nav aria-label="Mi cuenta" class="mt-6 flex max-w-md flex-col gap-2">
+        {LINKS.map((link) => (
+          <a href={link.href} class={card}>
+            <span class="font-semibold">{link.label}</span>
+            <span class="text-sm text-muted">{link.hint}</span>
+          </a>
+        ))}
+      </nav>
+      <form method="post" action="/cuenta/salir" class="mt-6 max-w-md">
+        <button
+          type="submit"
+          class="inline-flex min-h-12 w-full items-center justify-center rounded-xl border border-neutral-500 bg-white px-5 font-semibold text-ink"
+        >
+          Cerrar sesión
+        </button>
+      </form>
+    </>
+  )}
+</AccountLayout>

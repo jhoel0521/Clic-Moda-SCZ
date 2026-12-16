@@ -1,7 +1,9 @@
 ---
 import AvailabilityBadge from '../../components/AvailabilityBadge.astro';
 import InquiryCta from '../../components/InquiryCta.astro';
+import ProductActions from '../../components/ProductActions.astro';
 import ProductGallery from '../../components/ProductGallery.astro';
+import SaveToListForm from '../../components/SaveToListForm.astro';
 import VariantPicker from '../../components/VariantPicker.astro';
 import StoreLayout from '../../layouts/StoreLayout.astro';
 import { CatalogUnavailableError, catalog, type Product } from '../../lib/catalog';
@@ -16,10 +18,15 @@ import { productJsonLd, safeJsonLd } from '../../lib/json-ld';
 import { cardPrice, priceView } from '../../lib/pricing';
 import { siteOrigin } from '../../lib/seo';
 import { getSettings } from '../../lib/settings';
+import { checkoutRules } from '../../lib/checkout-rules';
+import { contextOf } from '../../lib/account-page';
+import { noticeText } from '../../lib/account-notices';
+import { loadSaved, returnPath } from '../../lib/product-saved';
 import { hasWhatsapp } from '../../lib/whatsapp';
 
 const { slug = '' } = Astro.params;
 const settings = await getSettings();
+const rules = await checkoutRules();
 let product: Product | null = null;
 try {
   product = await catalog.product(slug);
@@ -28,6 +35,15 @@ try {
   if (!(error instanceof CatalogUnavailableError)) throw error;
   Astro.response.status = 503;
 }
+
+// Con cookie de sesión la página es privada y pregunta si el producto está guardado; sin ella, nada cambia.
+const account = contextOf(Astro);
+const saved =
+  product && account.session ? await loadSaved(account, product.slug, Astro.cookies) : null;
+if (account.session) Astro.response.headers.set('Cache-Control', 'private, no-store');
+const noticeCode = Astro.url.searchParams.get('aviso');
+const listNotice =
+  noticeCode === 'lista-llena' || noticeCode === 'lista-error' ? noticeText(noticeCode) : null;
 
 // La elección de talla y color vive en la URL: el servidor arma el botón de WhatsApp con ella.
 const origin = siteOrigin(Astro.url.origin);
@@ -48,6 +64,10 @@ const message =
       ? inquiryMessage({ product, origin, variant: chosen, ref: Astro.locals.ref })
       : '';
 const href = canAsk && state !== 'pick' ? inquiryLink(settings.contact.whatsapp, message) : null;
+// Agregar al carrito no necesita WhatsApp; con todo agotado, preguntar sí.
+const sku = state === 'ready' ? (chosen?.sku ?? null) : null;
+const hasAction = state !== 'restock' || canAsk;
+const holdMinutes = rules ? Math.round(rules.holdSeconds / 60) : null;
 const mainPhoto = product?.photos[0];
 const description = product
   ? (product.description?.slice(0, 160) ??
@@ -55,11 +75,13 @@ const description = product
   : undefined;
 // El precio dice siempre a qué aplica (la talla y color elegidos, o todas las variantes).
 const view = product ? priceView(product, chosen) : null;
+const backPath = product ? returnPath(product.slug, size, color) : '/catalogo';
 ---
 
 {product ? (
   <StoreLayout
     title={product.name}
+    shareTitle={`${product.name} · ${cardPrice(product)}`}
     description={description}
     path={productPath(product.slug)}
     kind="product"
@@ -74,7 +96,7 @@ const view = product ? priceView(product, chosen) : null;
           }
         : undefined
     }
-    bar={canAsk}
+    bar={hasAction}
   >
     <script
       slot="head"
@@ -86,7 +108,7 @@ const view = product ? priceView(product, chosen) : null;
       <div class="order-1 md:col-start-2 md:row-start-1">
         <a
           href={`/catalogo?categoria=${encodeURIComponent(product.category.slug)}`}
-          class="text-xs font-bold uppercase tracking-wide text-muted hover:underline"
+          class="inline-flex min-h-11 items-center text-xs font-bold uppercase tracking-wide text-muted hover:underline"
         >
           {product.category.name}
         </a>
@@ -111,18 +133,26 @@ const view = product ? priceView(product, chosen) : null;
         <VariantPicker product={product} size={size} color={color} />
         {canAsk && (
           <p class="text-sm text-muted">
-            Se abre el chat de WhatsApp con tu mensaje listo. Te respondemos ahí y coordinamos el
-            pago y la entrega a domicilio o el recojo en el almacén.
+            Agregas el par al carrito, confirmas tu pedido con tu nombre y tu WhatsApp y tus pares
+            quedan apartados{holdMinutes !== null && ` ${holdMinutes} minutos`}. Pagas por WhatsApp
+            con el mensaje listo y coordinamos la entrega a domicilio o el recojo en el showroom.
           </p>
         )}
-        {canAsk && (
-          <div data-live="cta" class="hidden flex-col gap-2 md:flex">
-            <InquiryCta state={state} href={href} />
-          </div>
-        )}
+        <div data-live="cta" class="hidden flex-col gap-2 md:flex">
+          <ProductActions state={state} slug={product.slug} sku={sku} href={href} />
+        </div>
+        <div data-live="inquiry" class="flex flex-col">
+          {state === 'ready' && href && <InquiryCta state="ready" href={href} secondary={true} />}
+        </div>
+        <SaveToListForm
+          slug={product.slug}
+          saved={saved === true}
+          back={backPath}
+          notice={listNotice}
+        />
       </div>
     </div>
-    {canAsk && (
+    {hasAction && (
       <div
         slot="bar"
         data-live="bar"
@@ -132,7 +162,7 @@ const view = product ? priceView(product, chosen) : null;
           <p class="font-bold leading-tight text-brand-dark">{view?.text}</p>
           <p class="line-clamp-2 text-xs leading-tight text-muted">{view?.note}</p>
         </div>
-        <InquiryCta state={state} href={href} compact={true} />
+        <ProductActions state={state} slug={product.slug} sku={sku} href={href} compact={true} />
       </div>
     )}
   </StoreLayout>

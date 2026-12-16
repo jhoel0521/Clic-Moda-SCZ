@@ -1,14 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { ThrottlerGuard, type ThrottlerModuleOptions } from '@nestjs/throttler';
-
-// Límite de intentos de inicio de sesión: 5 por correo en 15 minutos, sea cual sea el resultado
-// (incluso con la contraseña correcta). Otros correos no se ven afectados.
-export const LOGIN_ATTEMPTS_LIMIT = 5;
-export const LOGIN_ATTEMPTS_WINDOW_MS = 15 * 60 * 1000;
-
-export const LOGIN_THROTTLER: ThrottlerModuleOptions = [
-  { name: 'login', ttl: LOGIN_ATTEMPTS_WINDOW_MS, limit: LOGIN_ATTEMPTS_LIMIT },
-];
+import { ThrottlerGuard, type ThrottlerRequest } from '@nestjs/throttler';
+import { LOGIN_THROTTLER_NAME } from '../../../shared/infrastructure/http/throttling.module.js';
 
 type RequestLike = { body?: { email?: unknown }; ip?: string };
 
@@ -19,5 +11,11 @@ export class LoginThrottlerGuard extends ThrottlerGuard {
     const { body, ip } = request as RequestLike;
     const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
     return `login:${email || ip || 'desconocido'}`;
+  }
+
+  // El módulo registra varios throttlers y el guard base cuenta todos: este cuenta solo `login`.
+  protected async handleRequest(requestProps: ThrottlerRequest): Promise<boolean> {
+    if (requestProps.throttler.name !== LOGIN_THROTTLER_NAME) return true;
+    return super.handleRequest(requestProps);
   }
 }

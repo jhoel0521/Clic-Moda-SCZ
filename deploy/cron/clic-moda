@@ -1,0 +1,4 @@
+# Copia diaria de la base y las imágenes (instalar con: sudo cp deploy/cron/clic-moda /etc/cron.d/clic-moda).
+CRON_TZ=America/La_Paz
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+15 3 * * * root /opt/clic-moda/deploy/backup.sh >> /var/log/clic-moda-backup.log 2>&1

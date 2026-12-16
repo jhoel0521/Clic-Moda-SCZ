@@ -1,0 +1,84 @@
+---
+import AccountUnavailable from '../../components/AccountUnavailable.astro';
+import ProductCard from '../../components/ProductCard.astro';
+import AccountLayout from '../../layouts/AccountLayout.astro';
+import { noticeText } from '../../lib/account-notices';
+import { loadWishlist, runWishlistAction } from '../../lib/account-lists';
+import { contextOf, isUnavailable, loadAccount, markPrivate } from '../../lib/account-page';
+import { withReturn } from '../../lib/return-to';
+
+markPrivate(Astro.response);
+// El POST no pasa por `loadAccount`: sin sesión va a entrar con el `volver` del formulario.
+if (Astro.request.method === 'POST') {
+  const done = await runWishlistAction(contextOf(Astro), await Astro.request.formData());
+  if (done.expired) Astro.cookies.delete('cuenta', { path: '/' });
+  return Astro.redirect(done.to, 303);
+}
+const loaded = await loadAccount(Astro, '/cuenta/deseos');
+if (loaded instanceof Response) return loaded;
+const list = isUnavailable(loaded) ? null : await loadWishlist(loaded.ctx);
+if (list?.kind === 'expired') {
+  Astro.cookies.delete('cuenta', { path: '/' });
+  return Astro.redirect(
+    `${withReturn('/cuenta/entrar', '/cuenta/deseos')}&aviso=sesion-vencida`,
+    303
+  );
+}
+const items = list?.kind === 'ok' ? list.data : null;
+const code = Astro.url.searchParams.get('aviso');
+const notice = code === 'lista-error' || code === 'lista-llena' ? noticeText(code) : null;
+const secondary =
+  'inline-flex min-h-12 w-full items-center justify-center rounded-xl border border-neutral-500 bg-white px-5 font-semibold text-ink';
+---
+
+<AccountLayout title="Mi lista" path="/cuenta/deseos">
+  {isUnavailable(loaded) || !items ? (
+    <AccountUnavailable path="/cuenta/deseos" />
+  ) : (
+    <>
+      <h1 class="text-3xl font-bold text-brand-dark">Mi lista</h1>
+      {notice && (
+        <p
+          role="alert"
+          class="mt-4 rounded-xl border border-danger p-3 text-sm font-semibold text-danger"
+        >
+          {notice}
+        </p>
+      )}
+      {items.length === 0 ? (
+        <section class="mt-6 flex max-w-md flex-col items-start gap-4">
+          <p class="text-lg">Tu lista está vacía.</p>
+          <p class="text-muted">Para guardar un producto, ábrelo y toca «Guardar en mi lista».</p>
+          <a
+            href="/catalogo"
+            class="inline-flex min-h-12 items-center justify-center rounded-xl bg-brand px-5 font-semibold text-on-brand"
+          >
+            Ver el catálogo
+          </a>
+        </section>
+      ) : (
+        <ul class="mt-6 grid grid-cols-2 gap-x-3 gap-y-8 sm:grid-cols-3">
+          {items.map((product) => (
+            <li class="flex flex-col gap-2">
+              <ProductCard product={product} as="div" />
+              <form method="post" action="/cuenta/deseos">
+                <input type="hidden" name="accion" value="quitar" />
+                <input type="hidden" name="slug" value={product.slug} />
+                <input type="hidden" name="volver" value="/cuenta/deseos" />
+                <button type="submit" class={secondary}>
+                  Quitar de mi lista
+                </button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      )}
+      <a
+        href="/cuenta"
+        class="mt-6 inline-flex min-h-12 items-center font-semibold text-brand-dark underline"
+      >
+        Volver a mi cuenta
+      </a>
+    </>
+  )}
+</AccountLayout>

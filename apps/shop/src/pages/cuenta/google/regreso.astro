@@ -1,0 +1,8 @@
+---
+import { finishGoogle } from '../../../lib/google-flow';
+import { markPrivate } from '../../../lib/account-page';
+
+// El regreso de Google: termina la entrada en la API y lleva a la clienta a su destino.
+markPrivate(Astro.response);
+return Astro.redirect(await finishGoogle(Astro), 303);
+---

@@ -2,7 +2,8 @@ import { Injectable } from '@nestjs/common';
 import type { EventSubscriber } from './event.types.js';
 
 // Los suscriptores se registran solos (desde el constructor de su proveedor): `registry.register(this)`.
-// El despachador consulta este registro; no hay ninguno registrado en producción en este change.
+// El despachador consulta este registro. En producción: `inventory.order-events` (inventario convierte los
+// eventos del pedido en comandos de reserva).
 @Injectable()
 export class EventSubscriberRegistry {
   private readonly subscribers = new Map<string, EventSubscriber>();

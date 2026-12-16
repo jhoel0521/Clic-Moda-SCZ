@@ -1,0 +1,108 @@
+---
+import AccountField from '../../components/AccountField.astro';
+import AccountLayout from '../../layouts/AccountLayout.astro';
+import { accountOptions } from '../../lib/account-api';
+import { markPrivate } from '../../lib/account-page';
+import { noticeText } from '../../lib/account-notices';
+import { EMPTY_VIEW, submitCredentials } from '../../lib/credentials-post';
+import { withReturn } from '../../lib/return-to';
+import { getSettings } from '../../lib/settings';
+import { hasWhatsapp, whatsappLink } from '../../lib/whatsapp';
+
+markPrivate(Astro.response);
+const volver = Astro.url.searchParams.get('volver') ?? '';
+let view = EMPTY_VIEW;
+if (Astro.request.method === 'POST') {
+  const result = await submitCredentials(Astro, await Astro.request.formData(), 'entrar');
+  if (result.kind === 'redirect') return Astro.redirect(result.to, 303);
+  view = result.view;
+}
+
+const { google } = await accountOptions();
+const { brandName, contact } = await getSettings();
+const notice = noticeText(Astro.url.searchParams.get('aviso'));
+const chatHref = hasWhatsapp(contact.whatsapp)
+  ? whatsappLink(contact.whatsapp, `Hola ${brandName}, olvidé mi contraseña`)
+  : '/contacto';
+const createHref = volver ? withReturn('/cuenta/crear', volver) : '/cuenta/crear';
+const secondary =
+  'inline-flex min-h-12 w-full items-center justify-center rounded-xl border border-neutral-500 bg-white px-5 font-semibold text-ink';
+const textLink = 'inline-flex min-h-12 items-center font-semibold text-brand-dark underline';
+---
+
+<AccountLayout title="Entrar a tu cuenta" path="/cuenta/entrar">
+  <h1 class="text-3xl font-bold text-brand-dark">Entrar a tu cuenta</h1>
+  <p class="mt-2 text-muted">Con tu cuenta guardas tus pedidos, tu lista de deseos y tu carrito.</p>
+  {notice && (
+    <p
+      role="status"
+      class="mt-4 rounded-xl border border-line bg-brand-soft p-3 text-sm font-semibold"
+    >
+      {notice}
+    </p>
+  )}
+  <div class="mt-6 flex max-w-md flex-col gap-4">
+    <form
+      method="post"
+      action="/cuenta/entrar"
+      class="flex flex-col gap-5 rounded-2xl border border-line bg-white p-4"
+    >
+      {view.banner && (
+        <p
+          role="alert"
+          class="rounded-xl border border-danger p-3 text-sm font-semibold text-danger"
+        >
+          {view.banner}
+        </p>
+      )}
+      <input type="hidden" name="volver" value={volver} />
+      <AccountField
+        id="correo"
+        name="correo"
+        label="Tu correo"
+        type="email"
+        value={view.email}
+        autocomplete="email"
+        maxlength={254}
+        error={view.emailError}
+      />
+      <AccountField
+        id="clave"
+        name="clave"
+        label="Tu contraseña"
+        type="password"
+        autocomplete="current-password"
+        maxlength={128}
+        error={view.passwordError}
+      />
+      <button type="submit" class="min-h-12 rounded-xl bg-brand px-5 font-semibold text-on-brand">
+        Entrar
+      </button>
+    </form>
+    {google && (
+      <form method="post" action="/cuenta/google">
+        <input type="hidden" name="volver" value={volver} />
+        <button type="submit" class={secondary}>
+          Entrar con Google
+        </button>
+      </form>
+    )}
+    <a href={createHref} class={secondary}>
+      Crear cuenta
+    </a>
+    <section class="flex flex-col gap-2 text-sm text-muted">
+      <p>
+        También puedes comprar sin cuenta.
+        <a href="/catalogo" class={textLink}>
+          Ver el catálogo
+        </a>
+      </p>
+      <p>
+        ¿Olvidaste tu contraseña? Escribe a la tienda por WhatsApp y te ayudamos.
+        <a href={chatHref} rel="noreferrer" class={textLink}>
+          Escribir a la tienda
+        </a>
+      </p>
+    </section>
+  </div>
+</AccountLayout>

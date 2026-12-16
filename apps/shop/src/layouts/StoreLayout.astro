@@ -10,6 +10,8 @@ import type { SeoImage } from '../lib/seo';
 interface Props {
   /** Título de la página; sin él se usa el título de búsqueda de la configuración. */
   title?: string;
+  /** Título de las vistas previas (og:title y twitter:title); sin él se usa `title`. */
+  shareTitle?: string;
   description?: string;
   /** Ruta canónica de la página (p. ej. /contacto): sin parámetros de filtro, talla, color ni ref. */
   path: string;
@@ -25,6 +27,7 @@ interface Props {
 const settings = await getSettings();
 const {
   title = settings.seo.title,
+  shareTitle,
   description = settings.seo.description,
   path,
   kind,
@@ -51,6 +54,7 @@ const brandVars = `--brand:${color.primary};--brand-dark:${color.dark};--brand-l
     <SeoHead
       siteName={settings.brandName}
       title={title}
+      shareTitle={shareTitle}
       description={description}
       path={path}
       kind={kind}

@@ -2,30 +2,34 @@
 export abstract class DomainError extends Error {
   abstract readonly code: string;
 
-  constructor(message: string) {
+  // Datos de apoyo que el filtro suma al cuerpo solo si el error los trae.
+  constructor(
+    message: string,
+    readonly details?: Readonly<Record<string, unknown>>
+  ) {
     super(message);
     this.name = new.target.name;
   }
 }
 
 export class ValidationError extends DomainError {
-  readonly code = 'VALIDATION_ERROR';
+  readonly code: string = 'VALIDATION_ERROR';
 }
 
 export class NotFoundError extends DomainError {
-  readonly code = 'NOT_FOUND';
+  readonly code: string = 'NOT_FOUND';
 }
 
 export class ConflictError extends DomainError {
-  readonly code = 'CONFLICT';
+  readonly code: string = 'CONFLICT';
 }
 
 export class ForbiddenError extends DomainError {
-  readonly code = 'FORBIDDEN';
+  readonly code: string = 'FORBIDDEN';
 }
 
 export class UnauthenticatedError extends DomainError {
-  readonly code = 'UNAUTHENTICATED';
+  readonly code: string = 'UNAUTHENTICATED';
 }
 
 export interface FieldIssue {
@@ -35,7 +39,7 @@ export interface FieldIssue {
 
 // Varios campos inválidos a la vez: el formulario puede marcar cada uno (HTTP 422).
 export class FieldValidationError extends DomainError {
-  readonly code = 'FIELD_VALIDATION';
+  readonly code: string = 'FIELD_VALIDATION';
 
   constructor(readonly issues: readonly FieldIssue[]) {
     super('Hay campos inválidos');

@@ -9,9 +9,16 @@ interface Props {
   product: CardProduct;
   /** Las primeras tarjetas cargan de inmediato; el resto con carga diferida. */
   priority?: boolean;
+  /** `div` cuando la tarjeta ya va dentro de un `li` propio. */
+  as?: 'li' | 'div';
+  /**
+   * `even` (por omisión): foto 4:5 y texto de alto libre, para la portada y «Mis listas».
+   * `tall` y `short`: las tarjetas del masonry, con foto 4:5 o 1:1 y una franja de texto de alto fijo.
+   */
+  shape?: 'even' | 'tall' | 'short';
 }
 
-const { product, priority = false } = Astro.props;
+const { product, priority = false, as: Tag = 'li', shape = 'even' } = Astro.props;
 const { photo } = product;
 const view = cardView(product.variants);
 const path = productPath(product.slug);
@@ -21,20 +28,43 @@ const scope =
   view && !view.soldOut
     ? [view.featured.color, `Talla ${view.featured.size}`].filter(Boolean).join(' · ')
     : '';
+
+const fixed = shape !== 'even';
+// Dos columnas de tarjetas hasta 64rem y cuatro desde ahí (D3).
+const SIZES = '(width >= 64rem) 25vw, 50vw';
+// La baja ofrece `thumb` (320 w) y `card` (800 w); la alta solo `card`, el único formato 4:5.
+const srcset =
+  shape === 'short' && photo
+    ? `${photo.thumb} 320w, ${photo.card} 800w`
+    : photo
+      ? `${photo.card} 800w`
+      : undefined;
+const box = shape === 'short' ? 'aspect-square' : 'aspect-[4/5]';
+const imageHeight = shape === 'short' ? '800' : '1000';
+// En el masonry la franja de texto mide siempre lo mismo (`--card-text`) y sus líneas reservan su alto.
+const strip = fixed
+  ? 'card-text flex flex-col gap-0.5 overflow-hidden px-3 pb-3 pt-6'
+  : 'flex flex-1 flex-col gap-0.5 px-3 pb-3 pt-6';
+const categoryClass = fixed ? 'h-4 truncate' : '';
+const nameClass = fixed ? 'h-11' : '';
+const detail = 'line-clamp-1 h-5 text-sm leading-5 text-muted';
+const firstLine = scope || (view ? '' : formatBs(product.price));
 ---
 
-<li class="group relative flex flex-col rounded-3xl bg-white p-1.5 shadow-[0_20px_30px_-22px_rgba(36,21,28,0.35)] ring-1 ring-black/5 transition duration-300 hover:-translate-y-0.5 hover:shadow-[0_28px_36px_-22px_rgba(36,21,28,0.4)] motion-reduce:transition-none motion-reduce:hover:translate-y-0">
+<Tag class="group relative flex flex-col rounded-3xl bg-white p-1.5 shadow-[0_20px_30px_-22px_rgba(36,21,28,0.35)] ring-1 ring-black/5 transition duration-300 hover:-translate-y-0.5 hover:shadow-[0_28px_36px_-22px_rgba(36,21,28,0.4)] motion-reduce:transition-none motion-reduce:hover:translate-y-0">
   <div class="relative">
     <a href={href} class="block rounded-2xl rounded-tr-[3rem]" tabindex="-1" aria-hidden="true">
-      <div class="aspect-[4/5] overflow-hidden rounded-2xl rounded-tr-[3rem] bg-brand-soft">
+      <div class={`${box} overflow-hidden rounded-2xl rounded-tr-[3rem] bg-brand-soft`}>
         {photo ? (
           <img
             src={photo.card}
+            srcset={fixed ? srcset : undefined}
+            sizes={fixed ? SIZES : undefined}
             alt=""
             width="800"
-            height="1000"
+            height={imageHeight}
             loading={priority ? 'eager' : 'lazy'}
-            fetchpriority={priority ? 'high' : 'auto'}
+            fetchpriority={priority ? 'high' : undefined}
             decoding="async"
             class="size-full object-cover transition duration-500 group-hover:scale-[1.04] motion-reduce:transition-none"
           />
@@ -45,7 +75,7 @@ const scope =
         )}
       </div>
     </a>
-    <span class="absolute left-2 top-2">
+    <span class="absolute inset-x-2 top-2 flex">
       <AvailabilityBadge availability={product.availability} quiet={true} />
     </span>
     {view && (
@@ -54,15 +84,26 @@ const scope =
       </p>
     )}
   </div>
-  <div class="flex flex-1 flex-col gap-0.5 px-3 pb-3 pt-6">
-    <p class="text-xs font-bold uppercase tracking-wide text-muted">{product.category.name}</p>
-    <h3 class="line-clamp-2 text-base font-bold leading-snug wrap-anywhere">
+  <div class={strip}>
+    <p class:list={['text-xs font-bold uppercase tracking-wide text-muted', categoryClass]}>
+      {product.category.name}
+    </p>
+    <h3 class:list={['line-clamp-2 text-base font-bold leading-snug wrap-anywhere', nameClass]}>
       <a href={href} class="after:absolute after:inset-0 hover:underline">
         {product.name}
       </a>
     </h3>
-    {scope && <p class="text-sm text-muted">{scope}</p>}
-    {view?.summary && <p class="text-sm text-muted">{view.summary}</p>}
-    {!view && <p class="font-bold text-brand-dark">{formatBs(product.price)}</p>}
+    {fixed ? (
+      <>
+        <p class={detail}>{firstLine}</p>
+        <p class={detail}>{view?.summary}</p>
+      </>
+    ) : (
+      <>
+        {scope && <p class="text-sm text-muted">{scope}</p>}
+        {view?.summary && <p class="text-sm text-muted">{view.summary}</p>}
+        {!view && <p class="font-bold text-brand-dark">{formatBs(product.price)}</p>}
+      </>
+    )}
   </div>
-</li>
+</Tag>

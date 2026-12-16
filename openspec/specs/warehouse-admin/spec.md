@@ -6,7 +6,7 @@ Dar al personal un panel de administración, pensado primero para el celular y u
 ## Requirements
 
 ### Requirement: Admin access requires sign-in and shows only what the role allows
-El panel SHALL exigir iniciar sesión con una cuenta del personal y MUST mostrar solo las acciones que el rol permite: el Gerente ve todo, Despacho mueve el stock y cambia el estante pero no cambia precios ni registra modelos, y Atención no ve acciones que modifican nada. Un acceso directo sin sesión MUST llevar a iniciar sesión, y las rutas del panel hacia la API MUST responder 401 sin sesión.
+El panel SHALL exigir iniciar sesión con una cuenta del personal y MUST mostrar solo las acciones que el rol permite: el Gerente ve todo; Despacho mueve el stock y cambia el estante pero no cambia precios ni registra modelos, y en Pedidos solo consulta los pagados; Atención confirma el pago y cancela pedidos, pero no ve acciones que modifican el catálogo ni el stock. Un acceso directo sin sesión MUST llevar a iniciar sesión, y las rutas del panel hacia la API MUST responder 401 sin sesión.
 
 #### Scenario: Not signed in
 - **WHEN** alguien abre una pantalla del panel sin sesión
@@ -15,6 +15,18 @@ El panel SHALL exigir iniciar sesión con una cuenta del personal y MUST mostrar
 #### Scenario: Role limits
 - **WHEN** un usuario Atención abre un modelo del inventario
 - **THEN** ve el stock y los movimientos pero no los botones de ingreso, retiro ni ajuste, ni el precio ni el estante editables
+
+#### Scenario: Attention operates orders
+- **WHEN** un usuario Atención abre un pedido apartado en Pedidos
+- **THEN** ve «Confirmar pago» y «Cancelar pedido»
+
+#### Scenario: Dispatch only reads paid orders
+- **WHEN** un usuario Despacho abre Pedidos
+- **THEN** ve solo los pedidos pagados y ninguna acción que los cambie
+
+#### Scenario: Orders proxy without session
+- **WHEN** alguien llama sin sesión a la ruta del panel que reenvía `orders` a la API
+- **THEN** recibe 401
 
 ### Requirement: Categories and models can be managed from the panel
 El panel SHALL permitir al Gerente crear, editar y borrar (si no tienen productos) categorías, y registrar y editar modelos con sus variantes de color y talla. Cada formulario MUST validar antes de enviar y mostrar el error del servidor junto al campo correspondiente.
@@ -28,7 +40,7 @@ El panel SHALL permitir al Gerente crear, editar y borrar (si no tienen producto
 - **THEN** el formulario conserva los datos y muestra el error junto al campo SKU
 
 ### Requirement: The inventory screen shows each model as a color-by-size matrix
-El panel SHALL unir productos y almacén en una sola pantalla de Inventario: un resumen (modelos, pares, variantes agotadas y con stock bajo), una lista paginada de modelos con búsqueda por modelo o SKU y filtros por categoría y stock, y, al abrir un modelo, una matriz con los colores en filas y las tallas en columnas donde cada celda muestra el disponible de esa variante. El estado de una celda (agotada, stock bajo o inactiva) MUST informarse también en su nombre accesible y en una leyenda visible, sin depender solo del color.
+El panel SHALL unir productos y almacén en una sola pantalla de Inventario y, al abrir un modelo, mostrar una matriz con los colores en filas y las tallas en columnas donde cada celda muestra el disponible de esa variante. El estado de una celda (agotada, stock bajo o inactiva) MUST informarse también en su nombre accesible y en una leyenda visible, sin depender solo del color.
 
 #### Scenario: Open a model
 - **WHEN** el personal abre un modelo con 2 colores y 5 tallas
@@ -37,6 +49,9 @@ El panel SHALL unir productos y almacén en una sola pantalla de Inventario: un 
 #### Scenario: Alerts are not color only
 - **WHEN** una variante está agotada
 - **THEN** su celda se marca en rojo y su nombre accesible incluye "agotada"
+
+### Requirement: The inventory screen summarizes and lists the models
+La pantalla de Inventario SHALL mostrar un resumen (modelos, pares, variantes agotadas y con stock bajo) y una lista paginada de modelos con búsqueda por modelo o SKU y filtros por categoría y stock.
 
 #### Scenario: Filter by sold-out
 - **WHEN** el personal filtra por "con variantes agotadas"

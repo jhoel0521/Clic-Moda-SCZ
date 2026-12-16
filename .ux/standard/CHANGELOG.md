@@ -2,6 +2,14 @@
 
 The version of the standard increases with every change to `.ux/standard/`. Reports record the version they were made against.
 
+## [0.3.2] — 2026-12-15
+- Glosario de `users.md`: se suman «Caso», «Tomar», «Devolver al agente», «Comprobante recibido», «Borrador», «Clientas» y «Agente» con los términos que no se deben usar. No cambia colores, marca ni tokens.
+- Requested by: equipo (change `admin-orders-crm`, ux-check de las pantallas Casos, Clientas, Agente y Simulador) · Reason: el panel nuevo usa estas palabras y las specs de `whatsapp-channel`, `sales-agent` y `admin-orders-crm` las definen; sin glosario cada pantalla podía decirlas distinto.
+
+## [0.3.1] — 2026-12-15
+- Glosario de `users.md`: «Recojo» pasa de «Retirar el pedido en el almacén» a «Retirar el pedido en el showroom, que es el almacén». No cambia colores, marca ni tokens.
+- Requested by: equipo (change `order-delivery`) · Reason: la tienda y el panel dicen «showroom» a la clienta; el glosario decía solo «almacén» y los dos términos se mezclaban (hallazgo M2 de ux-check de `web-order-flow`).
+
 ## [0.3.0] — 2026-11-12
 - Glosario inicial en `users.md` (Modelo, Talla, Color, Agotada, Últimas unidades, Consultar por WhatsApp, Preguntar cuándo vuelve, Catálogo, Inventario, Imágenes, Principal, Recojo) con los términos que no se deben usar. No cambia colores, marca ni tokens. Los perfiles de usuarios siguen sin definir (piden una entrevista con el cliente).
 - Requested by: equipo (ux-plan-review de `shop-catalog`, PLAN-08) · Reason: los textos de la tienda y del panel necesitan un vocabulario único.

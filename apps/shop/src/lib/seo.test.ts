@@ -51,6 +51,23 @@ describe('buildSeo: página con imagen propia', () => {
   });
 });
 
+describe('buildSeo: título de compartir', () => {
+  it('con shareTitle, og:title y twitter:title lo usan y <title> no cambia', () => {
+    const seo = buildSeo({ ...base, shareTitle: 'Bota Andes · Bs 349,90' });
+
+    expect(find(seo.meta, 'og:title')).toBe('Bota Andes · Bs 349,90');
+    expect(find(seo.meta, 'twitter:title')).toBe('Bota Andes · Bs 349,90');
+    expect(seo.title).toBe('Bota Andes · Clic Moda SC');
+  });
+
+  it('sin shareTitle, los dos son el título', () => {
+    const seo = buildSeo(base);
+
+    expect(find(seo.meta, 'og:title')).toBe('Bota Andes');
+    expect(find(seo.meta, 'twitter:title')).toBe('Bota Andes');
+  });
+});
+
 describe('buildSeo: respaldo de imagen', () => {
   it('usa la imagen de la marca si la página no tiene una', () => {
     const seo = buildSeo({ ...base, fallbackImage: linkImage(ID, 1, 'Logo') });

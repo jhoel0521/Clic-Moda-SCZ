@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Product } from '../lib/catalog';
 import { detail, stubApi, withWhatsapp } from '../test/api-stub';
 import Product_ from './p/[slug].astro';
+import { testLocals } from '../test/locals';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -10,7 +11,7 @@ const html = async (query = '', slug = 'bota-andes') => {
   const container = await AstroContainer.create();
   const request = new Request(`https://tienda.test/p/${slug}${query}`);
   return (
-    await container.renderToResponse(Product_, { params: { slug }, request, locals: { ref: null } })
+    await container.renderToResponse(Product_, { params: { slug }, request, locals: testLocals() })
   ).text();
 };
 const world = (product: Product | null | Error) => stubApi({ settings: withWhatsapp(), product });
@@ -50,6 +51,28 @@ describe('detalle: etiquetas de búsqueda y compartir', () => {
   });
 });
 
+describe('detalle: título de compartir con el precio', () => {
+  it('og:title y twitter:title llevan el nombre y el precio; <title> no cambia', async () => {
+    world(detail());
+
+    const page = await html();
+
+    expect(page).toContain('property="og:title" content="Bota Andes · Bs 349,90"');
+    expect(page).toContain('name="twitter:title" content="Bota Andes · Bs 349,90"');
+    expect(page).toMatch(/<title>Bota Andes · [^<]+<\/title>/);
+    expect(page).not.toContain('<title>Bota Andes · Bs');
+  });
+
+  it('con precios distintos por variante dice «Desde» con el más bajo', async () => {
+    world(detail({ price: '305.00', priceVaries: true }));
+
+    const page = await html();
+
+    expect(page).toContain('property="og:title" content="Bota Andes · Desde Bs 305,00"');
+    expect(page).toContain('name="twitter:title" content="Bota Andes · Desde Bs 305,00"');
+  });
+});
+
 describe('detalle: datos estructurados', () => {
   it('trae un bloque JSON-LD Product válido con la oferta y la disponibilidad', async () => {
     world(detail());
@@ -86,7 +109,7 @@ describe('detalle: errores', () => {
     const response = await container.renderToResponse(Product_, {
       params: { slug: 'nada' },
       request,
-      locals: { ref: null },
+      locals: testLocals(),
     });
 
     expect(response.status).toBe(404);
@@ -103,7 +126,7 @@ describe('product-seo (2)', () => {
     const response = await container.renderToResponse(Product_, {
       params: { slug: 'bota-andes' },
       request,
-      locals: { ref: null },
+      locals: testLocals(),
     });
 
     expect(response.status).toBe(503);

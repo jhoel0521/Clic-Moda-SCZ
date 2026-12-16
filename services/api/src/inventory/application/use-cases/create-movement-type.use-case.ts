@@ -14,7 +14,7 @@ import {
   type MovementTypeResult,
   toMovementTypeResult,
 } from '../dtos/movement-type.dtos.js';
-import { CLOCK, type ClockPort } from '../ports/inventory.ports.js';
+import { CLOCK, type ClockPort } from '../../../shared/application/clock.port.js';
 import { parseName } from '../support/movement-type-access.js';
 
 const MAX_ATTEMPTS = 3;

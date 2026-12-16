@@ -8,3 +8,5 @@ coverage/
 .media/
 .media-test/
 .media-flows/
+reports/
+.erasures/

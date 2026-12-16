@@ -1,8 +1,11 @@
+import { ReservationCommand } from '../domain/entities/reservation-command.entity.js';
 import { StockCommand } from '../domain/entities/stock-command.entity.js';
 import { IdempotencyConflictError } from '../domain/errors/inventory.errors.js';
+import type { ReservationCommandsRepository } from '../domain/reservation-commands.repository.port.js';
 import type { StockCommandsRepository } from '../domain/stock-commands.repository.port.js';
 import type { CommandType } from '../domain/value-objects/command-values.js';
-import { CommandId, type VariantId } from '../domain/value-objects/ids.vo.js';
+import { CommandId, ReservationId, type VariantId } from '../domain/value-objects/ids.vo.js';
+import { HolderRef } from '../domain/value-objects/reservation-values.js';
 import {
   IdempotencyKey,
   Operator,
@@ -12,6 +15,7 @@ import {
 
 export interface QueueWorld {
   commands: StockCommandsRepository;
+  reservations: ReservationCommandsRepository;
   // Crea (o simula) una variante existente sobre la que se pueden encolar comandos.
   newVariant(): Promise<VariantId>;
 }
@@ -150,6 +154,47 @@ function statsCases(make: Factory): void {
   });
 }
 
+// Un RESERVE ya encolado en la misma cola.
+async function queuedReserve(world: QueueWorld, variantId: VariantId): Promise<ReservationCommand> {
+  const reserve = ReservationCommand.reserve(
+    {
+      ...{ reservationId: ReservationId.generate(), variantId, units: 1 },
+      ...{ holderRef: HolderRef.of('pedido-1'), lineNo: 1 },
+    },
+    new Date()
+  );
+  await world.reservations.enqueueAll([reserve]);
+  return reserve;
+}
+
+function reservationCases(make: Factory): void {
+  it('findById de un RESERVE encolado da null', async () => {
+    const world = await make();
+    const reserve = await queuedReserve(world, await world.newVariant());
+
+    expect(await world.commands.findById(reserve.id)).toBeNull();
+  });
+
+  it('una salida con la clave de un RESERVE existente es conflicto y no se crea', async () => {
+    const world = await make();
+    const variantId = await world.newVariant();
+    const reserve = await queuedReserve(world, variantId);
+    const key = reserve.idempotencyKey.value;
+
+    await expect(
+      world.commands.enqueue(command(variantId, { type: 'WITHDRAW', key }))
+    ).rejects.toThrow(IdempotencyConflictError);
+    expect((await world.commands.queueStats()).pending).toBe(1);
+  });
+
+  it('queueStats cuenta un RESERVE pendiente', async () => {
+    const world = await make();
+    await queuedReserve(world, await world.newVariant());
+
+    expect((await world.commands.queueStats()).pending).toBe(1);
+  });
+}
+
 // Suite de contrato: toda implementación del puerto (fake en memoria y TypeORM) debe pasarla.
 export function stockCommandsRepositoryContract(label: string, make: Factory): void {
   describe(`StockCommandsRepository: ${label}`, () => {
@@ -159,5 +204,6 @@ export function stockCommandsRepositoryContract(label: string, make: Factory): v
     keylessCases(make);
     concurrencyCases(make);
     statsCases(make);
+    reservationCases(make);
   });
 }

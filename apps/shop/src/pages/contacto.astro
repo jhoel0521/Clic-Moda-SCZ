@@ -22,7 +22,7 @@ const button =
 >
   <h1 class="text-3xl font-bold text-brand-dark">Contacto</h1>
   <p class="mt-2 text-muted">
-    Cerramos tu compra por WhatsApp: entrega a domicilio o recojo en el almacén.
+    Cerramos tu compra por WhatsApp: entrega a domicilio o recojo en el showroom.
   </p>
   <div class="mt-6 flex flex-col items-start gap-4">
     {whatsapp && (
@@ -33,7 +33,7 @@ const button =
     )}
     {contact.address && (
       <section>
-        <h2 class="font-bold">Almacén</h2>
+        <h2 class="font-bold">Showroom</h2>
         <p>{contact.address}</p>
       </section>
     )}
@@ -54,7 +54,7 @@ const button =
     )}
     {embed && <iframe
       src={embed}
-      title={`Mapa del almacén de ${brandName}`}
+      title={`Mapa del showroom de ${brandName}`}
       width="600"
       height="450"
       loading="lazy"

@@ -1,0 +1,17 @@
+---
+import StoreLayout from './StoreLayout.astro';
+
+interface Props {
+  title: string;
+  /** Ruta canónica de la página (p. ej. /cuenta/entrar). */
+  path: string;
+}
+
+// Cada página de cuenta llama a `markPrivate` en su frontmatter: aquí llegaría tarde.
+const { title, path } = Astro.props;
+---
+
+<StoreLayout title={title} path={path} footerContact={false}>
+  <meta slot="head" name="robots" content="noindex" />
+  <slot />
+</StoreLayout>

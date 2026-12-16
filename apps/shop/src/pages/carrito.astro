@@ -1,0 +1,153 @@
+---
+import CartLine from '../components/CartLine.astro';
+import AccountInvite from '../components/AccountInvite.astro';
+import CheckoutForm from '../components/CheckoutForm.astro';
+import StoreLayout from '../layouts/StoreLayout.astro';
+import { NOTICE_COOKIE, cartOptions, decodeNotice, type Notice } from '../lib/cart-actions';
+import { accountDraft, cartPostFor, dropSession, openCart } from '../lib/cart-session';
+import { noticeText } from '../lib/account-notices';
+import { contextOf } from '../lib/account-page';
+import { CART_COOKIE, writeCart } from '../lib/cart';
+import { resolveCart, totalDecimal } from '../lib/cart-view';
+import { getSettings } from '../lib/settings';
+import { hasWhatsapp, whatsappLink } from '../lib/whatsapp';
+import { checkoutRules } from '../lib/checkout-rules';
+import { confirmOrder, readDraft, type Draft } from '../lib/checkout-post';
+import { formatBs } from '../lib/format';
+
+const secure = Astro.url.protocol === 'https:';
+const rules = await checkoutRules();
+const base = contextOf(Astro);
+
+let draft: Draft | null = null;
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const mine = base.session ? base : null;
+  if (await cartPostFor(form, Astro.cookies, secure, rules, mine)) {
+    return Astro.redirect('/carrito', 303);
+  }
+  if (form.get('accion') === 'confirmar') {
+    const opened = await openCart(Astro.cookies, secure, base.session ? base : null);
+    const lines = opened.lines;
+    const { ref, clientIp } = Astro.locals;
+    const result = await confirmOrder(form, {
+      jar: Astro.cookies,
+      secure,
+      lines,
+      ref,
+      clientIp,
+      rules,
+      account: opened.ctx,
+    });
+    if (result.kind === 'redirect') return Astro.redirect(`/pedido/${result.id}`, 303);
+    draft = result.draft;
+  }
+}
+
+// El carrito privado de una clienta no se indexa ni se guarda en cachés.
+Astro.response.headers.set('X-Robots-Tag', 'noindex');
+Astro.response.headers.set('Cache-Control', 'no-store');
+
+const notices: Notice[] = [];
+const fromSignIn = noticeText(Astro.url.searchParams.get('aviso'), rules?.maxPairs);
+if (fromSignIn) notices.push({ kind: 'info', text: fromSignIn });
+const saved = decodeNotice(Astro.cookies.get(NOTICE_COOKIE)?.value);
+if (saved) {
+  notices.push(saved);
+  Astro.cookies.delete(NOTICE_COOKIE, { path: '/' });
+}
+
+const cart = await openCart(Astro.cookies, secure, base.session ? base : null);
+const view = await resolveCart(cart.lines);
+const gone = view.filter((item) => item.state === 'gone');
+if (gone.length > 0) {
+  const kept = view.filter((item) => item.state !== 'gone').map((item) => item.line);
+  Astro.cookies.set(CART_COOKIE, writeCart(kept), cartOptions(secure));
+  notices.push({
+    kind: 'error',
+    text:
+      gone.length === 1
+        ? 'Un producto ya no está disponible y lo quitamos de tu carrito'
+        : 'Algunos productos ya no están disponibles y los quitamos de tu carrito',
+  });
+}
+const blocked = view.some((item) => item.state === 'out' || item.state === 'error');
+const shown = view.filter((item) => item.state !== 'gone');
+const newDraft: Draft = readDraft(new FormData());
+// Con sesión el formulario llega con los datos de la cuenta, editables; sin ellos, vacío.
+if (cart.ctx) {
+  const me = await accountDraft(cart.ctx);
+  if (me === 'expired') dropSession(Astro.cookies);
+  else if (me) ({ name: newDraft.name, phone: newDraft.phone } = me);
+}
+const { contact } = await getSettings();
+const chatHref = hasWhatsapp(contact.whatsapp) ? whatsappLink(contact.whatsapp) : '/contacto';
+const lastOrder = Astro.cookies.get('ultimo_pedido')?.value;
+const button =
+  'inline-flex min-h-12 items-center justify-center rounded-xl bg-brand px-5 font-semibold text-on-brand';
+---
+
+<StoreLayout title="Tu carrito" path="/carrito" footerContact={false}>
+  <meta slot="head" name="robots" content="noindex" />
+  <h1 class="text-3xl font-bold text-brand-dark">Tu carrito</h1>
+  <div role="status" class="mt-4 flex flex-col gap-2">
+    {notices.map((notice) => (
+      <div
+        class:list={[
+          'rounded-xl border p-3 text-sm font-semibold',
+          notice.kind === 'error'
+            ? 'border-danger text-danger'
+            : 'border-line bg-brand-soft text-ink',
+        ]}
+      >
+        <p>{notice.text}</p>
+        {notice.retry && (
+          <form method="post" action="/carrito" class="mt-2">
+            <input type="hidden" name="accion" value="agregar" />
+            <input type="hidden" name="slug" value={notice.retry.slug} />
+            <input type="hidden" name="sku" value={notice.retry.sku} />
+            <button
+              type="submit"
+              class="min-h-12 rounded-xl border border-neutral-500 bg-white px-4 text-ink"
+            >
+              Reintentar
+            </button>
+          </form>
+        )}
+      </div>
+    ))}
+  </div>
+  {shown.length === 0 ? (
+    <section class="mt-6 flex flex-col items-start gap-4">
+      <p class="text-lg">Tu carrito está vacío.</p>
+      <a href="/catalogo" class={button}>
+        Ver el catálogo
+      </a>
+      {lastOrder && (
+        <a
+          href={`/pedido/${encodeURIComponent(lastOrder)}`}
+          class="min-h-12 py-3 font-semibold text-brand-dark underline"
+        >
+          Ver tu pedido
+        </a>
+      )}
+    </section>
+  ) : (
+    <section class="mt-6 flex flex-col gap-4">
+      <ul class="flex flex-col gap-3">
+        {shown.map((item) => (
+          <CartLine
+            view={item}
+            maxPairs={rules?.maxPairs ?? null}
+            error={(draft ?? newDraft).errors.lines[view.indexOf(item)]}
+          />
+        ))}
+      </ul>
+      <p class="text-xl">
+        Total: <strong>{formatBs(totalDecimal(shown))}</strong>
+      </p>
+      <CheckoutForm rules={rules} draft={draft ?? newDraft} blocked={blocked} chatHref={chatHref} />
+      {!cart.ctx && <AccountInvite path="/carrito" />}
+    </section>
+  )}
+</StoreLayout>

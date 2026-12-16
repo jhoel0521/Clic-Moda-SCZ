@@ -47,7 +47,7 @@ El sistema MUST representar los precios como cantidades exactas de centavos de b
 - **THEN** el sistema lo rechaza como inválido
 
 ### Requirement: Products and variants are edited, never deleted
-El sistema SHALL permitir al Gerente editar los datos de un producto y de sus variantes, agregar variantes nuevas, y activar o desactivar productos y variantes. El sistema MUST NOT permitir borrar productos ni variantes, para conservar el historial de inventario y de pedidos. Un producto o variante inactivo SHALL seguir visible para el personal.
+El sistema SHALL permitir al Gerente editar los datos de un producto y de sus variantes, agregar variantes nuevas, y activar o desactivar productos y variantes. El sistema MUST NOT permitir borrar productos ni variantes, para conservar el historial de inventario y de pedidos. Un producto o variante inactivo SHALL seguir visible para el personal. Cambiar el SKU de una variante que tiene movimientos de inventario o reservas MUST rechazarse como conflicto.
 
 #### Scenario: Deactivate a product
 - **WHEN** el Gerente desactiva un producto
@@ -59,6 +59,10 @@ El sistema SHALL permitir al Gerente editar los datos de un producto y de sus va
 
 #### Scenario: Change a SKU
 - **WHEN** el Gerente intenta cambiar el SKU de una variante que ya tiene movimientos de inventario
+- **THEN** el sistema lo rechaza como conflicto
+
+#### Scenario: Change the SKU of a variant with reservations
+- **WHEN** el Gerente intenta cambiar el SKU de una variante sin movimientos pero con una reserva
 - **THEN** el sistema lo rechaza como conflicto
 
 ### Requirement: Products can be searched and listed by any staff role

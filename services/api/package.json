@@ -23,6 +23,7 @@
     "test:cov": "vitest run --coverage",
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
     "test:e2e": "pnpm build && vitest run --config ./vitest.config.e2e.ts",
+    "agent:eval": "pnpm build && vitest run --config ./vitest.config.e2e.ts test/agent/deepseek-eval.e2e-spec.ts",
     "dev": "nest start --watch",
     "db:cli": "node --env-file-if-exists=.env node_modules/typeorm/cli.js",
     "migration:run": "pnpm build && pnpm db:cli migration:run -d dist/shared/infrastructure/database/data-source.js",
@@ -32,6 +33,8 @@
     "seed:manager": "pnpm build && node --env-file-if-exists=.env dist/identity/infrastructure/cli/seed-manager.js",
     "seed:catalog": "pnpm build && node --env-file-if-exists=.env dist/seed/seed-catalog.js",
     "roles:assign": "pnpm build && node --env-file-if-exists=.env dist/identity/infrastructure/cli/assign-roles.js",
+    "retention": "pnpm build && node --env-file-if-exists=.env dist/privacy/infrastructure/cli/retention.js",
+    "reapply-erasures": "pnpm build && node --env-file-if-exists=.env dist/accounts/infrastructure/cli/reapply-erasures.js",
     "password:reset": "pnpm build && node --env-file-if-exists=.env dist/identity/infrastructure/cli/reset-password.js",
     "db:drop": "pnpm build && pnpm db:cli schema:drop -d dist/shared/infrastructure/database/data-source.js"
   },

@@ -1,0 +1,31 @@
+---
+interface Props {
+  slug: string;
+  /** Ya está en su lista: el botón la quita. */
+  saved: boolean;
+  /** A dónde vuelve después (el mismo detalle, con la talla y el color elegidos). */
+  back: string;
+  /** Aviso junto al botón, p. ej. la lista llena. */
+  notice?: string | null;
+}
+
+const { slug, saved, back, notice = null } = Astro.props;
+// Acción secundaria: mismo estilo que la consulta por WhatsApp. Funciona sin JavaScript.
+---
+
+<form method="post" action="/cuenta/deseos" class="flex flex-col gap-2">
+  <input type="hidden" name="accion" value={saved ? 'quitar' : 'guardar'} />
+  <input type="hidden" name="slug" value={slug} />
+  <input type="hidden" name="volver" value={back} />
+  <button
+    type="submit"
+    class="inline-flex min-h-12 w-full items-center justify-center rounded-xl border-2 border-brand-dark px-5 font-semibold text-brand-dark"
+  >
+    {saved ? 'Quitar de mi lista' : 'Guardar en mi lista'}
+  </button>
+  {notice && (
+    <p role="alert" class="text-sm font-semibold text-danger">
+      {notice}
+    </p>
+  )}
+</form>

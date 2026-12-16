@@ -16,7 +16,7 @@ test.describe('el Gerente: configuración de la tienda', () => {
     await page.getByLabel('Nombre de la tienda').fill(name);
     await page.getByRole('button', { name: 'Guardar cambios' }).click();
 
-    await expect(page.getByRole('status')).toContainText('menos de un minuto');
+    await expect(page.getByRole('main').getByRole('status')).toContainText('menos de un minuto');
     const read = await request.get('http://localhost:10018/store-settings');
     expect((await read.json()).brandName).toBe(name);
     expect(read.headers()['cache-control']).toBe('public, max-age=15');

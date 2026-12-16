@@ -11,6 +11,9 @@ export interface CatalogState {
   page: number;
 }
 
+// Cuántos modelos trae cada página del catálogo (6 bloques de 4).
+export const CATALOG_PAGE_SIZE = 24;
+
 const SORT_FROM_URL = { 'precio-asc': 'price_asc', 'precio-desc': 'price_desc' } as const;
 const SORT_TO_URL = { price_asc: 'precio-asc', price_desc: 'precio-desc' } as const;
 
@@ -41,6 +44,7 @@ export function parseCatalogState(search: URLSearchParams): CatalogState {
 // Lo que se le pide a la API.
 export const toListParams = (state: CatalogState): ListParams => ({
   page: state.page,
+  pageSize: CATALOG_PAGE_SIZE,
   category: state.category ?? undefined,
   size: state.size ?? undefined,
   q: state.q ?? undefined,
@@ -60,6 +64,10 @@ export function catalogHref(state: CatalogState): string {
   const text = search.toString();
   return text ? `/catalogo?${text}` : '/catalogo';
 }
+
+// La misma URL de `catalogHref` hacia la ruta que entrega una página para la carga continua.
+export const catalogChunkHref = (state: CatalogState): string =>
+  catalogHref(state).replace('/catalogo', '/catalogo/mas');
 
 // Cambiar un filtro vuelve a la página 1 (los resultados cambian); cambiar solo la página no toca los filtros.
 export const withFilter = (state: CatalogState, change: Partial<CatalogState>): CatalogState => ({

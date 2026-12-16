@@ -1,18 +1,26 @@
 import type { APIRoute } from 'astro';
 import { callApi, fetchRaw } from '../../lib/api-server';
+import { allowed, isAttachmentDownload, isRawPath } from '../../lib/proxy-paths';
 
-// Solo estas rutas de la API pueden alcanzarse desde el navegador a través del panel.
-const ALLOWED = ['catalog/', 'inventory/', 'auth/me'];
-// La configuración de la tienda es una sola ruta exacta (GET público y PUT del Gerente).
-const isSettings = (path: string): boolean => path === 'store-settings';
+const MEDIA_RESPONSE_HEADERS = [
+  'content-type',
+  'cache-control',
+  'etag',
+  'content-disposition',
+  'x-content-type-options',
+  'content-security-policy',
+];
 
-// Las imágenes viajan sin interpretar: se suben como multipart y se devuelven como bytes.
-// Cuenta solo `media` exacto o `media/...` (no cualquier ruta que empiece por "media").
-const isMedia = (path: string): boolean =>
-  path === 'media' || path.startsWith('media/') || path.startsWith('public/media/');
-const allowed = (path: string): boolean =>
-  isMedia(path) || isSettings(path) || ALLOWED.some((prefix) => path.startsWith(prefix));
-const MEDIA_RESPONSE_HEADERS = ['content-type', 'cache-control', 'etag'];
+// Un adjunto del chat nunca se interpreta ni se ejecuta en el navegador, lo mande o no la API:
+// el tipo y la política son siempre los del panel; caché y disposición, los de la API si los trae.
+const ATTACHMENT_CSP = "default-src 'none'; sandbox";
+
+function applyAttachmentHeaders(out: Headers): void {
+  if (!out.has('cache-control')) out.set('cache-control', 'private, no-store');
+  if (!out.has('content-disposition')) out.set('content-disposition', 'inline');
+  out.set('x-content-type-options', 'nosniff');
+  out.set('content-security-policy', ATTACHMENT_CSP);
+}
 
 // La clave de idempotencia de un movimiento de stock debe llegar tal cual a la API.
 const idempotencyHeader = (request: Request): Record<string, string> => {
@@ -22,7 +30,7 @@ const idempotencyHeader = (request: Request): Record<string, string> => {
 
 const hasBody = (method: string): boolean => !['GET', 'HEAD', 'DELETE'].includes(method);
 
-// Reenvía imágenes (subida multipart, JSON de encuadre y bytes de vuelta) con el token de la sesión.
+// Reenvía imágenes, el envío del simulador y los adjuntos (multipart de ida, bytes de vuelta) con el token de la sesión.
 async function forwardMedia(path: string, request: Request, token: string | undefined): Promise<Response> {
   const headers: Record<string, string> = {};
   for (const name of ['content-type', 'if-none-match']) {
@@ -37,6 +45,7 @@ async function forwardMedia(path: string, request: Request, token: string | unde
     const value = upstream.headers.get(name);
     if (value) out.set(name, value);
   }
+  if (isAttachmentDownload(path)) applyAttachmentHeaders(out);
   const empty = upstream.status === 204 || upstream.status === 304;
   return new Response(empty ? null : upstream.body, { status: upstream.status, headers: out });
 }
@@ -45,7 +54,7 @@ async function forwardMedia(path: string, request: Request, token: string | unde
 const forward: APIRoute = async ({ params, request, locals }) => {
   const path = params.path ?? '';
   if (!allowed(path)) return Response.json({ message: 'Ruta no permitida' }, { status: 404 });
-  if (isMedia(path)) return forwardMedia(path, request, locals.session?.token);
+  if (isRawPath(path)) return forwardMedia(path, request, locals.session?.token);
   const url = new URL(request.url);
   const body = hasBody(request.method) ? await request.json().catch(() => undefined) : undefined;
   const result = await callApi(`/${path}${url.search}`, {

@@ -54,7 +54,7 @@ test.describe('el Gerente: fotos del producto', () => {
     await addPhoto(page, second, [48, 90, 199]);
     await page.getByRole('button', { name: `Subir la foto ${second}` }).click();
     await page.getByRole('button', { name: 'Guardar fotos' }).click();
-    await expect(page.getByRole('status')).toContainText('Fotos guardadas');
+    await expect(page.getByRole('main').getByRole('status')).toContainText('Fotos guardadas');
 
     await page.reload();
     await page.waitForLoadState('networkidle');

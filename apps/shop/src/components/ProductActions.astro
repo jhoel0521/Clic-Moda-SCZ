@@ -1,0 +1,22 @@
+---
+import AddToCartForm from './AddToCartForm.astro';
+import InquiryCta from './InquiryCta.astro';
+
+interface Props {
+  /** ready: talla disponible elegida · restock: todo agotado · pick: falta elegir talla. */
+  state: 'ready' | 'restock' | 'pick';
+  slug: string;
+  /** SKU de la variante elegida; solo con `ready`. */
+  sku: string | null;
+  /** Enlace de WhatsApp de la consulta, o null si no hay número o falta la talla. */
+  href: string | null;
+  compact?: boolean;
+}
+
+const { state, slug, sku, href, compact = false } = Astro.props;
+---
+
+<!-- La acción principal de la página: agregar al carrito, elegir la talla o, con todo agotado, preguntar. -->
+{state === 'ready' && sku && <AddToCartForm slug={slug} sku={sku} compact={compact} />}
+{state === 'pick' && <InquiryCta state="pick" href={null} compact={compact} />}
+{state === 'restock' && href && <InquiryCta state="restock" href={href} compact={compact} />}

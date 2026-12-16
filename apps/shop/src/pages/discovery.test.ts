@@ -46,4 +46,14 @@ describe('discovery (2)', () => {
     expect(text).toContain('Sitemap: https://tienda.test/sitemap.xml');
     expect(text).toContain('Allow: /');
   });
+
+  it('SCP Private pages excluded: robots.txt excluye /carrito y /pedido/', async () => {
+    const text = await (await robots(context('/robots.txt'))).text();
+
+    expect(text).toContain('Disallow: /carrito\n');
+    expect(text).toContain('Disallow: /pedido/\n');
+    expect(text).toContain('Disallow: /cuenta\n');
+    expect(text).toContain('Disallow: /catalogo/mas\n');
+    expect(text).toContain('Sitemap: https://tienda.test/sitemap.xml');
+  });
 });

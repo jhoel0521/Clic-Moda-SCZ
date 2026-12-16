@@ -129,3 +129,13 @@ describe('EventDispatcher: apagado', () => {
     expect(subscriber.applied.size).toBe(2);
   });
 });
+
+describe('EventDispatcher: registro al arrancar', () => {
+  it('onModuleInit registra los suscriptores sin ninguna pasada', async () => {
+    const { store, dispatcher, publish } = setup(new TestSubscriber('a'), new TestSubscriber('b'));
+    await dispatcher.onModuleInit();
+    publish();
+
+    expect((await store.stats(T0)).pending).toBe(2);
+  });
+});

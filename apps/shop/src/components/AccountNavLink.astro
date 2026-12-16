@@ -1,0 +1,22 @@
+---
+import SocialIcon from './SocialIcon.astro';
+
+interface Props {
+  /** Ruta de la página actual, para marcar el enlace activo. */
+  pathname: string;
+  class?: string;
+}
+
+// El mismo icono «Cuenta» para todas las visitas: sin sesión, `/cuenta` las lleva a entrar.
+const { pathname, class: className } = Astro.props;
+const active = pathname === '/cuenta' || pathname.startsWith('/cuenta/');
+---
+
+<a
+  href="/cuenta"
+  aria-label="Cuenta"
+  aria-current={active ? 'page' : undefined}
+  class:list={[className, active ? 'text-brand-dark' : undefined]}
+>
+  <SocialIcon network="user" class="size-5 lg:size-6" />
+</a>

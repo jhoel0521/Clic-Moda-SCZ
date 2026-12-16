@@ -1,0 +1,35 @@
+---
+import type { CardProduct } from '../lib/catalog';
+import { catalogChunkHref, catalogHref, type CatalogState } from '../lib/catalog-url';
+import { toBlocks } from '../lib/masonry';
+import MasonryBlock from './MasonryBlock.astro';
+
+interface Props {
+  /** Los modelos de UNA página, en el orden del catálogo. */
+  items: CardProduct[];
+  /** Total del catálogo filtrado (no de la página). */
+  total: number;
+  /** El estado de la página siguiente, o null si es la última. */
+  next: CatalogState | null;
+  /** Las dos primeras fotos de la lista cargan de inmediato (la página, no el fragmento). */
+  first?: boolean;
+}
+
+const { items, total, next, first = false } = Astro.props;
+const blocks = toBlocks(items);
+---
+
+<ul class="masonry-list" data-total={total} data-catalog-list>
+  {blocks.map((block, index) => (
+    <MasonryBlock items={block} priority={first && index === 0} />
+  ))}
+</ul>
+{next && (
+  <a
+    data-next
+    href={catalogHref(next)}
+    data-chunk={catalogChunkHref(next)}
+    hidden
+    aria-hidden="true"
+  ></a>
+)}

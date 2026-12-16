@@ -1,11 +1,16 @@
 import type { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '../../src/app.module.js';
 import { Role } from '../../src/identity/domain/value-objects/role.vo.js';
-import { reseedMovementTypes } from './db.js';
+import { envSchema } from '../../src/shared/infrastructure/config/env.schema.js';
+import { configureHttp } from '../../src/shared/infrastructure/http/configure-http.js';
+import { reseedMovementTypes, retryOnDeadlock } from './db.js';
+import { registerSubscribersAgain } from './events.js';
 import { resetDatabase, seedStaff, STAFF_PASSWORD } from './identity.js';
 
 export interface StaffTokens {
@@ -14,9 +19,27 @@ export interface StaffTokens {
   atencion: string;
 }
 
-export async function startApp(): Promise<INestApplication<App>> {
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+export interface StartAppOptions {
+  env?: Record<string, string>;
+  overrides?: { token: unknown; useValue: unknown }[];
+  beforeInit?: (app: INestApplication<App>) => void | Promise<void>;
+}
+
+// Compila e inicia la app sin pasar por main.ts. `env` reemplaza ConfigService con el entorno de la
+// prueba más esos valores; `overrides` sustituye proveedores; `beforeInit` corre antes de `app.init()`.
+export async function startApp(options: StartAppOptions = {}): Promise<INestApplication<App>> {
+  const builder = Test.createTestingModule({ imports: [AppModule] });
+  if (options.env) {
+    const config = new ConfigService(envSchema.parse({ ...process.env, ...options.env }));
+    builder.overrideProvider(ConfigService).useValue(config);
+  }
+  for (const { token, useValue } of options.overrides ?? []) {
+    builder.overrideProvider(token).useValue(useValue);
+  }
+  const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication<INestApplication<App>>();
+  configureHttp(app as unknown as NestExpressApplication, app.get(ConfigService));
+  await options.beforeInit?.(app);
   await app.init();
   return app;
 }
@@ -65,6 +88,9 @@ const CATALOG_TABLES = [
   'product_variants',
   'products',
   'categories',
+  'orders', // order_lines y stock_reservations caen solas por sus FK
+  'carts', // sin FK: sin nombrarla sobrevive al CASCADE
+  'customers', // no referencia a ninguna tabla listada: sin nombrarla sobrevive al CASCADE
 ];
 
 // Vacía solo las tablas de catálogo e inventario (conserva usuarios y sesiones: iniciar sesión en
@@ -75,7 +101,8 @@ export async function resetCatalog(app: INestApplication<App>): Promise<void> {
   if (!String(row.db).endsWith('_test'))
     throw new Error('Se niega a limpiar una base que no es de pruebas');
   const tables = CATALOG_TABLES.map((table) => `"${table}"`).join(', ');
-  await dataSource.query(`TRUNCATE ${tables} CASCADE`);
-  await dataSource.query('TRUNCATE "movement_types" CASCADE');
+  await retryOnDeadlock(() => dataSource.query(`TRUNCATE ${tables} CASCADE`));
+  await retryOnDeadlock(() => dataSource.query('TRUNCATE "movement_types" CASCADE'));
   await reseedMovementTypes(dataSource);
+  await registerSubscribersAgain(app);
 }

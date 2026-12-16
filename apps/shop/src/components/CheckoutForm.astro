@@ -1,0 +1,144 @@
+---
+import type { CheckoutRules } from '../lib/checkout-rules';
+import type { Draft } from '../lib/checkout-post';
+
+interface Props {
+  rules: CheckoutRules | null;
+  draft: Draft;
+  /** Hay líneas agotadas o ilegibles: hay que quitarlas antes de confirmar. */
+  blocked: boolean;
+  /** Enlace al chat de la tienda, o a Contacto si no hay número. */
+  chatHref: string;
+}
+
+const { rules, draft, blocked, chatHref } = Astro.props;
+const { errors } = draft;
+const minutes = rules ? Math.round(rules.holdSeconds / 60) : null;
+const field = 'min-h-12 w-full rounded-xl border border-neutral-500 bg-white px-3 text-base';
+const MODES = [
+  { value: 'DELIVERY', label: 'A domicilio' },
+  { value: 'PICKUP', label: 'Recojo en el showroom' },
+] as const;
+---
+
+<form
+  method="post"
+  action="/carrito"
+  class="flex flex-col gap-5 rounded-2xl border border-line bg-white p-4"
+  aria-labelledby="confirmar-titulo"
+>
+  <h2 id="confirmar-titulo" class="text-xl font-bold">
+    Confirma tu pedido
+  </h2>
+  <p class="text-sm text-muted">
+    {minutes !== null
+      ? `Al confirmar, tus pares quedan apartados ${minutes} minutos. El pago se hace por WhatsApp.`
+      : 'Al confirmar, tus pares quedan apartados. El pago se hace por WhatsApp.'}
+  </p>
+  {errors.banner && (
+    <div role="alert" class="rounded-xl border border-danger p-3 text-sm font-semibold text-danger">
+      {errors.banner.text}
+      {errors.banner.chat && (
+        <a
+          href={chatHref}
+          rel="noreferrer"
+          class="mt-2 block min-h-12 py-3 text-brand-dark underline"
+        >
+          {chatHref === '/contacto' ? 'Ver cómo contactarnos' : 'Escribirnos por WhatsApp'}
+        </a>
+      )}
+    </div>
+  )}
+  <input type="hidden" name="accion" value="confirmar" />
+  <input type="hidden" name="clave" value={draft.clave} />
+  <div class="flex flex-col gap-1.5">
+    <label for="nombre" class="text-sm font-semibold">
+      Tu nombre
+    </label>
+    <input
+      id="nombre"
+      name="nombre"
+      type="text"
+      autocomplete="name"
+      maxlength="100"
+      required
+      value={draft.name}
+      class={field}
+      aria-invalid={errors.name ? 'true' : undefined}
+      aria-describedby={errors.name ? 'nombre-error' : undefined}
+    />
+    {errors.name && (
+      <p id="nombre-error" class="text-sm font-semibold text-danger">
+        {errors.name}
+      </p>
+    )}
+  </div>
+  <div class="flex flex-col gap-1.5">
+    <label for="whatsapp" class="text-sm font-semibold">
+      Tu WhatsApp
+    </label>
+    <input
+      id="whatsapp"
+      name="whatsapp"
+      type="tel"
+      autocomplete="tel"
+      inputmode="tel"
+      required
+      value={draft.phone}
+      class={field}
+      aria-invalid={errors.phone ? 'true' : undefined}
+      aria-describedby={errors.phone ? 'whatsapp-error whatsapp-ayuda' : 'whatsapp-ayuda'}
+    />
+    <p id="whatsapp-ayuda" class="text-sm text-muted">
+      Ejemplo: 7123 4567
+    </p>
+    {errors.phone && (
+      <p id="whatsapp-error" class="text-sm font-semibold text-danger">
+        {errors.phone}
+      </p>
+    )}
+  </div>
+  <fieldset
+    class="flex flex-col gap-2"
+    aria-describedby={errors.mode ? 'modalidad-error' : undefined}
+  >
+    <legend class="mb-1 text-sm font-semibold">Cómo quieres recibirlo</legend>
+    {MODES.map((mode) => (
+      <label class="flex min-h-12 items-center gap-3 rounded-xl border border-neutral-500 bg-white px-3">
+        <input
+          type="radio"
+          name="modalidad"
+          value={mode.value}
+          required
+          checked={draft.mode === mode.value}
+          class="size-5 accent-brand-dark"
+        />
+        {mode.label}
+      </label>
+    ))}
+    {errors.mode && (
+      <p id="modalidad-error" class="text-sm font-semibold text-danger">
+        {errors.mode}
+      </p>
+    )}
+  </fieldset>
+  {blocked && (
+    <p id="confirmar-bloqueado" class="text-sm font-semibold text-warning">
+      Quita las líneas agotadas o que no pudimos leer para poder confirmar tu pedido.
+    </p>
+  )}
+  <button
+    type="submit"
+    data-submit-once
+    disabled={blocked}
+    aria-describedby={blocked ? 'confirmar-bloqueado' : undefined}
+    class="min-h-12 rounded-xl bg-brand px-5 font-semibold text-on-brand disabled:opacity-60"
+  >
+    {errors.banner?.retry ? 'Reintentar' : 'Confirmar pedido'}
+  </button>
+  <p data-submit-status role="status" class="text-sm text-muted"></p>
+</form>
+<script>
+  import { initSubmitOnce } from '../scripts/submit-once';
+  initSubmitOnce();
+</script>

@@ -1,0 +1,103 @@
+---
+import { formatBs } from '../lib/format';
+import { variantLabel, type ViewLine } from '../lib/cart-view';
+import { decimalToCents } from '../lib/cart-view';
+import { centsToDecimal } from '../lib/order-message';
+import AvailabilityBadge from './AvailabilityBadge.astro';
+
+interface Props {
+  view: ViewLine;
+  /** Tope de pares por pedido; sin las reglas no se ofrece cambiar unidades. */
+  maxPairs: number | null;
+  /** Mensaje de la API junto a esta línea (error 422 de `lines[i].*`). */
+  error?: string;
+}
+
+const { view, maxPairs, error } = Astro.props;
+const { line, state, product, variant } = view;
+const label = product && variant ? variantLabel(product.name, variant) : line.sku;
+const photo = product?.photos[0];
+const subtotal = variant ? centsToDecimal(decimalToCents(variant.price) * line.units) : null;
+const control =
+  'min-h-12 rounded-xl border border-neutral-500 bg-white px-3 text-base font-semibold text-ink';
+const errorId = `error-${line.sku}`;
+---
+
+<li class="flex flex-col gap-3 rounded-2xl border border-line bg-white p-4">
+  <div class="flex gap-3">
+    {photo ? (
+      <img
+        src={photo.thumb}
+        alt=""
+        width="80"
+        height="100"
+        loading="lazy"
+        class="h-24 w-20 shrink-0 rounded-xl bg-brand-soft object-cover"
+      />
+    ) : (
+      <div class="h-24 w-20 shrink-0 rounded-xl bg-brand-soft" aria-hidden="true" />
+    )}
+    <div class="flex min-w-0 flex-1 flex-col gap-1">
+      <h2 class="text-base font-bold wrap-anywhere">{product?.name ?? line.sku}</h2>
+      {variant && (
+        <p class="text-sm text-muted">
+          Talla {variant.size}
+          {variant.color && `, ${variant.color}`}
+        </p>
+      )}
+      {state === 'error' && (
+        <p class="text-sm font-semibold text-warning">No pudimos leer este producto ahora</p>
+      )}
+      {state === 'out' && (
+        <div>
+          <AvailabilityBadge availability="out" />
+        </div>
+      )}
+      {variant && (
+        <p class="text-sm">
+          {formatBs(variant.price)} × {line.units}
+          {subtotal && <strong class="ms-1">{formatBs(subtotal)}</strong>}
+        </p>
+      )}
+    </div>
+  </div>
+  {error && (
+    <p id={errorId} class="text-sm font-semibold text-danger">
+      {error}
+    </p>
+  )}
+  <div class="flex flex-wrap items-end gap-2">
+    {state !== 'out' && maxPairs !== null && (
+      <form method="post" action="/carrito" class="flex flex-wrap items-end gap-2">
+        <input type="hidden" name="accion" value="cambiar" />
+        <input type="hidden" name="sku" value={line.sku} />
+        <div class="flex flex-col gap-1.5">
+          <label for={`unidades-${line.sku}`} class="text-sm font-semibold">
+            Pares
+          </label>
+          <input
+            id={`unidades-${line.sku}`}
+            name="unidades"
+            type="number"
+            inputmode="numeric"
+            min="0"
+            max={maxPairs}
+            value={line.units}
+            class={`${control} w-20`}
+            aria-describedby={error ? errorId : undefined}
+          />
+        </div>
+        <button type="submit" class={`${control} bg-white`}>
+          Cambiar
+        </button>
+      </form>
+    )}
+    <form method="post" action="/carrito">
+      <input type="hidden" name="accion" value="quitar" />
+      <input type="hidden" name="sku" value={line.sku} />
+      <button type="submit" class={`${control} text-danger`} aria-label={`Quitar ${label}`}>
+        Quitar
+      </button>
+    </form>
+  </div>
+</li>

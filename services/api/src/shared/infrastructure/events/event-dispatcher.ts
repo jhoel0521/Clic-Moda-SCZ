@@ -4,6 +4,7 @@ import {
   Logger,
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
+  type OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { afterFailure, DELIVERY_POLICY } from '../../application/events/delivery-policy.js';
@@ -22,7 +23,9 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 // reclama con un intento ya contado; un fallo reprograma con espera creciente y, al agotar los intentos,
 // pasa a «necesita revisión». Un suscriptor que falla no frena a los demás (cada uno tiene su entrega).
 @Injectable()
-export class EventDispatcher implements OnApplicationBootstrap, OnApplicationShutdown {
+export class EventDispatcher
+  implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown
+{
   private readonly logger = new Logger(EventDispatcher.name);
   private running = false;
   private loop: Promise<void> | null = null;
@@ -32,6 +35,12 @@ export class EventDispatcher implements OnApplicationBootstrap, OnApplicationShu
     private readonly registry: EventSubscriberRegistry,
     private readonly config: ConfigService<Env, true>
   ) {}
+
+  // Registra los suscriptores antes de cualquier onApplicationBootstrap y antes de escuchar: ningún evento
+  // publicado por una petición queda sin entrega, tampoco con el despachador apagado.
+  async onModuleInit(): Promise<void> {
+    await this.deliveries.registerSubscribers(this.registry.names(), new Date());
+  }
 
   onApplicationBootstrap(): void {
     if (this.config.get('EVENT_DISPATCHER', { infer: true }) === 'off') return;

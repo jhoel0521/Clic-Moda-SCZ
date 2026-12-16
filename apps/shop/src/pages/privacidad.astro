@@ -1,0 +1,106 @@
+---
+import StoreLayout from '../layouts/StoreLayout.astro';
+import { privacyTerms } from '../lib/privacy-terms';
+import { getSettings } from '../lib/settings';
+import { hasWhatsapp, whatsappLink } from '../lib/whatsapp';
+
+const [{ brandName, contact }, terms] = await Promise.all([getSettings(), privacyTerms()]);
+const chat = hasWhatsapp(contact.whatsapp)
+  ? whatsappLink(contact.whatsapp, `Hola ${brandName}, quiero borrar mi cuenta`)
+  : null;
+const section = 'mt-8 flex flex-col gap-2';
+const heading = 'text-xl font-bold';
+---
+
+<StoreLayout
+  title="Privacidad"
+  description={`Qué datos guarda ${brandName}, para qué los usa y cómo pedir que los borre.`}
+  path="/privacidad"
+>
+  <h1 class="text-3xl font-bold text-brand-dark">Política de privacidad</h1>
+  <p class="mt-2 text-muted">
+    Aquí explicamos qué datos tuyos guardamos en {brandName}, para qué y cómo pedir que los
+    borremos.
+  </p>
+  <section class={section} aria-labelledby="que-guardamos">
+    <h2 id="que-guardamos" class={heading}>
+      Qué guardamos
+    </h2>
+    <ul class="list-disc pl-6">
+      <li>Tu correo.</li>
+      <li>Tu nombre y tu WhatsApp.</li>
+      <li>Lo que Google nos entrega si entras con Google: tu correo y tu nombre.</li>
+      <li>Tus pedidos, tu carrito y tu lista de deseos.</li>
+      <li>La dirección de entrega de un pedido a domicilio.</li>
+      <li>Tus chats con la tienda por WhatsApp, con las fotos y archivos que mandes.</li>
+    </ul>
+  </section>
+  <section class={section} aria-labelledby="para-que">
+    <h2 id="para-que" class={heading}>
+      Para qué lo usamos
+    </h2>
+    <p>
+      Para atender tus pedidos y tu cuenta: apartar tus pares, escribirte por WhatsApp y guardar tu
+      historial.
+    </p>
+  </section>
+  <section class={section} aria-labelledby="quien-lo-ve">
+    <h2 id="quien-lo-ve" class={heading}>
+      Quién lo ve
+    </h2>
+    <p>Solo el equipo de la tienda. No vendemos tus datos ni los compartimos con nadie.</p>
+  </section>
+  <section class={section} aria-labelledby="plazos">
+    <h2 id="plazos" class={heading}>
+      Cuánto tiempo guardamos tus datos
+    </h2>
+    {terms ? (
+      <ul class="list-disc pl-6">
+        <li>
+          Si haces un pedido y no lo pagas, lo borramos con tu nombre, tu WhatsApp y tu dirección de
+          entrega {terms.neverPaidDays} días después de que se cierra.
+        </li>
+        <li>
+          Si no entras a tu cuenta en {terms.idleAccountDays} días y no tienes un pedido en curso,
+          la borramos. Tus pedidos pagados quedan, sin la cuenta.
+        </li>
+        <li>
+          Si nunca compraste, borramos tus chats con la tienda y lo que mandaste por ellos{' '}
+          {terms.neverPaidDays} días después del último mensaje.
+        </li>
+        <li>Las copias de seguridad guardan lo borrado {terms.backupDays} días más.</li>
+      </ul>
+    ) : (
+      <p>
+        Borramos los pedidos que no se pagan, las cuentas que no se usan y los chats de quien no
+        compró, pasado un plazo. Escríbenos por WhatsApp para saberlo o para pedir que borremos tus
+        datos antes.
+      </p>
+    )}
+  </section>
+  <section class={section} aria-labelledby="borrar">
+    <h2 id="borrar" class={heading}>
+      Cómo pedir que borremos tu cuenta
+    </h2>
+    <p>Escríbenos por WhatsApp. Borramos tu cuenta en 7 días.</p>
+    {chat && (
+      <a
+        href={chat}
+        rel="noreferrer"
+        class="inline-flex min-h-12 items-center self-start py-3 font-semibold text-brand-dark underline"
+      >
+        Escribirnos por WhatsApp
+      </a>
+    )}
+  </section>
+  <section class={section} aria-labelledby="que-queda">
+    <h2 id="que-queda" class={heading}>
+      Qué queda después de borrar
+    </h2>
+    <p>
+      Tus pedidos quedan como registro de venta, sin tu cuenta: con el nombre y el WhatsApp con que
+      los hiciste. Tu correo, tu carrito y tu lista de deseos se borran con la cuenta. Los pedidos
+      que nunca se pagaron se borran por plazo, como dice arriba.
+    </p>
+  </section>
+</StoreLayout>

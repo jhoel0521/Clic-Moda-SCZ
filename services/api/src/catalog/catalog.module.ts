@@ -12,6 +12,8 @@ import { ListCategoriesUseCase } from './application/use-cases/list-categories.u
 import { RegisterProductUseCase } from './application/use-cases/register-product.use-case.js';
 import { SearchProductsUseCase } from './application/use-cases/search-products.use-case.js';
 import { GetPublicProductUseCase } from './application/use-cases/get-public-product.use-case.js';
+import { FindPublishedProductIdUseCase } from './application/use-cases/find-published-product-id.use-case.js';
+import { ListPublicCardsUseCase } from './application/use-cases/list-public-cards.use-case.js';
 import { ListPublicCatalogUseCase } from './application/use-cases/list-public-catalog.use-case.js';
 import { ListPublicFiltersUseCase } from './application/use-cases/list-public-filters.use-case.js';
 import { ListPublishedSlugsUseCase } from './application/use-cases/list-published-slugs.use-case.js';
@@ -57,6 +59,8 @@ const USE_CASES = [
   GetPublicProductUseCase,
   ListPublicFiltersUseCase,
   ListPublishedSlugsUseCase,
+  FindPublishedProductIdUseCase,
+  ListPublicCardsUseCase,
 ];
 
 // Raíz de composición del contexto: enlaza cada puerto con su implementación.

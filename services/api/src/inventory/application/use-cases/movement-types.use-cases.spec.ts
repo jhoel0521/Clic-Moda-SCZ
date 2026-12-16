@@ -4,7 +4,7 @@ import {
   SystemTypeProtectedError,
 } from '../../domain/errors/movement-type.errors.js';
 import { seedMovementTypes } from '../../domain/movement-type-seed.js';
-import { FakeClock } from '../../testing/fakes.js';
+import { FakeClock } from '../../../shared/testing/fake-clock.js';
 import { InMemoryMovementTypesRepository } from '../../testing/in-memory-movement-types.repository.js';
 import {
   CreateMovementTypeCommand,

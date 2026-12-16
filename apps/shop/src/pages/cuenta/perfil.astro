@@ -1,0 +1,92 @@
+---
+import AccountField from '../../components/AccountField.astro';
+import AccountUnavailable from '../../components/AccountUnavailable.astro';
+import AccountLayout from '../../layouts/AccountLayout.astro';
+import { saveData, type DataErrors } from '../../lib/account-data';
+import { isUnavailable, loadAccount, markPrivate } from '../../lib/account-page';
+import { formText } from '../../lib/form-fields';
+import { safeReturn, withReturn } from '../../lib/return-to';
+
+markPrivate(Astro.response);
+const loaded = await loadAccount(Astro, '/cuenta/perfil');
+if (loaded instanceof Response) return loaded;
+const volver = safeReturn(Astro.url.searchParams.get('volver'));
+let name = isUnavailable(loaded) ? '' : (loaded.account.name ?? '');
+let phone = isUnavailable(loaded) ? '' : (loaded.account.phone ?? '');
+let errors: DataErrors = {};
+if (!isUnavailable(loaded) && Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const outcome = await saveData(loaded.ctx, form);
+  if (outcome.kind === 'saved') return Astro.redirect(safeReturn(formText(form, 'volver')), 303);
+  if (outcome.kind === 'expired') {
+    Astro.cookies.delete('cuenta', { path: '/' });
+    return Astro.redirect(
+      `${withReturn('/cuenta/entrar', '/cuenta/perfil')}&aviso=sesion-vencida`,
+      303
+    );
+  }
+  ({ name, phone, errors } = outcome.view);
+}
+const secondary =
+  'inline-flex min-h-12 w-full items-center justify-center rounded-xl border border-neutral-500 bg-white px-5 font-semibold text-ink';
+---
+
+<AccountLayout title="Completa tu perfil" path="/cuenta/perfil">
+  {isUnavailable(loaded) ? (
+    <AccountUnavailable path="/cuenta/perfil" />
+  ) : (
+    <>
+      <h1 class="text-3xl font-bold text-brand-dark">Completa tu perfil</h1>
+      <p class="mt-2 text-muted">
+        Con tu nombre y tu WhatsApp reconocemos tus pedidos cuando nos escribes. Comprar no lo
+        exige.
+      </p>
+      <div class="mt-6 flex max-w-md flex-col gap-4">
+        <form
+          method="post"
+          action="/cuenta/perfil"
+          class="flex flex-col gap-5 rounded-2xl border border-line bg-white p-4"
+        >
+          {errors.banner && (
+            <p
+              role="alert"
+              class="rounded-xl border border-danger p-3 text-sm font-semibold text-danger"
+            >
+              {errors.banner}
+            </p>
+          )}
+          <input type="hidden" name="volver" value={volver} />
+          <AccountField
+            id="nombre"
+            name="nombre"
+            label="Tu nombre"
+            value={name}
+            autocomplete="name"
+            maxlength={80}
+            error={errors.name}
+          />
+          <AccountField
+            id="whatsapp"
+            name="whatsapp"
+            label="Tu WhatsApp"
+            type="tel"
+            value={phone}
+            autocomplete="tel"
+            inputmode="tel"
+            help="Ejemplo: 7123 4567"
+            error={errors.phone}
+          />
+          <button
+            type="submit"
+            class="min-h-12 rounded-xl bg-brand px-5 font-semibold text-on-brand"
+          >
+            Guardar
+          </button>
+        </form>
+        <a href={volver} class={secondary}>
+          Ahora no
+        </a>
+      </div>
+    </>
+  )}
+</AccountLayout>

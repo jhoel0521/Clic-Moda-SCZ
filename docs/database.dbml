@@ -74,6 +74,7 @@ Table products {
   id uuid [pk]
   category_id uuid [not null, note: 'ON DELETE RESTRICT: una categoría con productos no se borra']
   name varchar(120) [not null]
+  slug text [not null, unique, note: 'parte de la URL /p/<slug> de la tienda']
   description varchar(2000)
   active boolean [not null, default: true, note: 'los productos se desactivan, no se borran']
   created_at timestamptz [not null]
@@ -99,7 +100,7 @@ Table product_variants {
 Table stock_levels {
   variant_id uuid [pk]
   on_hand integer [not null, default: 0, note: 'CHECK >= 0']
-  reserved integer [not null, default: 0, note: 'CHECK >= 0 y <= on_hand; la usan los pedidos (rebanadas 4 y 5)']
+  reserved integer [not null, default: 0, note: 'CHECK >= 0 y <= on_hand; suma las unidades de las reservas ACTIVE y FROZEN']
   location varchar(40)
   reorder_level integer [not null, default: 0]
   updated_at timestamptz [not null]
@@ -110,8 +111,8 @@ Table stock_commands {
   id uuid [pk]
   seq bigint [unique, not null, note: 'orden de llegada (identidad de PostgreSQL)']
   variant_id uuid [not null]
-  type varchar(10) [not null, note: 'la clase: RECEIVE | WITHDRAW | ADJUST (decide cómo cambia el stock)']
-  type_code varchar(30) [not null, note: 'el tipo (motivo) de movement_types; los comandos anteriores quedaron con el de sistema de su clase']
+  type varchar(10) [not null, note: 'la clase: RECEIVE | WITHDRAW | ADJUST (decide cómo cambia el stock) o, en los comandos de reserva, RESERVE | RELEASE | EXPIRE | SELL']
+  type_code varchar(30) [note: 'el tipo (motivo) de movement_types; los comandos anteriores quedaron con el de sistema de su clase. Nulo exactamente en RESERVE, RELEASE y EXPIRE (no son movimientos del kardex); SELL usa SALE']
   quantity integer [not null]
   reason varchar(200) [not null]
   operator text [not null]
@@ -124,7 +125,10 @@ Table stock_commands {
   accepted_at timestamptz [not null]
   resolved_at timestamptz [note: 'nulo si y solo si está PENDING']
   movement_id uuid
-  Note: 'Cola de comandos de stock; se resuelve en una transacción por comando'
+  reservation_id uuid [note: 'no nulo exactamente en RESERVE, RELEASE, EXPIRE y SELL; sin clave foránea: lo genera orders']
+  holder_ref varchar(64) [note: 'el titular (el id del pedido); no nulo solo en RESERVE']
+  line_no smallint [note: 'la línea del titular; no nulo solo en RESERVE']
+  Note: 'Cola de comandos de stock; se resuelve en una transacción por comando. Los comandos de reserva comparten la tabla y el carril de cada variante'
 }
 
 Table stock_movements {
@@ -154,8 +158,8 @@ Table movement_types {
 Table domain_events {
   id uuid [pk]
   seq bigint [unique, not null, note: 'se asigna al insertar; solo ordena dentro de una variante']
-  type varchar(60) [not null, note: 'stock.applied']
-  aggregate_id uuid [not null, note: 'la variante']
+  type varchar(60) [not null, note: 'stock.applied, reservation.* y order.*']
+  aggregate_id uuid [not null, note: 'la variante (stock.*), la reserva (reservation.*) o el pedido (order.*)']
   payload jsonb [not null, note: 'sin motivo, operador ni datos de personas']
   occurred_at timestamptz [not null]
   Note: 'Outbox: se guarda en la misma transacción que el cambio de stock. Inmutable (UPDATE no)'
@@ -264,8 +268,370 @@ Ref: media_assets.id < media_variants.asset_id [delete: cascade]
 Ref: products.id < product_photos.product_id [delete: cascade]
 
 // ==========================================
+// RESERVAS, CLIENTAS, PEDIDOS Y CARRITOS
+// (implementado: migraciones 1794900000001, 1794900000002 y 1794900000003)
+// ==========================================
+
+Table stock_reservations {
+  id uuid [pk, note: 'el id de la reserva que genera orders']
+  variant_id uuid [not null]
+  holder_ref varchar(64) [note: 'el titular (el id del pedido); nulo solo en la fila de cierre previo']
+  line_no smallint [note: 'la línea del titular; nulo solo en la fila de cierre previo']
+  units integer [not null, note: 'CHECK >= 0; 0 en la fila de cierre previo']
+  status varchar(10) [not null, note: 'ACTIVE | FROZEN | SOLD | RELEASED | EXPIRED | REJECTED']
+  reject_reason varchar(20) [note: 'INSUFFICIENT_STOCK | LINE_ALREADY_HELD | PROCESSING_FAILED; no nulo si y solo si está REJECTED']
+  sale_failed boolean [not null, default: false, note: 'un SELL de esta reserva agotó sus reintentos']
+  expire_attempts integer [not null, default: 0, note: 'la generación del próximo EXPIRE de su vencimiento actual; CHECK entre 0 y 999999']
+  expire_retry_at timestamptz [note: 'desde cuándo puede encolarse el próximo EXPIRE; nulo si ya puede']
+  expires_at timestamptz [note: 'obligatorio en ACTIVE']
+  frozen_until timestamptz [note: 'Sin uso desde paid-order-hold: una reserva FROZEN no vence']
+  held_since timestamptz [note: 'la primera vez que una persona tomó la reserva para cobrar; el tope de «en cobro» se cuenta desde aquí']
+  attachment_extended_at timestamptz [note: 'cuando un adjunto la alargó; una sola vez por reserva']
+  resolved_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  Indexes {
+    expires_at [note: 'parcial: solo ACTIVE; lo usa el barrido']
+    holder_ref
+    (holder_ref, line_no) [unique, note: 'parcial: solo ACTIVE, FROZEN y SOLD; una línea no se aparta ni se vende dos veces']
+  }
+  Note: 'Una fila por reserva. Se escribe al procesar RESERVE (o el RELEASE de un cierre previo). Los estados REJECTED, SOLD, RELEASED y EXPIRED son finales'
+}
+
+Table customers {
+  id uuid [pk]
+  phone varchar(16) [unique, not null, note: 'formato E.164']
+  name varchar(80)
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  seen_at timestamptz [not null, default: `now()`, note: 'última vez que se registró (cada `register` la renueva); la usa el borrado por plazo']
+}
+
+Table orders {
+  id uuid [pk]
+  number bigint [unique, not null, note: 'creciente y único; de él sale el código legible (A-0001 … A-9999, B-0001, …) sin guardarlo aparte; puede tener huecos']
+  customer_id uuid [not null]
+  source varchar(5) [not null, note: 'AGENT (agente), STAFF (personal) o WEB (tienda); CHECK CK_orders_source']
+  status varchar(10) [not null, note: 'RESERVING | RESERVED | CONFIRMING | PAID | CANCELLED | EXPIRED | REJECTED']
+  delivery_mode varchar(8) [not null, note: 'DELIVERY | PICKUP']
+  ref varchar(32) [note: 'enlace o campaña de origen; CHECK de formato']
+  recipient_name varchar(80)
+  attempt smallint [not null, note: 'CHECK >= 1; un pago tardío empieza un intento nuevo']
+  status_since timestamptz [not null, note: 'desde cuándo está en su estado; solo cambia con el estado']
+  payment_claimed_at timestamptz [note: 'se fija una vez y no se borra']
+  payment_claimed_by uuid
+  paid_at timestamptz
+  reject_reason varchar(30) [note: 'INSUFFICIENT_STOCK | PROCESSING_FAILED | LINE_ALREADY_HELD']
+  expire_reason varchar(30) [note: 'TTL | SALE_NOT_APPLIED | LATE_PAYMENT_NO_STOCK | STOCK_PROCESSING_FAILED | RESERVING_TIMEOUT']
+  attention_reason varchar(30) [note: 'el caso abierto: PAYMENT_TO_CONFIRM | LATE_PAYMENT_NO_STOCK | SALE_NOT_APPLIED | STOCK_PROCESSING_FAILED | RESERVING_TIMEOUT | EXPIRED_WITH_PAYMENT | SALE_AFTER_CLOSE | CANCELLED_WITH_PAYMENT | PAYMENT_ON_CLOSED_ORDER']
+  cart_code char(8) [note: 'el código de carrito con el que se creó']
+  created_by uuid [note: 'la persona que lo creó; nulo si lo creó el agente']
+  account_id uuid [note: 'la cuenta de la clienta (customer_accounts); nula si no hay; ON DELETE SET NULL']
+  delivery_status varchar(10) [not null, default: 'PENDING', note: 'el paso de entrega, aparte del estado: PENDING | PREPARED | DELIVERED; CK_orders_delivery_status. Solo sale de PENDING con el pedido PAID (CK_orders_delivery_paid)']
+  prepared_at timestamptz [note: 'cuándo se marcó preparado; obligatorio con prepared_by si el paso no es PENDING (CK_orders_delivery_prepared)']
+  prepared_by uuid [note: 'la persona del personal que lo marcó preparado; sin clave foránea']
+  delivered_at timestamptz [note: 'cuándo se marcó entregado; obligatorio con delivered_by en DELIVERED (CK_orders_delivery_delivered)']
+  delivered_by uuid [note: 'la persona del personal que lo marcó entregado; sin clave foránea']
+  delivery_address varchar(300) [note: 'dato personal, solo del personal; solo con delivery_mode DELIVERY (CK_orders_delivery_address); obligatoria si el paso no es PENDING y va a domicilio (CK_orders_delivery_ready_address)']
+  idempotency_key varchar(64) [unique, not null]
+  request_hash char(64) [not null, note: 'sha256 del contenido; distingue un reintento de un conflicto']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  Indexes {
+    (customer_id, status) [note: 'lo usa el conteo del tope de pares']
+    (account_id, created_at) [note: 'IDX_orders_account_created: el historial de la cuenta, del más nuevo al más viejo']
+  }
+}
+
+Table customer_accounts {
+  id uuid [pk]
+  email varchar(254) [unique, not null, note: 'normalizado: recortado y en minúsculas']
+  email_verified_at timestamptz [note: 'solo Google lo verifica']
+  name varchar(80)
+  phone varchar(16) [note: 'WhatsApp en E.164; puede repetirse mientras no esté validado']
+  phone_validated_at timestamptz [note: 'cuándo el equipo lo validó a mano']
+  phone_validated_by uuid [note: 'quién del personal lo validó; sin clave foránea']
+  password_hash text [note: 'scrypt; nulo si la cuenta solo entra con Google']
+  google_subject varchar(255) [unique]
+  last_sign_in_at timestamptz [not null, default: `now()`, note: 'última vez que entró (cada sesión nueva la renueva); la usa el borrado por plazo']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  Indexes {
+    phone
+    created_at
+    phone [unique, name: 'UQ_customer_accounts_validated_phone', note: 'parcial: solo donde phone_validated_at no es nulo']
+  }
+  Note: 'Cuenta de una clienta. CK_customer_accounts_phone_validation: fecha y autor de la validación van juntos y con número'
+}
+
+Table customer_sessions {
+  id text [pk, note: 'SHA-256 del token de la cookie']
+  user_id text [not null, note: 'la cuenta; sin clave foránea (la suite del paquete crea sesiones de usuarios inexistentes)']
+  created_at timestamptz [not null]
+  expires_at timestamptz [not null]
+  last_active_at timestamptz [not null]
+  mfa text
+  metadata jsonb
+  Indexes {
+    user_id
+    expires_at
+  }
+  Note: 'Almacén sessions de @nestjs/authentication para clientas'
+}
+
+Table customer_oidc_logins {
+  state text [pk]
+  provider text [not null]
+  nonce text
+  code_verifier text [not null]
+  redirect_to text
+  created_at timestamptz [not null]
+  expires_at timestamptz [not null]
+  link_user_id text
+  link_session_id text
+  Indexes {
+    expires_at
+  }
+  Note: 'Almacén oidcStates de @nestjs/authentication: entradas con Google en curso; se consumen una sola vez'
+}
+
+Table customer_password_resets {
+  id uuid [pk]
+  token_hash char(64) [unique, not null, note: 'SHA-256 del token; el token nunca se guarda']
+  account_id uuid [not null]
+  created_by uuid [not null, note: 'quién del personal lo creó; sin clave foránea']
+  expires_at timestamptz [not null]
+  used_at timestamptz
+  created_at timestamptz [not null]
+  Indexes {
+    account_id
+  }
+  Note: 'Enlaces de contraseña de un solo uso que crea el equipo'
+}
+
+Table customer_wishlist_items {
+  account_id uuid [not null]
+  product_id uuid [not null]
+  created_at timestamptz [not null]
+  Indexes {
+    (account_id, product_id) [pk]
+  }
+}
+
+Table customer_carts {
+  account_id uuid [pk]
+  lines jsonb [not null, note: 'hasta 50 líneas { slug, sku, units }']
+  updated_at timestamptz [not null]
+}
+
+Table order_lines {
+  order_id uuid [not null]
+  line_no smallint [not null, note: 'CHECK >= 1']
+  variant_id uuid [not null]
+  units integer [not null, note: 'CHECK > 0']
+  price_cents integer [not null, note: 'el precio del servidor al crear el pedido; CHECK > 0']
+  sku citext [not null]
+  reservation_id uuid [unique, not null, note: 'la reserva vigente de la línea']
+  reservation_status varchar(10) [not null, note: 'REQUESTED | ACTIVE | SOLD | RELEASED | EXPIRED | REJECTED']
+  reject_reason varchar(20) [note: 'INSUFFICIENT_STOCK | LINE_ALREADY_HELD | PROCESSING_FAILED']
+  Indexes {
+    (order_id, line_no) [pk]
+  }
+}
+
+Table carts {
+  code char(8) [pk, note: 'base32 de Crockford, 40 bits aleatorios']
+  lines jsonb [not null]
+  ref varchar(32) [note: 'CHECK de formato; pasa al pedido']
+  expires_at timestamptz [not null]
+  consumed_at timestamptz [note: 'se consume al crear el pedido']
+  order_id uuid [note: 'sin clave foránea: el código se consume antes de insertar el pedido, en la misma transacción']
+  created_at timestamptz [not null, default: `now()`]
+  Indexes {
+    expires_at
+  }
+  Note: 'Carrito emitido por la tienda. Los vencidos sin usar se purgan al emitir otro; los consumidos se conservan'
+}
+
+Table conversations {
+  id uuid [pk]
+  channel varchar(16) [not null, note: 'hoy solo SIMULATOR']
+  contact_phone varchar(16) [not null, note: 'E.164; único con el canal']
+  contact_name varchar(80)
+  state varchar(16) [not null, note: 'CHECK: AGENT | WAITING_PERSON | PERSON | CLOSED']
+  handoff_reason varchar(32) [note: 'ATTACHMENT | AGENT_OFF | SEND_FAILED | SEND_UNKNOWN | PROCESSING_FAILED | RESPONDER; sin CHECK, la lista vive en el dominio']
+  state_since timestamptz [not null]
+  last_inbound_at timestamptz [note: 'el último mensaje de la clienta; abre la ventana de 24 horas']
+  taken_by uuid [note: 'la persona que tomó el caso; con taken_at, los dos nulos o los dos con valor (CK_conversations_taken)']
+  taken_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  Indexes {
+    (channel, contact_phone) [unique, name: 'UQ_conversations_contact']
+    updated_at [name: 'IDX_conversations_activity', note: 'DESC']
+    contact_phone [name: 'IDX_conversations_phone', note: 'la búsqueda de clientas']
+    state_since [name: 'IDX_conversations_unclaimed', note: 'parcial: WAITING_PERSON sin dueño; lo usan los avisos']
+  }
+  Note: 'Una conversación por canal y número. Datos personales: los borra el plazo de privacidad'
+}
+
+Table chat_attachments {
+  id uuid [pk]
+  conversation_id uuid [not null]
+  content_type varchar(32) [not null, note: 'el que reconocen los bytes, nunca el que dice el cliente']
+  size_bytes integer [not null]
+  bytes bytea [not null, note: 'privado: solo lo sirve la ruta del personal']
+  created_at timestamptz [not null, default: `now()`]
+}
+
+Table conversation_messages {
+  id uuid [pk]
+  conversation_id uuid [not null]
+  seq bigint [not null, note: 'GENERATED ALWAYS AS IDENTITY: el orden de llegada']
+  channel varchar(16) [not null]
+  direction varchar(3) [not null, note: 'CHECK: IN | OUT']
+  author varchar(8) [not null, note: 'CHECK: CUSTOMER | AGENT | STAFF | SYSTEM']
+  body text [note: 'hasta 4096 caracteres']
+  attachment_id uuid
+  external_id varchar(128) [note: 'el id del canal; único por canal en los entrantes']
+  status varchar(12) [not null, note: 'IN: PENDING | PROCESSING | DONE | SKIPPED; OUT: DRAFT | PENDING | SENDING | SENT | UNKNOWN | FAILED | DISCARDED']
+  reply_to uuid [note: 'el entrante al que responde; único con el autor']
+  staff_id uuid
+  attempts integer [not null, default: 0]
+  lease_until timestamptz [note: 'IN: plazo del reclamo; OUT: el momento en que pasó a SENDING']
+  provider_message_id varchar(128)
+  failure varchar(32)
+  created_at timestamptz [not null, default: `now()`]
+  sent_at timestamptz
+  reviewed_by uuid [note: 'la persona que aprobó o rechazó el borrador']
+  reviewed_at timestamptz
+  review_outcome varchar(8) [note: 'CHECK: APPROVED | EDITED | REJECTED']
+  review_reason varchar(220) [note: 'el motivo del rechazo (WRONG_DATA, TONE, NOT_NEEDED u OTHER), con «: nota» si la hay']
+  original_body text [note: 'el texto del borrador antes de corregirlo (EDITED)']
+  Indexes {
+    (conversation_id, seq) [name: 'IDX_conversation_messages_draft', note: 'WHERE status = DRAFT']
+    (channel, external_id) [unique, name: 'UQ_conversation_messages_external', note: 'WHERE direction = IN']
+    (reply_to, author) [unique, name: 'UQ_conversation_messages_reply', note: 'WHERE reply_to IS NOT NULL']
+    (conversation_id, seq) [name: 'IDX_conversation_messages_inbound', note: 'WHERE direction = IN AND status IN (PENDING, PROCESSING)']
+  }
+  Note: 'El registro de la conversación, la cola de entrada y la salida pendiente son la misma fila'
+}
+
+Table channel_settings {
+  id smallint [pk, note: 'CHECK = 1: una sola fila']
+  agent_enabled boolean [not null, default: true]
+  changed_at timestamptz [not null, default: `now()`]
+  changed_by uuid
+}
+
+Table simulator_deliveries {
+  id uuid [pk]
+  provider_message_id varchar(128) [unique, not null]
+  to_phone varchar(16) [not null]
+  body text [not null]
+  created_at timestamptz [not null, default: `now()`]
+  Note: 'Lo que «recibió el teléfono» simulado: nada de esto sale a WhatsApp'
+}
+
+Table agent_runs {
+  id uuid [pk]
+  conversation_id uuid [not null]
+  inbound_message_id uuid [unique, not null, note: 'el mensaje de la clienta; una corrida por mensaje']
+  outcome varchar(8) [not null, note: 'CHECK: REPLY | DRAFT | HANDOFF']
+  handoff_reason varchar(32) [note: 'con HANDOFF; sin CHECK, la lista vive en el dominio']
+  tool_steps integer [not null, default: 0]
+  model_calls integer [not null, default: 0]
+  latency_ms integer [not null, default: 0]
+  draft text [note: 'la respuesta propuesta, también la bloqueada por el validador']
+  findings jsonb [note: 'lo que marcó el validador']
+  created_at timestamptz [not null, default: `now()`]
+  Indexes {
+    (conversation_id, created_at) [name: 'IDX_agent_runs_conversation_day']
+  }
+  Note: 'Una corrida del agente por mensaje de la clienta. Sin teléfono ni nombre del contacto'
+}
+
+Table agent_model_calls {
+  id uuid [pk]
+  run_id uuid [not null]
+  request jsonb [note: 'el cuerpo tal como se mandó, sin la clave; la retención lo vacía']
+  response jsonb [note: 'la retención lo vacía']
+  input_tokens integer [not null, default: 0]
+  cached_tokens integer [not null, default: 0]
+  output_tokens integer [not null, default: 0]
+  cost_micro_usd bigint [not null, default: 0, note: 'millonésimas de dólar']
+  latency_ms integer [not null, default: 0]
+  error varchar(64)
+  created_at timestamptz [not null, default: `now()`]
+  Indexes {
+    created_at [name: 'IDX_agent_model_calls_created']
+    run_id [name: 'IDX_agent_model_calls_run']
+  }
+  Note: 'Cada llamada al modelo; de aquí salen el gasto del mes y el límite por minuto'
+}
+
+Table agent_tool_calls {
+  id uuid [pk]
+  run_id uuid [not null]
+  conversation_id uuid [not null]
+  name varchar(32) [not null]
+  arguments jsonb [note: 'lo que mandó el modelo; un texto que no era JSON queda como texto']
+  valid boolean [not null]
+  result jsonb [note: 'lo que devolvió la herramienta; nulo si la llamada era inválida']
+  created_at timestamptz [not null, default: `now()`]
+  Indexes {
+    (conversation_id, created_at) [name: 'IDX_agent_tool_calls_conversation']
+    run_id [name: 'IDX_agent_tool_calls_run']
+  }
+  Note: 'El libro de hechos del validador: lo que devolvieron las herramientas en cada chat'
+}
+
+Table agent_texts {
+  key varchar(16) [pk, note: 'CHECK: ENVIOS | PAGOS | CAMBIOS | TALLAS | HORARIOS | DIRECCION']
+  body text [not null, note: 'hasta 4000 caracteres']
+  updated_at timestamptz [not null, default: `now()`]
+  updated_by uuid
+  Note: 'Los textos del negocio que el equipo guardó; sin fila, el agente usa el genérico del código'
+}
+
+Ref: product_variants.id < stock_reservations.variant_id
+Ref: customers.id < orders.customer_id
+Ref: orders.id < order_lines.order_id
+Ref: product_variants.id < order_lines.variant_id
+Ref: customer_accounts.id < customer_password_resets.account_id [delete: cascade]
+Ref: customer_accounts.id < customer_wishlist_items.account_id [delete: cascade]
+Ref: products.id < customer_wishlist_items.product_id [delete: cascade]
+Ref: customer_accounts.id - customer_carts.account_id [delete: cascade]
+Ref: customer_accounts.id < orders.account_id [delete: set null]
+Ref: conversations.id < chat_attachments.conversation_id [delete: cascade]
+Ref: conversations.id < conversation_messages.conversation_id [delete: cascade]
+Ref: chat_attachments.id < conversation_messages.attachment_id
+Ref: conversations.id < agent_runs.conversation_id [delete: cascade]
+Ref: agent_runs.id < agent_model_calls.run_id [delete: cascade]
+Ref: agent_runs.id < agent_tool_calls.run_id [delete: cascade]
+
+// ==========================================
 // RELACIONES (FOREIGN KEYS)
 // ==========================================
 
 Ref: users.id < user_roles.user_id [delete: cascade]
 Ref: users.id < user_role_events.user_id
+
+Table retention_runs {
+  id uuid [pk]
+  started_at timestamptz [not null]
+  finished_at timestamptz [not null]
+  mode varchar(8) [not null, note: 'SIMULATE | APPLY; CHECK CK_retention_runs_mode']
+  trigger varchar(7) [not null, note: 'SWEEPER | CLI; CHECK CK_retention_runs_trigger']
+  never_paid_days integer [not null, note: 'el plazo con el que corrió']
+  idle_account_days integer [not null, note: 'el plazo con el que corrió']
+  orders_deleted integer [not null, note: 'en SIMULATE, los que se habrían borrado']
+  customers_deleted integer [not null]
+  accounts_deleted integer [not null]
+  orders_held_by_case integer [not null, note: 'cerrados sin pagar que esperan por un caso abierto']
+  orders_held_by_stock integer [not null, note: 'cerrados sin pagar que esperan por stock vivo']
+  conversations_deleted integer [not null, default: 0]
+  conversations_held_by_case integer [not null, default: 0, note: 'chats con una persona esperando o atendiendo']
+  agent_logs_cleared integer [not null, default: 0]
+  Note: 'Una fila por pasada del borrado por plazo; sin datos de personas'
+}

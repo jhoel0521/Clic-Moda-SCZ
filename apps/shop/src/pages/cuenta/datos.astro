@@ -1,0 +1,167 @@
+---
+import AccountField from '../../components/AccountField.astro';
+import AccountUnavailable from '../../components/AccountUnavailable.astro';
+import AccountLayout from '../../layouts/AccountLayout.astro';
+import {
+  saveData,
+  savePassword,
+  type DataErrors,
+  type PasswordErrors,
+} from '../../lib/account-data';
+import { isUnavailable, loadAccount, markPrivate } from '../../lib/account-page';
+import { formText } from '../../lib/form-fields';
+import { withReturn } from '../../lib/return-to';
+
+markPrivate(Astro.response);
+const loaded = await loadAccount(Astro, '/cuenta/datos');
+if (loaded instanceof Response) return loaded;
+let name = isUnavailable(loaded) ? '' : (loaded.account.name ?? '');
+let phone = isUnavailable(loaded) ? '' : (loaded.account.phone ?? '');
+let dataErrors: DataErrors = {};
+let passwordErrors: PasswordErrors = {};
+let dataSaved = false;
+let passwordChanged = false;
+const expired = () => {
+  Astro.cookies.delete('cuenta', { path: '/' });
+  return Astro.redirect(
+    `${withReturn('/cuenta/entrar', '/cuenta/datos')}&aviso=sesion-vencida`,
+    303
+  );
+};
+if (!isUnavailable(loaded) && Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const secure = Astro.url.protocol === 'https:';
+  if (form.get('accion') === 'datos') {
+    const outcome = await saveData(loaded.ctx, form);
+    if (outcome.kind === 'expired') return expired();
+    dataSaved = outcome.kind === 'saved';
+    if (outcome.kind === 'view') ({ name, phone, errors: dataErrors } = outcome.view);
+    if (dataSaved)
+      ({ name, phone } = { name: formText(form, 'nombre'), phone: formText(form, 'whatsapp') });
+  } else if (form.get('accion') === 'clave' && loaded.account.hasPassword) {
+    const outcome = await savePassword(loaded.ctx, form, Astro.cookies, secure);
+    if (outcome.kind === 'expired') return expired();
+    passwordChanged = outcome.kind === 'changed';
+    if (outcome.kind === 'errors') passwordErrors = outcome.errors;
+  }
+}
+const card = 'flex flex-col gap-5 rounded-2xl border border-line bg-white p-4';
+const ok = 'rounded-xl border border-line bg-brand-soft p-3 text-sm font-semibold text-ink';
+const bad = 'rounded-xl border border-danger p-3 text-sm font-semibold text-danger';
+const phoneHelp =
+  !isUnavailable(loaded) && loaded.account.phoneValidated
+    ? 'Tu WhatsApp está validado. Si lo cambias, se quita la validación.'
+    : 'Ejemplo: 7123 4567';
+---
+
+<AccountLayout title="Mis datos" path="/cuenta/datos">
+  {isUnavailable(loaded) ? (
+    <AccountUnavailable path="/cuenta/datos" />
+  ) : (
+    <>
+      <h1 class="text-3xl font-bold text-brand-dark">Mis datos</h1>
+      <div class="mt-6 flex max-w-md flex-col gap-6">
+        <form method="post" action="/cuenta/datos" class={card} aria-labelledby="datos-titulo">
+          <h2 id="datos-titulo" class="text-xl font-bold">
+            Tus datos
+          </h2>
+          {dataSaved && (
+            <p role="status" class={ok}>
+              Datos guardados
+            </p>
+          )}
+          {dataErrors.banner && (
+            <p role="alert" class={bad}>
+              {dataErrors.banner}
+            </p>
+          )}
+          <input type="hidden" name="accion" value="datos" />
+          <p class="text-sm">
+            <span class="font-semibold">Correo</span>
+            <br />
+            {loaded.account.email}
+            <span class="block text-muted">El correo no se puede cambiar.</span>
+          </p>
+          <AccountField
+            id="nombre"
+            name="nombre"
+            label="Tu nombre"
+            value={name}
+            autocomplete="name"
+            maxlength={80}
+            error={dataErrors.name}
+          />
+          <AccountField
+            id="whatsapp"
+            name="whatsapp"
+            label="Tu WhatsApp"
+            type="tel"
+            value={phone}
+            autocomplete="tel"
+            inputmode="tel"
+            help={phoneHelp}
+            error={dataErrors.phone}
+          />
+          <button
+            type="submit"
+            class="min-h-12 rounded-xl bg-brand px-5 font-semibold text-on-brand"
+          >
+            Guardar
+          </button>
+        </form>
+        {loaded.account.hasPassword ? (
+          <form method="post" action="/cuenta/datos" class={card} aria-labelledby="clave-titulo">
+            <h2 id="clave-titulo" class="text-xl font-bold">
+              Cambiar contraseña
+            </h2>
+            {passwordChanged && (
+              <p role="status" class={ok}>
+                Contraseña cambiada
+              </p>
+            )}
+            {passwordErrors.banner && (
+              <p role="alert" class={bad}>
+                {passwordErrors.banner}
+              </p>
+            )}
+            <input type="hidden" name="accion" value="clave" />
+            <AccountField
+              id="actual"
+              name="actual"
+              label="Tu contraseña actual"
+              type="password"
+              autocomplete="current-password"
+              maxlength={128}
+              error={passwordErrors.current}
+            />
+            <AccountField
+              id="nueva"
+              name="nueva"
+              label="Tu contraseña nueva"
+              type="password"
+              autocomplete="new-password"
+              minlength={8}
+              maxlength={128}
+              help="De 8 a 128 caracteres."
+              error={passwordErrors.next}
+            />
+            <button
+              type="submit"
+              class="min-h-12 rounded-xl border border-neutral-500 bg-white px-5 font-semibold text-ink"
+            >
+              Cambiar contraseña
+            </button>
+          </form>
+        ) : (
+          <p class="text-sm text-muted">Tu cuenta entra con Google, por eso no tiene contraseña.</p>
+        )}
+        <a
+          href="/cuenta"
+          class="inline-flex min-h-12 items-center font-semibold text-brand-dark underline"
+        >
+          Volver a mi cuenta
+        </a>
+      </div>
+    </>
+  )}
+</AccountLayout>
