@@ -49,7 +49,7 @@ En un pedido `RESERVED`, la acción principal SHALL ser «Pagar por WhatsApp», 
 - **THEN** ve la página de ese pedido
 
 ### Requirement: The order page refreshes itself
-Con JavaScript y la pestaña visible, la página SHALL mostrar un cambio de estado, de paso de entrega o de modalidad en 5 segundos o menos, y la hora del apartado o una línea en 60, sin recargar ni mover el foco, hasta que el pedido esté entregado, `CANCELLED` o `REJECTED`. Sin conexión en vivo MUST leerlo cada 10 segundos. Al volver a la pestaña MUST leerlo enseguida; oculta, MUST NOT leerlo. Sin JavaScript, MUST ofrecer «Actualizar estado».
+Con JavaScript, la pestaña visible y la conexión en vivo abierta, la página SHALL mostrar un cambio de estado, de paso de entrega o de modalidad en 5 segundos o menos, y la hora del apartado o el estado de una línea en 60, sin recargar ni mover el foco, hasta que el pedido esté entregado, `CANCELLED` o `REJECTED`. Al volver a la pestaña MUST leerlo enseguida; oculta, MUST NOT leerlo. Sin JavaScript, MUST ofrecer «Actualizar estado».
 
 #### Scenario: Reserving becomes reserved
 - **WHEN** la clienta llega con el pedido `RESERVING` y a los pocos segundos queda `RESERVED`
@@ -66,14 +66,6 @@ Con JavaScript y la pestaña visible, la página SHALL mostrar un cambio de esta
 #### Scenario: Refresh stops on a final state
 - **WHEN** la página lee el pedido y está entregado, `CANCELLED` o `REJECTED`
 - **THEN** muestra ese estado, cierra la conexión y no vuelve a leerlo
-
-#### Scenario: Live connection unavailable
-- **WHEN** la conexión en vivo responde 503 o se corta
-- **THEN** la página lee el pedido cada 10 segundos, vuelve a intentar la conexión a los 30 a 35 segundos y no pierde lo que muestra
-
-#### Scenario: Silent connection
-- **WHEN** la conexión sigue abierta pero pasan 60 segundos sin ninguna señal
-- **THEN** la página la cierra, lee el pedido cada 10 segundos y después abre otra, sin tener nunca dos a la vez
 
 #### Scenario: Hidden tab
 - **WHEN** la clienta cambia de pestaña
@@ -108,7 +100,7 @@ Con JavaScript y la pestaña visible, la página SHALL mostrar un cambio de esta
 - **THEN** ve el enlace «Actualizar estado», que vuelve a pedir la misma página
 
 ### Requirement: The shop invites to create an account without requiring it
-Sin sesión, `/carrito` y `/pedido/<id>` SHALL mostrar después de la acción principal un bloque secundario «Crea tu cuenta y guarda tus pedidos», que dice qué gana (ver sus pedidos, guardar su lista y su carrito, no volver a escribir sus datos) y enlaza a `/cuenta/crear?volver=<página>`. MUST NOT impedir confirmar. Con sesión MUST NOT mostrarse.
+Sin sesión, `/carrito` y `/pedido/<código de enlace o id>` SHALL mostrar después de la acción principal un bloque secundario «Crea tu cuenta y guarda tus pedidos», que dice qué gana (ver sus pedidos, guardar su lista y su carrito, no volver a escribir sus datos) y enlaza a `/cuenta/crear?volver=<página>`. MUST NOT impedir confirmar. Con sesión MUST NOT mostrarse.
 
 #### Scenario: Invitation on the order page
 - **WHEN** una visita sin sesión abre `/pedido/<código de enlace>`
@@ -139,6 +131,25 @@ Los formularios `POST` de la tienda (agregar, cambiar, quitar, confirmar y «Agr
 
 ## ADDED Requirements
 
+### Requirement: The order page reconnects by itself
+La página SHALL leer el pedido cada vez que una conexión en vivo queda lista. Si se cierra una que llevaba al menos 60 segundos, MUST abrir otra en 5 segundos o menos. Si no abre, se corta antes o pasa 60 segundos sin señales, MUST leer el pedido cada 10 segundos y abrir otra entre 30 y 35 segundos después. MUST NOT tener dos abiertas a la vez.
+
+#### Scenario: Live connection unavailable
+- **WHEN** la conexión en vivo responde 503
+- **THEN** la página lee el pedido cada 10 segundos, vuelve a intentar la conexión entre 30 y 35 segundos después y no pierde lo que muestra
+
+#### Scenario: Silent connection
+- **WHEN** la conexión sigue abierta pero pasan 60 segundos sin ninguna señal
+- **THEN** la página la cierra, lee el pedido cada 10 segundos y después abre otra
+
+#### Scenario: Connection renewed
+- **WHEN** la API cierra una conexión que cumplió 30 minutos
+- **THEN** la página abre otra en 5 segundos o menos, sin pasar a leer cada 10 segundos
+
+#### Scenario: API back after a restart
+- **WHEN** la API se reinicia con la página de un pedido abierta y el pedido cambia mientras la página está sin conexión
+- **THEN** la página muestra el cambio sin que la clienta recargue
+
 ### Requirement: The shop relays live notices
 `/pedido/<código de enlace o id>/vivo` SHALL entregar al navegador cada aviso de la API en cuanto llega, sin guardarlo ni comprimirlo, con `noindex`, `no-store` y `Referrer-Policy: no-referrer`. Un 404, 429 o 503 de la API MUST salir con el mismo código y sin cuerpo, y una API que no responde en 8 segundos MUST dar 503. Al cerrarse la página, la tienda MUST cerrar su conexión con la API.
 
@@ -151,8 +162,12 @@ Los formularios `POST` de la tienda (agregar, cambiar, quitar, confirmar y «Agr
 - **THEN** la tienda responde 404, 429, 503 y 503, sin cuerpo
 
 #### Scenario: Page closed in the shop
-- **WHEN** la clienta cierra la página
+- **WHEN** la clienta cierra la página, antes o después de que la API empiece a responder
 - **THEN** la conexión de la tienda con la API se cierra
+
+#### Scenario: Address of the customer
+- **WHEN** el navegador abre la ruta detrás del proxy
+- **THEN** la API recibe en `X-Forwarded-For` solo la IP de la clienta
 
 ### Requirement: The order page says whether it is up to date
 Con JavaScript, junto al estado la página SHALL decir «Esta página se actualiza sola» mientras pueda leer el pedido. Si no puede leerlo, MUST decir «Sin conexión. Seguimos intentando» con el enlace «Actualizar estado», y volver al primer texto al recuperarse. Si el pedido ya no existe, MUST quedar solo el enlace. En un estado final MUST NOT mostrar ninguno de los dos.
@@ -175,6 +190,10 @@ Con sesión, la página de un pedido sin cuenta SHALL ofrecer «Agregar a mi cue
 #### Scenario: Order already in my account
 - **WHEN** la clienta con sesión abre un pedido que ya está en su cuenta
 - **THEN** ve «Este pedido está en tu cuenta» con el enlace a «Mis pedidos» y sin botón
+
+#### Scenario: Session expired while adding
+- **WHEN** la clienta toca «Agregar a mi cuenta» y su sesión ya venció
+- **THEN** va a `/cuenta/entrar`, al entrar vuelve a ese pedido y sigue viendo «Agregar a mi cuenta»
 
 #### Scenario: Only opening the link
 - **WHEN** una clienta con sesión abre el enlace de un pedido sin cuenta y no toca nada

@@ -42,7 +42,7 @@ Cuando cambia el estado, el paso de entrega o la modalidad de un pedido, la API 
 
 #### Scenario: Order that cannot be watched
 - **WHEN** se abre la ruta con el id de un pedido `STAFF`, con un uuid que no existe y con `abc`
-- **THEN** las tres respuestas son 404 `ORDER_NOT_FOUND`
+- **THEN** las tres respuestas son 404 `ORDER_NOT_FOUND`, se cierran enseguida y no ocupan ningún lugar
 
 ### Requirement: The connection tells that it is alive
 La conexión SHALL mandar primero una señal `ready`, solo cuando ya puede recibir cambios, y después una señal de vida cada 25 segundos o menos, para que la página distinga «no hubo cambios» de «se cortó».
@@ -55,19 +55,19 @@ La conexión SHALL mandar primero una señal `ready`, solo cuando ya puede recib
 - **WHEN** pasan 60 segundos sin cambios
 - **THEN** la página recibió al menos dos señales de vida y ningún aviso de cambio
 
-### Requirement: A new connection recovers what was missed
-Una conexión SHALL durar como máximo 30 minutos, y puede cortarse antes. La página MUST volver a conectarse sola y MUST leer el pedido al recibir `ready`, para no perder lo que cambió mientras no estaba conectada.
-
-#### Scenario: API back after a restart
-- **WHEN** la API se reinicia con la página de un pedido abierta y el pedido cambia mientras la página está sin conexión
-- **THEN** la página muestra el cambio sin que la clienta recargue
+### Requirement: A connection has a maximum age
+Una conexión SHALL durar como máximo 30 minutos, y puede cortarse antes. Quien vuelve a conectarse MUST recibir `ready`, y lo que lea desde ese momento MUST incluir todo cambio guardado antes.
 
 #### Scenario: Connection reaches its age limit
 - **WHEN** una conexión cumple 30 minutos
-- **THEN** la API la cierra, su lugar queda libre y la página abre otra sola
+- **THEN** la API la cierra y su lugar queda libre
+
+#### Scenario: Change while disconnected
+- **WHEN** un pedido cambia entre el cierre de una conexión y la apertura de la siguiente
+- **THEN** al leer el pedido después del nuevo `ready` se ve el cambio
 
 ### Requirement: Open connections are limited
-La API SHALL admitir como máximo 10 conexiones abiertas por pedido, 20 por IP de la clienta y 500 en total; las que pasan MUST responder 503 `LIVE_LIMIT_REACHED` sin afectar a las abiertas. Abrir conexiones MUST tener su propio límite de 120 por IP en 60 segundos (429), aparte del de leer el pedido. Cerrar la página MUST liberar su lugar.
+La API SHALL admitir como máximo 10 conexiones abiertas por pedido, 20 por IP de la clienta (una subred IPv6 /64 cuenta como una) y 500 en total; las que pasan MUST responder 503 `LIVE_LIMIT_REACHED` sin afectar a las abiertas. Abrir conexiones MUST tener su propio límite de 120 por IP en 60 segundos (429), aparte del de leer el pedido. Cerrar la página MUST liberar su lugar.
 
 #### Scenario: Too many pages of one order
 - **WHEN** hay 10 conexiones abiertas de un pedido y se abre otra

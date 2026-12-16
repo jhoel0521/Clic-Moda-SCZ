@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: A photo can carry a color of its product
-Cada foto de un producto SHALL poder llevar uno de los colores de sus variantes, o ninguno, que significa «todos los colores». El sistema MUST guardar el color tal como está escrito en la variante, sin distinguir mayúsculas al recibirlo, y rechazar con 422 en `photos.<posición>.color` un color que el producto no tiene, sin cambiar las fotos. Varias fotos MUST poder llevar el mismo color.
+Cada foto de un producto SHALL poder llevar uno de los colores de sus variantes, o ninguno, que significa «todos los colores». El sistema MUST guardar el color tal como está escrito en la variante, sin distinguir mayúsculas ni espacios al borde al recibirlo (las tildes cuentan), y rechazar con 422 en `photos.<posición>.color` un color que el producto no tiene, sin cambiar las fotos. Varias fotos MUST poder llevar el mismo color.
 
 #### Scenario: Photos with colors
 - **WHEN** el Gerente guarda las fotos A «Negro», B «Beige» y C sin color de un producto con esos dos colores
@@ -20,6 +20,10 @@ Cada foto de un producto SHALL poder llevar uno de los colores de sus variantes,
 #### Scenario: Color in other case
 - **WHEN** el Gerente guarda una foto con «beige» y la variante dice «Beige»
 - **THEN** la foto queda con «Beige»
+
+#### Scenario: Two spellings of one color
+- **WHEN** una talla dice «Negro» y otra «negro», y el Gerente guarda una foto con «negro»
+- **THEN** la foto queda con «negro»
 
 #### Scenario: Old request shape
 - **WHEN** se guardan las fotos con la forma anterior, `mediaIds`

@@ -25,6 +25,17 @@ Cada pedido SHALL tener un código de enlace único de 10 caracteres al azar (50
 - **WHEN** la tienda repite un pedido con la misma `Idempotency-Key`
 - **THEN** recibe el pedido original con su mismo código de enlace
 
+### Requirement: The link code stays out of other views
+El código de enlace SHALL aparecer solo en la vista pública del pedido y en la lista de pedidos de la cuenta. MUST NOT aparecer en las respuestas del personal ni en lo que lee el agente de ventas.
+
+#### Scenario: Order read by the agent
+- **WHEN** el agente de ventas busca un pedido por su código o lista los de un teléfono
+- **THEN** la respuesta no trae el código de enlace ni el id
+
+#### Scenario: Order read by the team
+- **WHEN** Atención lee un pedido `WEB` en la API
+- **THEN** la respuesta no trae el código de enlace
+
 ### Requirement: A link code is read leniently
 El sistema SHALL leer un código de enlace sin distinguir mayúsculas, con `O` como `0` e `I` o `L` como `1`. Un texto que no tiene esa forma MUST tratarse como un pedido que no existe.
 

@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Live updates pass through the proxy without delay
-En producción y en la demo, los avisos en vivo de `/pedido/<id>` SHALL llegar al navegador por el dominio de la tienda en 2 segundos o menos, sin que el proxy los junte, los comprima ni los guarde, y la API MUST seguir sin ser alcanzable desde fuera.
+En producción, los avisos en vivo de `/pedido/<código de enlace o id>` SHALL llegar al navegador por el dominio de la tienda en 2 segundos o menos, sin que el proxy los junte, los comprima ni los guarde, y la API MUST seguir sin ser alcanzable desde fuera.
 
 #### Scenario: Notice through the production proxy
 - **WHEN** con el stack de producción levantado una página mira un pedido por HTTPS y el equipo lo marca «preparado»

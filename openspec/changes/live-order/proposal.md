@@ -4,7 +4,7 @@
 
 El dueño hizo una compra de prueba (2026-12-16) y encontró cuatro fallas. La página del pedido deja de actualizarse cuando el pedido queda pagado, y desde ahí hay que recargar para ver «Listo» o «Entregado»: «no es posible tener a un cliente con f5 f5 para eso esta ws». El enlace del pedido es largo y no va en el mensaje de WhatsApp. De dos pedidos hechos en el mismo navegador, solo el último entró a la cuenta nueva. Y la foto no cambia al elegir otro color, aunque 33 de los 47 modelos del catálogo real tienen varios colores.
 
-Este change también pone la base de avisos en vivo que usará el chat de la parte 3.
+Este change también pone una base de avisos en vivo que el chat de la parte 3 podrá reutilizar.
 
 ## What Changes
 
@@ -12,28 +12,28 @@ Este change también pone la base de avisos en vivo que usará el chat de la par
 - **La página sigue atenta después de «Pagado» y de «Venció el apartado».** Un pago tardío revive un pedido vencido, y hoy la clienta no se entera sin recargar.
 - **Enlace corto que no se puede adivinar.** Cada pedido tiene un código de enlace de 10 caracteres al azar, distinto del código del pedido (`A-0012`). La página queda en `/pedido/<código de enlace>`. Los enlaces largos que ya se mandaron siguen abriendo.
 - **El mensaje de WhatsApp lleva ese enlace**, en una línea «Ver pedido: …».
-- **Todos los pedidos del navegador entran a la cuenta.** La tienda recuerda hasta 20 pedidos, cada uno 30 días desde que se hizo (hoy recuerda solo el último, 7 días), y los suma todos a la cuenta al crearla y también al entrar a una que ya existía.
+- **Todos los pedidos del navegador entran a la cuenta.** La tienda recuerda hasta 20 pedidos, cada uno 30 días desde que se hizo (hoy recuerda solo el último, 7 días), y los suma todos a la cuenta al crearla y en cada entrada (hoy suma solo el último).
 - **«Agregar a mi cuenta» desde el enlace.** Con la sesión abierta, la página de un pedido sin cuenta ofrece ese botón. Sirve para un pedido hecho en otro teléfono. Nunca se agrega solo ni por un teléfono sin validar.
 - **Cada foto puede tener su color.** El Gerente lo elige en el panel entre los colores del producto, o la deja en «Todos los colores».
 - **La foto sigue al color.** Al elegir un color, la galería va a la foto de ese color. El carrito, el pedido y el panel muestran la foto del color pedido. El catálogo filtrado por un color muestra la foto de ese color.
-- **BREAKING (interno):** las fotos de un producto se guardan y se leen como `photos: [{ mediaId, color }]` en lugar de una lista de identificadores. Solo la usan el panel y los scripts de carga, que cambian en el mismo PR.
+- **BREAKING (interno):** las fotos de un producto se guardan y se leen como `photos: [{ mediaId, color }]` en lugar de una lista de identificadores. La usan el panel, los scripts de carga y las pruebas de la tienda y de la API, que cambian en el mismo PR.
 
 ## Capabilities
 
 ### New Capabilities
 
 - `live-updates`: los avisos en vivo de que algo cambió, sin datos, con sus límites y su comportamiento ante cortes. Hoy los usa el pedido; después, el chat.
-- `order-link`: el código de enlace de cada pedido, cómo se genera y cómo se lee.
+- `order-link`: el código de enlace de cada pedido, cómo se genera, cómo se lee y dónde no aparece.
 
 ### Modified Capabilities
 
 - `web-checkout`: la vista pública suma `linkCode`, se lee por cualquiera de los dos enlaces, la foto de la línea es la del color pedido y el límite de lecturas agrupa las direcciones IPv6 de una misma red.
-- `shop-checkout`: la página del pedido se actualiza hasta «Entregado», la tienda reenvía los avisos, el mensaje lleva el enlace, el navegador recuerda sus pedidos y la página ofrece «Agregar a mi cuenta».
+- `shop-checkout`: la página del pedido se actualiza hasta «Entregado», se reconecta sola, la tienda reenvía los avisos, el mensaje lleva el enlace, el navegador recuerda sus pedidos y la página ofrece «Agregar a mi cuenta».
 - `customer-order-history`: la cuenta puede saber si un pedido ya es suyo o se puede agregar, y su lista trae `linkCode`.
 - `shop-account-pages`: al entrar se reclaman todos los pedidos del navegador, «Mis pedidos» usa el enlace corto y la política de privacidad nombra los pedidos recordados.
 - `product-photos`: cada foto puede tener un color del producto.
 - `public-catalog`: las fotos públicas llevan su color y el listado filtrado por color muestra la foto de ese color.
-- `shop-catalog-pages`: la galería sigue al color elegido y la tarjeta abre el color de su foto entre los de menor precio.
+- `shop-catalog-pages`: el listado filtrado muestra la foto del color, la galería sigue al color elegido y la tarjeta abre el color de su foto entre los de menor precio.
 - `shop-cart`: la línea muestra la foto del color elegido.
 - `order-desk`: la descripción de una línea trae la foto del color pedido.
 - `order-lifecycle`: las respuestas del personal traen esa misma foto.
