@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { applyPlan, groupBySlug, parseName, plan } from './seed-photos.mjs';
+import { applyPlan, groupBySlug, loginPanel, parseName, plan } from './seed-photos.mjs';
 
 describe('parseName', () => {
   it('lee slug y orden y reconoce el tipo de imagen', () => {
@@ -77,5 +77,44 @@ describe('applyPlan', () => {
     const item = plan(groupBySlug(['bota-1.jpg']), [{ slug: 'bota', id: 'P1', name: 'Bota', photos: [] }])[0];
 
     await assert.rejects(applyPlan({ api: 'http://api', fetcher, token: 't' }, item, () => Buffer.from('x')), /HTTP 422/);
+  });
+});
+
+describe('por el panel', () => {
+  it('entra por /api/login con su Origin y se queda con la cookie', async () => {
+    const calls = [];
+    const fetcher = (url, init) => {
+      calls.push([url, init.headers.Origin]);
+      const headers = new Headers();
+      headers.append('set-cookie', 'clic_admin_session=abc; Path=/; HttpOnly; Secure');
+      return Promise.resolve(new Response('{}', { status: 200, headers }));
+    };
+
+    const session = await loginPanel({ panel: 'https://panel.test/algo', fetcher, email: 'a@b.c', password: 'x' });
+
+    assert.deepEqual(calls, [['https://panel.test/api/login', 'https://panel.test']]);
+    assert.deepEqual(session, {
+      api: 'https://panel.test/api',
+      headers: { Cookie: 'clic_admin_session=abc', Origin: 'https://panel.test' },
+    });
+  });
+
+  it('las subidas llevan la cookie y el Origin, no un token', async () => {
+    const seen = [];
+    const fetcher = (url, init) => {
+      seen.push(init.headers);
+      return Promise.resolve(Response.json(url.endsWith('/media') ? { id: 'm1' } : {}));
+    };
+    const item = plan(groupBySlug(['bota-1.jpg']), [{ slug: 'bota', id: 'P1', name: 'Bota', photos: [] }])[0];
+    const headers = { Cookie: 'c=1', Origin: 'https://panel.test' };
+
+    await applyPlan({ api: 'https://panel.test/api', fetcher, headers }, item, () => Buffer.from('x'));
+
+    assert.equal(seen.length, 2);
+    for (const sent of seen) {
+      assert.equal(sent.Cookie, 'c=1');
+      assert.equal(sent.Origin, 'https://panel.test');
+      assert.equal(sent.Authorization, undefined);
+    }
   });
 });

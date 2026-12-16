@@ -36,8 +36,12 @@ export function plan(groups, products, { force = false } = {}) {
   });
 }
 
-const json = (token, body) => ({
-  headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+// Cómo se identifica la llamada: con el token de la API (directo) o con la cookie y el Origin del panel
+// (`ctx.headers`, ver loginPanel). El panel exige el Origin en las subidas multipart.
+const authOf = (ctx) => ctx.headers ?? { Authorization: `Bearer ${ctx.token}` };
+
+const json = (ctx, body) => ({
+  headers: { ...authOf(ctx), 'Content-Type': 'application/json' },
   body: JSON.stringify(body),
 });
 
@@ -47,25 +51,43 @@ async function ok(response, what) {
 }
 
 export async function login({ api, fetcher, email, password }) {
-  const response = await fetcher(`${api}/auth/login`, { method: 'POST', ...json('', { email, password }) });
+  const response = await fetcher(`${api}/auth/login`, { method: 'POST', ...json({}, { email, password }) });
   return (await ok(response, 'Inicio de sesión')).accessToken;
 }
 
-export async function listProducts({ api, fetcher, token }) {
-  const response = await fetcher(`${api}/catalog/products?pageSize=100`, { headers: { Authorization: `Bearer ${token}` } });
+// Entrada por el panel (la API no se abre a internet): el panel guarda el token en una cookie y reenvía a la
+// API las rutas de catálogo e imágenes. Devuelve las cabeceras para las demás llamadas, con `api` = `<panel>/api`.
+export async function loginPanel({ panel, fetcher, email, password }) {
+  const origin = new URL(panel).origin;
+  const response = await fetcher(`${origin}/api/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: origin },
+    body: JSON.stringify({ email, password }),
+  });
+  await ok(response, 'Inicio de sesión en el panel');
+  const cookie = (response.headers.getSetCookie?.() ?? []).map((line) => line.split(';')[0]).join('; ');
+  if (!cookie) throw new Error('El panel no devolvió la sesión');
+  return { api: `${origin}/api`, headers: { Cookie: cookie, Origin: origin } };
+}
+
+export async function listProducts(ctx) {
+  const { api, fetcher } = ctx;
+  const response = await fetcher(`${api}/catalog/products?pageSize=100`, { headers: authOf(ctx) });
   return (await ok(response, 'Listado de productos')).items;
 }
 
-export async function uploadPhoto({ api, fetcher, token }, file, bytes, alt) {
+export async function uploadPhoto(ctx, file, bytes, alt) {
+  const { api, fetcher } = ctx;
   const form = new FormData();
   form.set('file', new Blob([bytes], { type: file.type }), file.name);
   form.set('alt', alt);
-  const response = await fetcher(`${api}/media`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
+  const response = await fetcher(`${api}/media`, { method: 'POST', headers: authOf(ctx), body: form });
   return (await ok(response, `Subida de ${file.name}`)).id;
 }
 
-export async function setPhotos({ api, fetcher, token }, productId, mediaIds) {
-  const response = await fetcher(`${api}/catalog/products/${productId}/photos`, { method: 'PUT', ...json(token, { mediaIds }) });
+export async function setPhotos(ctx, productId, mediaIds) {
+  const { api, fetcher } = ctx;
+  const response = await fetcher(`${api}/catalog/products/${productId}/photos`, { method: 'PUT', ...json(ctx, { mediaIds }) });
   return ok(response, 'Asignación de fotos');
 }
 
