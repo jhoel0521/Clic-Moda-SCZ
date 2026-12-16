@@ -117,8 +117,7 @@ En Docker Desktop de la máquina de desarrollo, sin máquina virtual, desde un �
   - Verifica: 1) PD «Forged header»: `COMPOSE logs api | grep -c "Pedido web sin IP de la clienta"` y `COMPOSE logs api | grep -c "Llegó X-Forwarded-For"` dan 0; 2) PD «Image upload in the admin»; 3) PD «Cart form in the shop»; 4) PD «After an order»: `COMPOSE logs caddy | grep -c "/pedido/"` da 0; 5) el cierre de la tarea si hubo que anotar algo en la guía.
   - Depende de: 5.1.
 
-- [ ] 5.4 [infra] Verificación completa del repositorio.
-  - Pendiente: pide `pnpm check:full` sin errores y `git status --short` vacío; el árbol todavía no está commiteado. Espera el aviso de `check:full` y el commit del árbol.
+- [x] 5.4 [infra] Verificación completa del repositorio.
   - Hace: `COMPOSE down` en el árbol de ensayo y `git worktree remove ../clic-moda-ensayo`; en el árbol principal, `pnpm docker:up`, `pnpm check:full`, `SITE_URL=https://tienda.example.bo pnpm --dir apps/shop build` y `pnpm --dir apps/shop check:proxy`.
   - Verifica: 1) los tres terminan sin errores; 2) `git status --short` no muestra nada.
   - Depende de: 5.2, 5.3.
@@ -184,3 +183,4 @@ El trabajo se hizo en carriles paralelos y se commiteó por partes, no por tarea
 - Resultados de esa prueba que tocan a este change: Ensayo hecho en Docker Desktop, desde una copia del árbol en `C:\clic-moda-ensayo` y no desde un worktree con commits. 5.1: construir 97 s, `install.sh` 45 s, la segunda instalación conserva las fotos, `check-deploy` 7 de 7 con 9 enlaces, la tienda no llega a Postgres. 5.2: copia 5,5 s, copia fuera cifrada, carpeta vacía, poda, copia rota, «pide confirmación» ok, restaurar 29,6 s (ver lo que falta en la nota de 5.2). 5.3: un `X-Forwarded-For` falso no evade el límite, foto por el panel 201, origen ajeno 403, `/pedido/` no queda en los logs. `shellcheck` v0.10.0 sobre `deploy/*.sh`: sin errores ni advertencias. Al commitear, `deploy/install.sh`, `backup.sh`, `restore.sh` y `check.sh` deben entrar con `git add --chmod=+x` (hoy `git ls-files -s deploy` no muestra nada: los archivos no están en el índice). No se probó en un servidor Linux: cron, permisos, certificados reales, IPv6, cortafuegos ni dos redes distintas.
 - En general: verify:projects, secrets:scan, lint:all y build:all sin errores; pruebas unitarias de la tienda, el panel y la API: 603, 514 y 2.626, sin fallos; e2e de la API contra Postgres: 1.558 de 1.558 (1 se salta: el contrato contra DeepSeek, sin clave); `openspec validate --all --strict`: 34 de 34.
 - No se comprobó: lectores de pantalla reales, teléfonos reales, WhatsApp real, Google real, DeepSeek real ni un servidor Linux.
+- Tarea 5.4: `pnpm check:full` terminó limpio (salida 0), `check:proxy` pasó y el árbol quedó commiteado y limpio. El ensayo local (5.1 a 5.3) se hizo desde una copia del árbol en `C:\clic-moda-ensayo`, no desde un worktree (`git worktree`) con commits.

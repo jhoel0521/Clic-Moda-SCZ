@@ -6,7 +6,7 @@ Define el botón de consulta por WhatsApp con el producto elegido, el código de
 ## Requirements
 
 ### Requirement: The inquiry button opens WhatsApp with the chosen product
-La tienda SHALL ofrecer en el detalle un boton que abre WhatsApp al numero de la configuracion con un mensaje que incluye el nombre del producto, la talla, el color, el SKU de la variante y la direccion (URL) de la pagina. MUST NOT habilitar el boton hasta que se elija una talla disponible.
+La tienda SHALL ofrecer en el detalle, como enlace secundario, una consulta que abre WhatsApp al numero de la configuracion con un mensaje que incluye el nombre del producto, la talla, el color, el SKU de la variante y la direccion (URL) de la pagina. Si hay tallas disponibles, MUST NOT mostrar el enlace hasta que se elija una. Con todo el producto agotado, la consulta es la accion principal y dice "Preguntar cuándo vuelve".
 
 #### Scenario: Message content
 - **WHEN** el visitante elige talla 38 color Negro y toca el boton
@@ -18,11 +18,11 @@ La tienda SHALL ofrecer en el detalle un boton que abre WhatsApp al numero de la
 
 #### Scenario: No size chosen
 - **WHEN** el visitante no ha elegido talla
-- **THEN** el boton esta deshabilitado y un texto explica que debe elegir una talla
+- **THEN** no se muestra el enlace de consulta y la accion principal "Elige tu talla" lleva al selector
 
 #### Scenario: Sold out product
 - **WHEN** todas las tallas del producto estan agotadas
-- **THEN** el boton dice "Preguntar cuando vuelve" y abre WhatsApp con el producto, sin talla
+- **THEN** el boton principal dice "Preguntar cuándo vuelve" y abre WhatsApp con el producto, sin talla
 
 #### Scenario: Shop without WhatsApp
 - **WHEN** la configuracion no tiene un numero de WhatsApp valido
@@ -48,11 +48,15 @@ La tienda SHALL aceptar el parametro `ref` en cualquier pagina (de 1 a 32 caract
 - **THEN** se ignora y el mensaje no lleva referencia
 
 ### Requirement: Tracking stores no personal data
-La tienda MUST NOT guardar nombre, telefono, direccion IP ni identificadores de persona para medir ventas. La referencia SHALL guardarse solo en una cookie de sesion del navegador del visitante (sin enviarla a terceros), y la medicion consiste en contar los chats por codigo de referencia.
+La tienda MUST NOT guardar nombre, telefono, direccion IP ni identificadores de persona para medir ventas. La referencia SHALL guardarse en el navegador solo en una cookie de sesion del visitante (sin enviarla a terceros) y SHALL viajar en el mensaje de consulta y en el pedido que la clienta confirma; la medicion consiste en contar los chats y los pedidos por codigo de referencia.
 
 #### Scenario: What is stored
 - **WHEN** el visitante entra con un codigo de referencia
-- **THEN** lo unico que se recuerda es ese codigo, sin datos de la persona
+- **THEN** lo unico que se recuerda en su navegador para medir es ese codigo, sin datos de la persona
+
+#### Scenario: Reference reaches the web order
+- **WHEN** la clienta entra por `/p/bota-andes?ref=live-nov`, agrega un par y confirma el pedido
+- **THEN** el pedido queda con `ref` `live-nov` y la cookie del carrito no guarda la referencia ni datos de la persona
 
 ### Requirement: Product links use the slug
 La tienda SHALL usar el slug del producto en su direccion (`/p/<slug>`) y MUST responder 404 ante un slug desconocido o de un producto no publicado.

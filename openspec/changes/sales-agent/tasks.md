@@ -15,7 +15,7 @@
   | DR | `specs/data-retention/spec.md` |
   | SAP | `specs/shop-account-pages/spec.md` |
 - **Capas.** Como en `whatsapp-channel/tasks.md`: `[domain]`, `[application]`, `[infrastructure]`, `[shared]`, `[testing]`, `[documentación]` y `[admin]`. `agent` no importa nada interno de `conversations`, `orders` ni `catalog`: los alcanza por los casos de uso que exportan sus módulos (`orders`, `catalog`) o por SQL de solo lectura (`SqlConversationHistory`, D4).
-- **Hook, cierre, comandos, pruebas de la API, funciones de 25 líneas, contratos y UI:** iguales que en `openspec/changes/whatsapp-channel/tasks.md`, «Cómo se ejecutan estas tareas». El prefijo de los commits es `feat(agent):`, `feat(orders):`, `test(agent):`, `feat(admin):` o `docs:`.
+- **Hook, cierre, comandos, pruebas de la API, funciones de 25 líneas, contratos y UI:** iguales que en `openspec/changes/archive/2026-12-15-whatsapp-channel/tasks.md`, «Cómo se ejecutan estas tareas». El prefijo de los commits es `feat(agent):`, `feat(orders):`, `test(agent):`, `feat(admin):` o `docs:`.
 - **Modelo en las pruebas.** Ninguna prueba de los grupos 1 a 8 llama a DeepSeek. Las pruebas usan `ScriptedLanguageModel` en `LANGUAGE_MODEL`, o el servidor HTTP local de 4.2.
 - **Si el texto de una tarea choca con el código o con `design.md`**, se para y se informa.
 

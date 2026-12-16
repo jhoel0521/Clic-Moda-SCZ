@@ -7,7 +7,7 @@ Llevar cada pedido de una clienta desde que se apartan sus pares hasta que el pa
 ## Requirements
 
 ### Requirement: An order is created with its lines and context
-El sistema SHALL crear un pedido con la clienta (por su teléfono), sus líneas numeradas (variante, unidades y precio del servidor al crearlo), su total, la modalidad (`DELIVERY` o `PICKUP`), su origen (`AGENT` o `STAFF`), un `ref` y el nombre de quien recibe opcionales, quién lo creó (nadie si fue el agente), un número creciente y legible, y su intento. Todo pedido nuevo MUST nacer en `RESERVING` con el intento 1. La petición MUST traer exactamente uno de código de carrito o líneas.
+El sistema SHALL crear un pedido con la clienta (por su teléfono), sus líneas numeradas (variante, unidades y precio del servidor al crearlo), su total, la modalidad (`DELIVERY` o `PICKUP`), su origen (`AGENT`, `STAFF` o `WEB`), un `ref` y el nombre de quien recibe opcionales, quién lo creó (solo con origen `STAFF`), un número creciente y legible, y su intento. Todo pedido nuevo MUST nacer en `RESERVING` con el intento 1. La petición MUST traer exactamente uno de código de carrito o líneas.
 
 #### Scenario: Order from lines
 - **WHEN** Atención crea un pedido con el teléfono de la clienta, 2 pares de una variante de 350 Bs y `PICKUP`
@@ -16,6 +16,14 @@ El sistema SHALL crear un pedido con la clienta (por su teléfono), sus líneas 
 #### Scenario: Agent order has no creator
 - **WHEN** se llama al caso de uso de crear pedido con origen `AGENT`
 - **THEN** el pedido tiene `createdBy` nulo
+
+#### Scenario: Web order has no creator
+- **WHEN** la tienda crea un pedido por `POST /public/orders`
+- **THEN** el pedido tiene origen `WEB` y `createdBy` nulo
+
+#### Scenario: The database accepts the web origin
+- **WHEN** se inserta en la base un pedido con origen `WEB` y otro con origen `SHOP`
+- **THEN** el primero se guarda y el segundo falla por la restricción del origen
 
 ### Requirement: Order requests are validated by shape and by field
 Una forma inválida del cuerpo (tipos que no corresponden) MUST responder 400. Una regla de negocio incumplida MUST responder 422 con su campo: `customer.phone` (no es E.164), `customer.name` (vacío o de más de 80 caracteres), `cartCode` (llegan código y líneas, o ninguno), `lines` (vacía, o por encima del máximo de líneas o del máximo de unidades en total), `lines[i].units` (menos de 1), `deliveryMode` (ni `DELIVERY` ni `PICKUP`) y `ref`. En los dos casos no se crea nada.
@@ -225,7 +233,7 @@ Regla 6: si ninguna de las cinco primeras se cumple y el pedido llevaba 120 s o 
 - **THEN** la línea 1 queda `ACTIVE`, el pedido sigue `RESERVING`, no se publica ningún evento y `statusSince` no cambia
 
 ### Requirement: A reserved order is decided by its lines
-Un pedido `RESERVED` MUST pasar a `PAID` y publicar `order.paid` si todas sus líneas están `SOLD`. Si no, y alguna no vendida está `EXPIRED`, `RELEASED` o `REJECTED`, MUST pasar a `EXPIRED` con `TTL` y publicar `order.expired`; con pago, además guarda `EXPIRED_WITH_PAYMENT` y publica `order.attention_required`. Si no, no cambia.
+Un pedido `RESERVED` MUST pasar a `PAID` y publicar `order.paid` si todas sus líneas están `SOLD`. Si no, y alguna no vendida está `EXPIRED`, `RELEASED` o `REJECTED`, MUST pasar a `EXPIRED` con `TTL` y publicar `order.expired`; con pago, además guarda `EXPIRED_WITH_PAYMENT` y publica `order.attention_required`. Si no, con el pago anotado hace 120 s o más (configurable) y sin motivo de atención, MUST guardar `PAYMENT_TO_CONFIRM` y publicar `order.attention_required`.
 
 #### Scenario: Reserved, all lines sold
 - **WHEN** en una prueba de dominio, con el estado construido (las rutas no venden desde `RESERVED`), un pedido `RESERVED` concilia con todas sus reservas `SOLD`
@@ -244,31 +252,43 @@ Un pedido `RESERVED` MUST pasar a `PAID` y publicar `order.paid` si todas sus l�
 - **THEN** el pedido queda `EXPIRED` con `expireReason` `TTL` y `EXPIRED_WITH_PAYMENT`, y se publica `order.attention_required`
 
 #### Scenario: Reserved, reservations alive
-- **WHEN** un pedido `RESERVED` concilia con sus reservas `ACTIVE` y `FROZEN`
+- **WHEN** un pedido `RESERVED` sin pago concilia con sus reservas `ACTIVE` y `FROZEN`
 - **THEN** el pedido no cambia, no se publica ningún evento y `statusSince` no cambia
 
+#### Scenario: Reserved with a payment nobody confirmed
+- **WHEN** en una prueba de dominio, un pedido `RESERVED` sin motivo de atención, con el pago anotado hace 120 s según un reloj inyectado, concilia con su reserva `FROZEN`, y después concilia otra vez
+- **THEN** la primera guarda `PAYMENT_TO_CONFIRM` y publica un `order.attention_required`; la segunda no publica nada; con el pago anotado hace 119 s no se publica nada
+
 ### Requirement: A confirming order is decided by its lines
-Un pedido `CONFIRMING` MUST pasar a `PAID` y publicar `order.paid` si todas sus líneas están `SOLD`. Si no, y alguna no vendida está `EXPIRED`, `RELEASED` o `REJECTED`, o su reserva vigente tiene la venta fallida, MUST pasar a `EXPIRED` con `SALE_NOT_APPLIED` y publicar `order.expired` y `order.attention_required`. Si no, no cambia: la venta sigue en camino.
+Un pedido `CONFIRMING` MUST pasar a `PAID` y publicar `order.paid` si todas sus líneas están `SOLD`. Si no, y alguna no vendida está `EXPIRED`, `RELEASED` o `REJECTED`, su reserva vigente tiene la venta fallida o lleva 120 s o más (configurable) en `CONFIRMING`, MUST seguir `CONFIRMING`, sin liberar nada, y guardar `SALE_NOT_APPLIED` con `order.attention_required` si ese no era ya su motivo. Si no, no cambia: la venta sigue en camino.
 
 #### Scenario: Confirming, all lines sold
 - **WHEN** un pedido `CONFIRMING` de 2 líneas concilia con las dos reservas `SOLD`
 - **THEN** el pedido queda `PAID` y se publica `order.paid`
 
 #### Scenario: Confirming, a reservation expired
-- **WHEN** un pedido `CONFIRMING` de 2 líneas concilia con la línea 1 `SOLD` y la línea 2 `EXPIRED`
-- **THEN** el pedido queda `EXPIRED` con `SALE_NOT_APPLIED`, la línea 1 queda `SOLD`, y se publican `order.expired` y `order.attention_required`
+- **WHEN** en una prueba de dominio, con el estado construido (una reserva congelada ya no vence), un pedido `CONFIRMING` de 2 líneas concilia con la línea 1 `SOLD` y la línea 2 `EXPIRED`
+- **THEN** la línea 1 queda `SOLD`, el pedido sigue `CONFIRMING` con `SALE_NOT_APPLIED`, se publica `order.attention_required` y ningún evento con `release`
 
 #### Scenario: Confirming, a reservation released or rejected
 - **WHEN** en una prueba de dominio, con el estado construido (las rutas no llegan a ellas), un pedido `CONFIRMING` concilia, en dos pruebas, con la línea 1 `RELEASED` y con la línea 1 `REJECTED`
-- **THEN** en las dos el pedido queda `EXPIRED` con `SALE_NOT_APPLIED`
+- **THEN** en las dos el pedido sigue `CONFIRMING` con `SALE_NOT_APPLIED`
 
 #### Scenario: Confirming, a sale failed
 - **WHEN** un pedido `CONFIRMING` concilia con su reserva `FROZEN` marcada con la venta fallida
-- **THEN** el pedido queda `EXPIRED` con `SALE_NOT_APPLIED`, se publica `order.attention_required`, y el `release` de `order.expired` lleva esa reserva
+- **THEN** el pedido sigue `CONFIRMING` con `SALE_NOT_APPLIED`, se publica `order.attention_required` y la reserva no se libera
+
+#### Scenario: Confirming, the sale does not arrive
+- **WHEN** un pedido lleva 120 s en `CONFIRMING` según un reloj inyectado, a la hora de la lectura, y concilia con su reserva `FROZEN` sin venta fallida
+- **THEN** el pedido sigue `CONFIRMING` con `SALE_NOT_APPLIED`, `statusSince` no cambia y se publica `order.attention_required`
+
+#### Scenario: Confirming, the case is opened once
+- **WHEN** un pedido `CONFIRMING` con `SALE_NOT_APPLIED` concilia otra vez con lo mismo
+- **THEN** no se publica ningún evento y el pedido no cambia
 
 #### Scenario: Confirming, sales on their way
-- **WHEN** un pedido `CONFIRMING` concilia con la línea 1 `SOLD` y la línea 2 `FROZEN` sin venta fallida
-- **THEN** la línea 1 queda `SOLD`, el pedido sigue `CONFIRMING`, no se publica ningún evento de estado y `statusSince` no cambia
+- **WHEN** un pedido lleva 119 s en `CONFIRMING` y concilia con la línea 1 `SOLD` y la línea 2 `FROZEN` sin venta fallida
+- **THEN** la línea 1 queda `SOLD`, el pedido sigue `CONFIRMING`, no se publica ningún evento y `statusSince` no cambia
 
 ### Requirement: A closed or expired order records late sales
 Un pedido `PAID` MUST NOT cambiar al conciliar. Un `CANCELLED` o `REJECTED` MUST NOT cambiar de estado, pero si una línea pasó a `SOLD` en esa conciliación MUST guardar `SALE_AFTER_CLOSE` y publicar `order.attention_required`. Un `EXPIRED` MUST pasar a `PAID` si todas sus líneas están `SOLD`; si no, y una línea pasó a `SOLD` en esa conciliación, MUST guardar `SALE_AFTER_CLOSE` y publicar `order.attention_required`.
@@ -342,12 +362,16 @@ Si alguna línea de un pedido no se puede apartar, el sistema MUST liberar las l
 - **WHEN** se crea un pedido de 3 variantes con disponible en todas
 - **THEN** el pedido queda `RESERVED` con las 3 reservas `ACTIVE`
 
-### Requirement: Each customer has a cap of reserved pairs on agent orders
-Para pedidos de origen `AGENT`, el sistema MUST rechazar con `PAIR_LIMIT_EXCEEDED`, sin crear nada, un pedido si las unidades de la clienta en pedidos `RESERVING`, `RESERVED` o `CONFIRMING` de cualquier origen, más las del nuevo, superan el límite (2 por defecto, configurable). Los pedidos `PAID`, `EXPIRED`, `CANCELLED` y `REJECTED` no cuentan. Un pedido de origen `STAFF` y un pago tardío MUST NOT revisar el límite.
+### Requirement: Each customer has a cap of reserved pairs on agent and web orders
+Para pedidos de origen `AGENT` o `WEB`, el sistema MUST rechazar con `PAIR_LIMIT_EXCEEDED`, sin crear nada, un pedido si las unidades de la clienta en pedidos `RESERVING`, `RESERVED` o `CONFIRMING` de cualquier origen, más las del nuevo, superan el límite (2 por defecto, configurable). Los pedidos `PAID`, `EXPIRED`, `CANCELLED` y `REJECTED` no cuentan. Un pedido de origen `STAFF` y un pago tardío MUST NOT revisar el límite.
 
 #### Scenario: Third simultaneous pair from the same phone
 - **WHEN** se llama a la vez tres veces al caso de uso de crear pedido con origen `AGENT`, 1 par cada vez y el mismo teléfono, contra Postgres
 - **THEN** exactamente dos pedidos se crean y el tercero se rechaza con `PAIR_LIMIT_EXCEEDED`, sin crear pedido ni reserva
+
+#### Scenario: Third simultaneous pair from the same phone at the shop
+- **WHEN** la tienda manda a la vez tres pedidos por `POST /public/orders`, 1 par cada uno, con el mismo teléfono y claves distintas, contra Postgres
+- **THEN** exactamente dos pedidos se crean y el tercero recibe 409 `PAIR_LIMIT_EXCEEDED`, sin crear pedido ni reserva
 
 #### Scenario: Cart over the limit by itself
 - **WHEN** se llama al caso de uso de crear pedido con origen `AGENT` y 3 pares para una clienta sin pedidos activos
@@ -355,6 +379,10 @@ Para pedidos de origen `AGENT`, el sistema MUST rechazar con `PAIR_LIMIT_EXCEEDE
 
 #### Scenario: Staff orders count for the cap
 - **WHEN** una clienta tiene un pedido `STAFF` `RESERVED` de 2 pares y se llama al caso de uso con origen `AGENT` y 1 par
+- **THEN** se rechaza con `PAIR_LIMIT_EXCEEDED`
+
+#### Scenario: Web orders count for the agent cap
+- **WHEN** una clienta tiene un pedido `WEB` `RESERVED` de 2 pares y se llama al caso de uso con origen `AGENT` y 1 par
 - **THEN** se rechaza con `PAIR_LIMIT_EXCEEDED`
 
 #### Scenario: Closed orders do not count
@@ -385,8 +413,8 @@ Atención o Gerente SHALL poder confirmar el pago de un pedido `RESERVED`. El si
 - **THEN** el pago quedó anotado con el primer guardado, la segunda confirmación encuentra las reservas congeladas, el pedido pasa a `CONFIRMING` y termina `PAID` sin tomar el camino del pago tardío
 
 #### Scenario: Crash after claiming and nobody confirms again
-- **WHEN** el proceso cae después de anotar el pago de un pedido `RESERVED` y antes de pasar a `CONFIRMING` (con un fake que falla en el segundo `modify`), nadie confirma otra vez, el reloj inyectado pasa el fin de su congelamiento y corren el barrido, la cola y una pasada de conciliación
-- **THEN** el pedido queda `EXPIRED` con `expireReason` `TTL` y `EXPIRED_WITH_PAYMENT`, y se publica `order.attention_required`
+- **WHEN** el proceso cae después de anotar el pago de un pedido `RESERVED` y antes de pasar a `CONFIRMING` (con un fake que falla en el segundo `modify`), nadie confirma otra vez, el reloj inyectado avanza 2 horas y corren el barrido, la cola y una pasada de conciliación
+- **THEN** el pedido sigue `RESERVED` con el pago anotado y `PAYMENT_TO_CONFIRM`, su reserva sigue `FROZEN` y se publicó `order.attention_required`
 
 ### Requirement: A confirmation does not sell reservations it did not freeze
 Al terminar de congelar, la confirmación MUST decidir en este orden: si el pedido ya no está `RESERVED`, aplica lo que corresponde a confirmar en ese estado; si no se pudo congelar, empieza el pago tardío solo si las reservas vigentes son las que intentó congelar; si se congeló y las vigentes son las congeladas, pasa a `CONFIRMING`. En otro caso MUST devolver el pedido sin cambiar su estado y sin publicar `order.payment_confirmed`.
@@ -434,7 +462,7 @@ Si se confirma el pago de un pedido `EXPIRED`, o de uno `RESERVED` cuyas reserva
 
 #### Scenario: Late payment with the pair free
 - **WHEN** Atención confirma el pago de un pedido `EXPIRED` con `expireReason` `TTL` cuyo par sigue libre
-- **THEN** el pedido aparta el par en el intento 2, queda `RESERVED` con el pago anotado, sin `expireReason` y con `PAYMENT_TO_CONFIRM`, se publican `order.reserved` y `order.attention_required` con `PAYMENT_TO_CONFIRM`, y al confirmar otra vez termina `PAID`
+- **THEN** el pedido aparta el par en el intento 2, queda `RESERVED` con el pago anotado, sin `expireReason` y con `PAYMENT_TO_CONFIRM`, su reserva nueva queda `FROZEN`, se publican `order.reserved` y `order.attention_required` con `PAYMENT_TO_CONFIRM`, y al confirmar otra vez termina `PAID`
 
 #### Scenario: Late payment without stock
 - **WHEN** Atención confirma el pago de un pedido `EXPIRED` cuyo par ya se vendió a otra clienta
@@ -449,11 +477,11 @@ Si se confirma el pago de un pedido `EXPIRED`, o de uno `RESERVED` cuyas reserva
 - **THEN** la reserva vieja se libera antes de procesar la nueva, y el pedido queda `RESERVED` con `PAYMENT_TO_CONFIRM`
 
 #### Scenario: Partial sale then late payment
-- **WHEN** en un pedido de 2 líneas `CONFIRMING` la venta de la línea 1 se aplica y la de la línea 2 agota sus reintentos (con un decisor de prueba que falla siempre para esa reserva), después Atención confirma un pago tardío y, con el pedido otra vez `RESERVED`, confirma de nuevo con el decisor normal
-- **THEN** el intento nuevo solo aparta la línea 2, la línea 1 sigue `SOLD` con una sola venta, y el pedido termina `PAID` con dos movimientos `SALE` en total
+- **WHEN** en un pedido de 2 líneas `CONFIRMING` la venta de la línea 1 se aplica y la de la línea 2 agota sus reintentos (con un decisor de prueba que falla siempre para esa reserva)
+- **THEN** no hay pago tardío: el pedido sigue `CONFIRMING` con `SALE_NOT_APPLIED`, la línea 1 queda `SOLD` con una sola venta, la reserva de la línea 2 sigue `FROZEN`, y confirmar el pago otra vez devuelve el pedido sin empezar un intento nuevo ni liberar nada
 
 ### Requirement: A sale is never lost from the order
-Una venta aplicada SHALL marcar su línea como vendida en cualquier estado del pedido, sea o no la reserva vigente, en la conciliación siguiente: por su aviso, por la conciliación periódica si el pedido está abierto, o cuando se reintenta su entrega. Una línea vendida MUST NOT volver a apartarse ni venderse. Un rechazo por línea ocupada MUST NOT cerrar el pedido como «sin stock» cuando la línea está ocupada por una reserva vendida.
+Una venta aplicada SHALL marcar su línea como vendida en cualquier estado del pedido, sea o no la reserva vigente, en la conciliación siguiente: por su evento, por la conciliación periódica si el pedido está abierto o tiene una línea `ACTIVE`, o cuando se reintenta su entrega. Una línea vendida MUST NOT volver a apartarse ni venderse. Un rechazo por línea ocupada MUST NOT cerrar el pedido como «sin stock» cuando la línea está ocupada por una reserva vendida.
 
 #### Scenario: Line already held by a sold reservation
 - **WHEN** en un pago tardío, con el pago anotado, el `RESERVE` nuevo de la línea 1 se rechaza con `LINE_ALREADY_HELD` porque la reserva anterior de esa línea se vendió y su aviso `reservation.sold` se perdió (la entrega queda en «necesita revisión» porque un suscriptor de prueba que reemplaza al de pedidos falla en sus 5 intentos, con un reloj inyectado que salta las esperas), y el `RESERVE` de la línea 2 queda `ACTIVE`
@@ -461,10 +489,10 @@ Una venta aplicada SHALL marcar su línea como vendida en cualquier estado del p
 
 #### Scenario: Sale that arrives after the sale failure
 - **WHEN** en un pedido de 2 líneas `CONFIRMING`, con el despachador apagado, la prueba procesa primero el `SELL` de la línea 2 hasta agotar sus reintentos (con un decisor de prueba que falla siempre para esa reserva), después ejecuta la entrega del `reservation.sale_rejected`, después procesa el `SELL` de la línea 1, que se aplica, y al final ejecuta la entrega del `reservation.sold`
-- **THEN** el pedido queda `EXPIRED` con la línea 1 `SOLD` y el motivo `SALE_AFTER_CLOSE`, y se publicaron dos `order.attention_required`: el primero con `SALE_NOT_APPLIED` y el segundo con `SALE_AFTER_CLOSE`
+- **THEN** el pedido sigue `CONFIRMING` con la línea 1 `SOLD` y `SALE_NOT_APPLIED`, y se publicó un solo `order.attention_required`
 
 ### Requirement: Orders are reconciled periodically
-El sistema SHALL recorrer, con el periodo del barrido y apagándose con él, los pedidos abiertos (`RESERVING`, `RESERVED` y `CONFIRMING`), de forma pareja por id y hasta 100 por pasada, y MUST conciliar cada uno con el estado real de sus reservas. Los pedidos `EXPIRED`, `CANCELLED`, `REJECTED` y `PAID` no se recorren. Una pasada que trae 100 MUST seguir sin esperar el periodo. Un error con un pedido MUST registrarse con su id y MUST NOT detener a los demás.
+El sistema SHALL recorrer, con el periodo del barrido y apagándose con él, los pedidos abiertos (`RESERVING`, `RESERVED` y `CONFIRMING`) y los `EXPIRED`, `CANCELLED` o `REJECTED` con una línea `ACTIVE`, de forma pareja por id y hasta 100 por pasada, y MUST conciliar cada uno con sus reservas. Los demás no se recorren. Una pasada que trae 100 MUST seguir sin esperar. Un error con un pedido MUST registrarse con su id y MUST NOT detener a los demás.
 
 #### Scenario: Sales applied but the notice was lost
 - **WHEN** las ventas de un pedido `CONFIRMING` se aplicaron (reservas `SOLD`, stock descontado), la entrega de `reservation.sold` quedó en «necesita revisión» (un suscriptor de prueba que reemplaza al de pedidos falla en sus 5 intentos, con un reloj inyectado que salta las esperas), y corre una pasada
@@ -475,16 +503,20 @@ El sistema SHALL recorrer, con el periodo del barrido y apagándose con él, los
 - **THEN** el pedido queda `EXPIRED` con `RESERVING_TIMEOUT`, su `release` lleva las reservas sin fila, y crear otro pedido `AGENT` de 2 pares para la misma clienta ya no se rechaza con `PAIR_LIMIT_EXCEEDED`
 
 #### Scenario: Confirming with live reservations waits
-- **WHEN** un pedido lleva 300 s en `CONFIRMING`, sus reservas siguen `FROZEN` sin vencer y corre una pasada
-- **THEN** el pedido sigue `CONFIRMING` y `statusSince` no cambia
+- **WHEN** un pedido lleva 100 s en `CONFIRMING`, sus reservas siguen `FROZEN` sin venta fallida y corre una pasada
+- **THEN** el pedido sigue `CONFIRMING` sin motivo de atención y `statusSince` no cambia
 
 #### Scenario: Sale never requested
-- **WHEN** un pedido queda `CONFIRMING`, la entrega de `order.payment_confirmed` queda en «necesita revisión» (un suscriptor de prueba que reemplaza al de inventario falla en sus 5 intentos), el reloj inyectado avanza 15 minutos, corre el barrido, la cola vence la reserva y corre una pasada de conciliación
-- **THEN** el pedido queda `EXPIRED` con `SALE_NOT_APPLIED` y se publica `order.attention_required`
+- **WHEN** un pedido queda `CONFIRMING`, la entrega de `order.payment_confirmed` queda en «necesita revisión» (un suscriptor de prueba que reemplaza al de inventario falla en sus 5 intentos), el reloj inyectado avanza 15 minutos, corren el barrido y la cola y corre una pasada de conciliación
+- **THEN** el pedido sigue `CONFIRMING` con `SALE_NOT_APPLIED`, su reserva sigue `FROZEN` y se publica `order.attention_required`
 
 #### Scenario: Closed orders are not walked
-- **WHEN** hay un pedido `EXPIRED`, uno `CANCELLED` y uno `REJECTED`, cada uno con una reserva `SOLD` que el pedido todavía no conoce, y corre una pasada con un fake de reservas que registra cada lectura por titular
-- **THEN** la pasada no lee las reservas de ninguno de los tres y los tres siguen sin cambios
+- **WHEN** hay un pedido `EXPIRED`, uno `CANCELLED` y uno `REJECTED`, cada uno con su línea `RELEASED` y una reserva `SOLD` que el pedido todavía no conoce, y un pedido `PAID`, y corre una pasada con un fake de reservas que registra cada lectura por titular
+- **THEN** la pasada no lee las reservas de ninguno de los cuatro y los cuatro siguen sin cambios
+
+#### Scenario: A closed order with a held line is walked
+- **WHEN** hay un pedido `CANCELLED` con su línea `ACTIVE` y corre una pasada con un fake de reservas que registra cada lectura por titular
+- **THEN** la pasada lee las reservas de ese pedido
 
 #### Scenario: A full pass runs the next one without waiting
 - **WHEN** hay 150 pedidos `RESERVED` y corren pasadas con la ayuda de espera de prueba
@@ -510,7 +542,7 @@ Si la lectura de reservas de un pedido falla, la conciliación MUST aplicarle so
 - **THEN** el primero y el tercero quedan `EXPIRED`, el segundo sigue `RESERVED`, y el registro de la API tiene un error con el id del segundo (capturado por un logger de prueba)
 
 ### Requirement: An order can be cancelled
-Atención o Gerente SHALL poder cancelar un pedido que, tras conciliar, está `RESERVING`, `RESERVED` o `EXPIRED`, también con líneas vendidas: responde 200, queda `CANCELLED` y libera sus reservas no vendidas, aun en cola. Cancelar uno `CANCELLED` MUST NOT cambiar nada. Cancelar uno `CONFIRMING`, `PAID` o `REJECTED` MUST responder 409 `ORDER_TRANSITION_CONFLICT`. Con el pago anotado MUST guardar `CANCELLED_WITH_PAYMENT` y publicar `order.attention_required`. El motivo de vencimiento se conserva.
+Atención o Gerente SHALL poder cancelar un pedido que tras conciliar está `RESERVING`, `RESERVED`, `EXPIRED` o `CONFIRMING` con `SALE_NOT_APPLIED`: responde 200, queda `CANCELLED` y libera sus reservas no vendidas, aun en cola. Cancelar uno `CANCELLED` MUST NOT cambiar nada; uno `PAID`, `REJECTED` o `CONFIRMING` sin ese motivo MUST dar 409 `ORDER_TRANSITION_CONFLICT`. Con pago anotado MUST guardar `CANCELLED_WITH_PAYMENT` y publicar `order.attention_required`. Conserva el motivo de vencimiento.
 
 #### Scenario: Cancel a reserved order
 - **WHEN** Atención cancela un pedido `RESERVED` de 1 par
@@ -537,8 +569,12 @@ Atención o Gerente SHALL poder cancelar un pedido que, tras conciliar, está `R
 - **THEN** el sistema responde 409 `ORDER_TRANSITION_CONFLICT` y nada cambia
 
 #### Scenario: Cancel a confirming order
-- **WHEN** se cancela un pedido `CONFIRMING` cuyas reservas siguen `FROZEN`
+- **WHEN** se cancela un pedido `CONFIRMING` sin motivo de atención, con sus reservas `FROZEN` y 10 s en ese estado
 - **THEN** el sistema responde 409 `ORDER_TRANSITION_CONFLICT` y nada cambia
+
+#### Scenario: Cancel a confirming order whose sale was not applied
+- **WHEN** Atención cancela un pedido `CONFIRMING` de 2 líneas con `SALE_NOT_APPLIED`, la línea 1 `SOLD` y la línea 2 `FROZEN` con la venta fallida
+- **THEN** recibe 200, el pedido queda `CANCELLED` con `CANCELLED_WITH_PAYMENT`, se publica `order.attention_required`, el `release` de `order.cancelled` lleva solo la reserva de la línea 2, y la existencia de la línea 1 no vuelve
 
 #### Scenario: Cancel a rejected order
 - **WHEN** se cancela un pedido `REJECTED`
@@ -557,7 +593,7 @@ Atención o Gerente SHALL poder cancelar un pedido que, tras conciliar, está `R
 - **THEN** el pedido sigue `CANCELLED` y la reserva termina `RELEASED`, con las reservadas de la variante como antes de crear el pedido
 
 ### Requirement: An order expires with its reservation
-Cuando vence una reserva vigente de un pedido `RESERVING` o `RESERVED`, el sistema SHALL dejar el pedido `EXPIRED` con el motivo de vencimiento `TTL` y liberar sus demás reservas; con el pago anotado MUST además guardar `EXPIRED_WITH_PAYMENT` y publicar `order.attention_required`. Si el pedido está `CONFIRMING`, MUST quedar `EXPIRED` con `SALE_NOT_APPLIED`, liberar sus reservas no vendidas y abrir un caso.
+Cuando vence una reserva vigente de un pedido `RESERVING` o `RESERVED`, el sistema SHALL dejar el pedido `EXPIRED` con el motivo de vencimiento `TTL` y liberar sus demás reservas; con el pago anotado MUST además guardar `EXPIRED_WITH_PAYMENT` y publicar `order.attention_required`. Un pedido `CONFIRMING` MUST NOT vencer: sus reservas están congeladas.
 
 #### Scenario: Reservation expires
 - **WHEN** en un pedido `RESERVED` de 2 líneas, con el reloj inyectado, la reserva de la línea 1 alcanza su vencimiento antes que la de la línea 2 (se creó 1 minuto antes), y corren el barrido, la cola y el despachador
@@ -565,14 +601,14 @@ Cuando vence una reserva vigente de un pedido `RESERVING` o `RESERVED`, el siste
 
 #### Scenario: Reservation expires with a claimed payment
 - **WHEN** un pedido queda `RESERVED` con `PAYMENT_TO_CONFIRM` tras un pago tardío, nadie lo confirma, el reloj inyectado pasa el vencimiento de su reserva y corren el barrido, la cola y el despachador
-- **THEN** el pedido queda `EXPIRED` con `EXPIRED_WITH_PAYMENT`, `order.expired` lleva el motivo `TTL` y se publica `order.attention_required`
+- **THEN** el pedido sigue `RESERVED` con `PAYMENT_TO_CONFIRM` y su reserva sigue `FROZEN`
 
 ### Requirement: Cases needing a person are flagged on the order
 Cuando un pedido necesita a una persona, el sistema SHALL guardar el motivo y publicar `order.attention_required`: `PAYMENT_TO_CONFIRM`, `LATE_PAYMENT_NO_STOCK`, `SALE_NOT_APPLIED`, `STOCK_PROCESSING_FAILED`, `RESERVING_TIMEOUT`, `EXPIRED_WITH_PAYMENT`, `SALE_AFTER_CLOSE`, `CANCELLED_WITH_PAYMENT` o `PAYMENT_ON_CLOSED_ORDER`. Un motivo nuevo reemplaza al anterior. El pago anotado MUST NOT borrarse.
 
 #### Scenario: Sale not applied
-- **WHEN** un pedido pasa a `CONFIRMING` con el despachador apagado, así que su `SELL` nunca se encoló; el reloj inyectado pasa el fin del congelamiento de su reserva, corren el barrido y la cola, que vence la reserva, y la prueba ejecuta la entrega del `reservation.expired`
-- **THEN** el pedido queda `EXPIRED` con `SALE_NOT_APPLIED` y se publica `order.attention_required`
+- **WHEN** un pedido pasa a `CONFIRMING` con el despachador apagado, así que su `SELL` nunca se encoló; el reloj inyectado avanza 2 horas, corren el barrido y la cola, y corre una pasada de conciliación
+- **THEN** el pedido sigue `CONFIRMING` con `SALE_NOT_APPLIED`, se publica `order.attention_required` y su reserva sigue `FROZEN`
 
 #### Scenario: Stock processing failed with a claimed payment
 - **WHEN** el `RESERVE` de un pago tardío agota sus reintentos (con un decisor de prueba que siempre falla)
@@ -582,12 +618,16 @@ Cuando un pedido necesita a una persona, el sistema SHALL guardar el motivo y pu
 El motivo de atención MUST limpiarse al confirmar, al empezar un intento nuevo, al llegar a `PAID` o al cancelar sin pago anotado; cancelar con pago anotado lo cambia a `CANCELLED_WITH_PAYMENT`. El motivo de vencimiento MUST limpiarse al empezar un pago tardío y al llegar a `PAID`, y MUST conservarse al cancelar.
 
 #### Scenario: Reason cleared by a new attempt
-- **WHEN** Atención confirma el pago tardío de un pedido `EXPIRED` con `SALE_NOT_APPLIED` y el `RESERVE` nuevo sigue en la cola detenida
+- **WHEN** Atención confirma el pago tardío de un pedido `EXPIRED` con `SALE_NOT_APPLIED` (sembrado en la base, como quedaban antes de este cambio) y el `RESERVE` nuevo sigue en la cola detenida
 - **THEN** el pedido queda `RESERVING` sin motivo de atención y sin `expireReason`
 
 #### Scenario: Reason cleared by a confirmation
 - **WHEN** Atención confirma el pago de un pedido `RESERVED` con `PAYMENT_TO_CONFIRM`
 - **THEN** el pedido pasa a `CONFIRMING` sin motivo de atención y conserva la fecha del primer pago anotado
+
+#### Scenario: Reason cleared when a held sale is applied
+- **WHEN** un pedido `CONFIRMING` con `SALE_NOT_APPLIED` concilia con todas sus reservas `SOLD`
+- **THEN** el pedido queda `PAID` sin motivo de atención
 
 #### Scenario: Cancel with a claimed payment changes the reason
 - **WHEN** Atención cancela un pedido `EXPIRED` con `LATE_PAYMENT_NO_STOCK`
@@ -671,14 +711,14 @@ Crear un pedido y confirmar su pago SHALL esperar un tiempo acotado (5 s por def
 
 #### Scenario: Frozen reservation on an active line
 - **WHEN** se consulta un pedido `CONFIRMING` por `GET /orders/:id`
-- **THEN** la línea figura `ACTIVE` y su reserva figura `FROZEN` con su fin de congelamiento
+- **THEN** la línea figura `ACTIVE` y su reserva figura `FROZEN` sin fin de congelamiento (`frozenUntil` nulo), con `saleFailed` y `salePending` falsos
 
 ### Requirement: The order response carries its full state
-Las respuestas HTTP de un pedido SHALL llevar `id`, `number`, estado, origen, modalidad, `ref`, `customerId`, `createdBy`, el contacto (teléfono y nombre de la clienta y nombre de quien recibe), las líneas (con `lineNo`, variante, SKU, unidades, precio, estado de la línea y estado real de su reserva con su vencimiento y su fin de congelamiento), total, intento, `paymentClaimedAt`, `paymentClaimedBy`, `paidAt`, `rejectReason`, `expireReason`, `attentionReason` y fechas.
+Las respuestas HTTP de un pedido SHALL llevar `id`, `number`, estado, origen, modalidad, `ref`, `customerId`, `createdBy`, el contacto (teléfono y nombre de la clienta y de quien recibe), las líneas (`lineNo`, variante, SKU, unidades, precio, estado de la línea, estado real de su reserva, vencimiento, fin de congelamiento (nulo si `FROZEN`), venta fallida y pendiente), total, intento, `paymentClaimedAt`, `paymentClaimedBy`, `paidAt`, `rejectReason`, `expireReason`, `attentionReason` y fechas.
 
 #### Scenario: Shape of a reserved order
 - **WHEN** Atención consulta por `GET /orders/:id` un pedido `RESERVED` de 2 líneas creado por ella, sin pago anotado
-- **THEN** la respuesta trae todos esos campos: `createdBy` con su id, cada línea `ACTIVE` con su reserva `ACTIVE` y su vencimiento, el total de las dos líneas, intento 1, y `paymentClaimedAt`, `paymentClaimedBy`, `paidAt`, `rejectReason`, `expireReason` y `attentionReason` nulos
+- **THEN** la respuesta trae todos esos campos: `createdBy` con su id, cada línea `ACTIVE` con su reserva `ACTIVE`, su vencimiento y `saleFailed` y `salePending` falsos, el total de las dos líneas, intento 1, y `paymentClaimedAt`, `paymentClaimedBy`, `paidAt`, `rejectReason`, `expireReason` y `attentionReason` nulos
 
 ### Requirement: Order errors keep the existing error format
 Los errores de las rutas de pedidos y carritos SHALL usar el formato de error existente: `{ statusCode, error, message }`, con el código en `error` (por ejemplo `ORDER_NOT_FOUND` en un 404 u `ORDER_TRANSITION_CONFLICT` en un 409). Un 422 MUST llevar `error` `FIELD_VALIDATION` y la lista `issues`, con el campo de cada error en `field`.
@@ -695,32 +735,39 @@ Con stock y con la cola y el despachador encendidos, 20 pedidos creados seguidos
 - **THEN** los 20 responden 201 y la 19.ª de las 20 duraciones, ordenadas de menor a mayor, es de 2000 ms o menos; si no, la prueba falla (es una prueba de tiempo real)
 
 ### Requirement: Order routes are restricted by role
-Crear, confirmar el pago y cancelar un pedido SHALL estar permitidos a Atención y Gerente. Consultar un pedido SHALL estar permitido a Atención y Gerente, y a Despacho solo si está `PAID`, con el contacto para coordinar la entrega. Sin sesión MUST responder 401; con otro rol, 403. Un id inexistente, o un pedido no `PAID` pedido por Despacho, MUST responder 404 `ORDER_NOT_FOUND`.
+Crear, confirmar el pago y cancelar un pedido SHALL estar permitidos a Atención y Gerente. Consultar y listar pedidos, marcar «preparado» o «entregado» y cambiar la entrega SHALL estar permitidos a los tres roles, y a Despacho solo sobre pedidos `PAID`, con el contacto para coordinar la entrega. Sin sesión MUST responder 401; con otro rol, 403. Un id inexistente, o un pedido no `PAID` pedido por Despacho, MUST responder 404 `ORDER_NOT_FOUND`.
 
 #### Scenario: Roles per route
 - **WHEN** se llama a cada ruta de pedidos sin sesión y con la sesión de Despacho
 - **THEN** las respuestas son estas, y ninguna llamada rechazada cambia nada:
   - `POST /orders`: 401 sin sesión; 403 con Despacho.
+  - `GET /orders`: 401 sin sesión; 200 con Despacho, solo con pedidos `PAID`.
   - `GET /orders/:id` de un pedido `PAID`: 401 sin sesión; 200 con Despacho.
   - `GET /orders/:id` de un pedido `RESERVED`: 401 sin sesión; 404 `ORDER_NOT_FOUND` con Despacho.
   - `POST /orders/:id/confirm-payment`: 401 sin sesión; 403 con Despacho.
   - `POST /orders/:id/cancel`: 401 sin sesión; 403 con Despacho.
+  - `POST /orders/:id/prepared`, `POST /orders/:id/delivered` y `PUT /orders/:id/delivery` de un pedido `PAID`: 401 sin sesión; 200 con Despacho.
+  - Las mismas tres rutas de un pedido `RESERVED`: 401 sin sesión; 404 `ORDER_NOT_FOUND` con Despacho.
 
 #### Scenario: Dispatch reads a paid order
 - **WHEN** Despacho consulta un pedido `PAID` por su id
-- **THEN** recibe el pedido con sus líneas, estado, número y el contacto (teléfono y nombre de la clienta y nombre de quien recibe)
+- **THEN** recibe el pedido con sus líneas, estado, número, su paso de entrega y el contacto (teléfono y nombre de la clienta, nombre de quien recibe y dirección de entrega)
 
 #### Scenario: Dispatch reads an unpaid order
 - **WHEN** Despacho consulta un pedido `RESERVED` por su id
 - **THEN** recibe 404 `ORDER_NOT_FOUND`, igual que con un id inexistente
 
 #### Scenario: Unknown order id
-- **WHEN** Atención consulta, confirma el pago y cancela un id de pedido que no existe
-- **THEN** las tres peticiones reciben 404 `ORDER_NOT_FOUND`
+- **WHEN** Atención consulta, confirma el pago, cancela, marca «preparado», marca «entregado» y cambia la entrega de un id de pedido que no existe
+- **THEN** las seis peticiones reciben 404 `ORDER_NOT_FOUND`
 
 #### Scenario: Order id that is not a uuid
-- **WHEN** Atención consulta, confirma el pago y cancela con un id que no tiene forma de uuid (por ejemplo, `abc`)
-- **THEN** las tres peticiones reciben 404 `ORDER_NOT_FOUND`, sin leer reservas ni cambiar nada
+- **WHEN** Atención consulta, confirma el pago, cancela, marca «preparado», marca «entregado» y cambia la entrega con un id que no tiene forma de uuid (por ejemplo, `abc`)
+- **THEN** las seis peticiones reciben 404 `ORDER_NOT_FOUND`, sin leer reservas ni cambiar nada
+
+#### Scenario: Staff can act on a web order
+- **WHEN** Atención confirma el pago de un pedido `WEB` `RESERVED`
+- **THEN** el pedido pasa por `CONFIRMING` a `PAID` igual que uno del personal
 
 ### Requirement: The link ref is kept on the order
 El pedido SHALL guardar el `ref` del enlace que trajo a la clienta: el del carrito si se crea con un código, o el recibido directamente si se crea sin carrito. Si llegan los dos, MUST mandar el del carrito. Un `ref` que no cumple `^[a-z0-9_-]{1,32}$` MUST rechazarse con 422 en el campo `ref`.
@@ -754,3 +801,109 @@ Cada puerto nuevo, ampliado o movido por este change SHALL tener una prueba de c
 #### Scenario: Contract suites run on both sides
 - **WHEN** se corren las pruebas de contrato del change contra los fakes y contra Postgres
 - **THEN** cada uno de esos 11 puertos tiene su suite, las dos variantes pasan y `pnpm check:full` termina sin errores
+
+### Requirement: Staff order responses carry the code and described lines
+Las respuestas del personal de un pedido (crear, consultar, confirmar el pago y cancelar) SHALL llevar además `code` y, en cada línea, `productName`, `slug`, `size`, `color` y `photo` (el id y la revisión de la foto principal publicada, o null). Esa descripción MUST NOT traer datos de la clienta.
+
+#### Scenario: Read a described order
+- **WHEN** Atención consulta por `GET /orders/:id` el pedido 12, de 1 par de «Sandalia Mia», talla 37, beige
+- **THEN** la respuesta trae `code` `A-0012` y la línea con `productName` «Sandalia Mia», su `slug`, `size` 37, `color` beige y `photo` con `id` y `revision`
+
+#### Scenario: Confirming returns the described order
+- **WHEN** Atención confirma el pago de ese pedido
+- **THEN** la respuesta trae el mismo `code` y las mismas líneas descritas
+
+### Requirement: An order with the payment noted keeps its pairs
+Un pedido con el pago anotado y sus reservas congeladas (`RESERVED` o `CONFIRMING`) SHALL salir de ese estado solo porque su venta se aplica (`PAID`), porque una persona lo cancela, o, si está `RESERVED`, para pasar a `CONFIRMING` cuando una persona confirma el pago. MUST NOT pasar a `EXPIRED` ni a `REJECTED`, y sus pares MUST seguir apartados sin límite de tiempo. Si la venta no se aplica, el pedido MUST quedar en la pestaña «Atención» con `SALE_NOT_APPLIED`.
+
+#### Scenario: Sale notice lost
+- **WHEN** Atención confirma el pago de un pedido `WEB` `RESERVED` de 1 par, la entrega de `order.payment_confirmed` queda en «necesita revisión» (un suscriptor de prueba que reemplaza al de inventario falla en sus 5 intentos), el reloj inyectado avanza 2 horas y corren el barrido, la cola y una pasada de conciliación
+- **THEN** el pedido sigue `CONFIRMING` con `SALE_NOT_APPLIED`, su reserva sigue `FROZEN`, las reservadas de la variante siguen en 1, y `GET /orders?group=attention` lo trae
+
+#### Scenario: Sale retries exhausted
+- **WHEN** Atención confirma el pago de un pedido `WEB` `RESERVED` de 1 par, su `SELL` agota sus reintentos (con un decisor de prueba que siempre falla para esa reserva), el reloj inyectado avanza 2 horas y corren el barrido, la cola y una pasada de conciliación
+- **THEN** el pedido sigue `CONFIRMING` con `SALE_NOT_APPLIED`, se publicó un solo `order.attention_required`, su reserva sigue `FROZEN` con la venta fallida y las reservadas de la variante siguen en 1
+
+#### Scenario: No pair of a paid order is sold to another order
+- **WHEN** una variante tiene 1 par en existencia; un pedido `WEB` lo aparta, Atención confirma su pago y su `SELL` agota sus reintentos (con un decisor de prueba que siempre falla para esa reserva); después llegan a la vez 20 pedidos web de otras clientas por ese par, cada uno con su teléfono, y corren la cola y el despachador
+- **THEN** los 20 quedan `REJECTED` con `INSUFFICIENT_STOCK`, ninguna otra reserva de esa variante queda `ACTIVE`, `FROZEN` ni `SOLD`, y la reserva del pedido con el pago anotado sigue `FROZEN`
+
+#### Scenario: The lost sale is applied later
+- **WHEN** en el caso «Sale notice lost», el Gerente reintenta la entrega de `order.payment_confirmed` con el suscriptor normal y corren la cola y el despachador
+- **THEN** el pedido queda `PAID` sin motivo de atención y la existencia baja una vez
+
+#### Scenario: A person cancels an order whose sale was not applied
+- **WHEN** en el caso «Sale retries exhausted», Atención cancela el pedido y corren la cola y el despachador
+- **THEN** el pedido queda `CANCELLED` con `CANCELLED_WITH_PAYMENT`, su reserva queda `RELEASED` y el par vuelve al disponible
+
+#### Scenario: A late sale cannot follow a cancellation
+- **WHEN** en el caso «Sale notice lost», Atención cancela el pedido con el despachador apagado; después el Gerente reintenta la entrega de `order.payment_confirmed` con el suscriptor normal, y corren el despachador y la cola
+- **THEN** el pedido sigue `CANCELLED`, la reserva queda `RELEASED`, no existe ningún movimiento `SALE` para ella, la existencia de la variante no cambia y el par vuelve al disponible
+
+#### Scenario: Every reading of the reservations keeps the order
+- **WHEN** en una prueba de dominio, un pedido `CONFIRMING` de 2 líneas concilia con cada combinación de estados de sus dos reservas (`ACTIVE`, `FROZEN`, `SOLD`, `RELEASED`, `EXPIRED` y `REJECTED`, con y sin la venta fallida, y con 10 s y con 300 s en ese estado), y un pedido `RESERVED` con el pago anotado concilia con sus dos reservas `FROZEN`, o con la línea 1 `SOLD` y la 2 `FROZEN`, con 10 s y con 300 s desde el pago
+- **THEN** el `CONFIRMING` pasa a `PAID` solo cuando las dos están `SOLD` y si no sigue `CONFIRMING`; el `RESERVED` sigue `RESERVED`; ninguno queda `EXPIRED`, `REJECTED` ni `CANCELLED` ni publica un evento con `release`
+
+### Requirement: A reserved order with the payment noted holds its pairs
+Al conciliar un pedido `RESERVED` con el pago anotado, el sistema SHALL congelar sin plazo las reservas vigentes de sus líneas no vendidas que lea `ACTIVE`, todas o ninguna, sin cambiar el estado del pedido. Si el congelamiento falla, el pedido no cambia y la conciliación siguiente decide con lo que lea. Una persona confirma el pago otra vez para venderlo.
+
+#### Scenario: Late payment with the pair free is held
+- **WHEN** Atención confirma el pago de un pedido `EXPIRED` cuyo par sigue libre, corren la cola y el despachador, y después el reloj inyectado avanza 2 horas y corren el barrido, la cola y una pasada de conciliación
+- **THEN** el pedido sigue `RESERVED` con `PAYMENT_TO_CONFIRM`, su reserva nueva está `FROZEN` y al confirmar otra vez termina `PAID`
+
+#### Scenario: Crash after claiming is held by the reconciliation
+- **WHEN** un pedido `RESERVED` tiene el pago anotado y su reserva `ACTIVE`, como queda si el proceso cae entre anotar el pago y congelar (sembrado en la base), y corre una pasada de conciliación
+- **THEN** su reserva queda `FROZEN`, el pedido sigue `RESERVED` con el pago anotado y la reserva no vence aunque el reloj inyectado avance 2 horas
+
+#### Scenario: A reservation that expired before being held
+- **WHEN** un pedido `RESERVED` con el pago anotado concilia con su reserva vigente ya `EXPIRED`
+- **THEN** no se congela nada y el pedido queda `EXPIRED` con `TTL` y `EXPIRED_WITH_PAYMENT`, como antes
+
+#### Scenario: Nothing to hold
+- **WHEN** un pedido `RESERVED` sin pago anotado, y en otra prueba uno con el pago anotado y sus reservas ya `FROZEN`, concilian con un fake de reservas que registra cada congelamiento
+- **THEN** no se pide ningún congelamiento
+
+### Requirement: A confirming order is cancelled only when its sale cannot arrive
+Cancelar un pedido `CONFIRMING` con `SALE_NOT_APPLIED` SHALL bloquear antes las ventas de sus reservas no vendidas, de modo que un `SELL` posterior de esas reservas no se encole. Si alguna tiene un `SELL` pendiente, MUST responder 409 `SALE_IN_PROGRESS` sin cambiar nada. Si no, cancela como «An order can be cancelled». La lectura de las reservas del pedido MUST decir por línea si su venta falló y si está pendiente.
+
+#### Scenario: Cancel while the sale is still retrying
+- **WHEN** un pedido `CONFIRMING` lleva 120 s con `SALE_NOT_APPLIED` porque su `SELL` sigue esperando un reintento (con un decisor de prueba que falla para esa reserva), y Atención lo cancela
+- **THEN** recibe 409 `SALE_IN_PROGRESS`, el pedido sigue `CONFIRMING` con `SALE_NOT_APPLIED`, su reserva sigue `FROZEN` y `GET /orders/:id` trae su línea con `salePending` verdadero
+
+#### Scenario: Cancel after the sale applied a moment before
+- **WHEN** un pedido `CONFIRMING` de 1 línea con `SALE_NOT_APPLIED` tiene su `SELL` aplicado sin que el pedido lo supiera, y Atención lo cancela
+- **THEN** recibe 409 `ORDER_TRANSITION_CONFLICT` y el pedido queda `PAID`
+
+#### Scenario: Cancel a confirming order without blocking its sales
+- **WHEN** en una prueba de dominio se cancela un pedido `CONFIRMING` con `SALE_NOT_APPLIED` sin indicar que sus ventas están bloqueadas
+- **THEN** el resultado es un conflicto y el pedido no cambia
+
+### Requirement: A closed order releases the pairs it still holds
+Si un pedido `CANCELLED`, `EXPIRED` o `REJECTED` lleva 120 s o más (configurable) en ese estado y la lectura trae viva (`ACTIVE` o `FROZEN`) la reserva vigente de una línea no vendida, la conciliación SHALL pedir a inventario su `RELEASE`. Una clave que ya existe no crea otro comando, y un `RELEASE` agotado se reabre. El estado del pedido no cambia.
+
+#### Scenario: Release lost after cancelling a held order
+- **WHEN** Atención cancela un pedido `CONFIRMING` cuya venta agotó sus reintentos, la entrega de `order.cancelled` a inventario queda en «necesita revisión» (un suscriptor de prueba que reemplaza al de inventario falla en sus 5 intentos), el reloj inyectado avanza 120 s y corren una pasada de conciliación y la cola
+- **THEN** la reserva queda `RELEASED`, las reservadas de la variante bajan en 1 y el pedido sigue `CANCELLED`
+
+#### Scenario: Release retries exhausted after closing
+- **WHEN** un pedido `CANCELLED` hace 120 s tiene su reserva `FROZEN` y su `RELEASE` `REJECTED` con `PROCESSING_FAILED`, y corren una pasada de conciliación y la cola
+- **THEN** el mismo `RELEASE` vuelve a procesarse y queda `APPLIED`, y la reserva queda `RELEASED`
+
+#### Scenario: A just closed order is left alone
+- **WHEN** un pedido `CANCELLED` hace 119 s concilia con su reserva todavía `FROZEN`, con un fake de reservas que registra cada pedido
+- **THEN** no se pide ninguna liberación
+
+### Requirement: Confirming a payment can require the status that was read
+«Confirmar pago» SHALL aceptar un estado esperado opcional. Si el pedido, ya conciliado, no está en ese estado, MUST responder 409 `ORDER_STATUS_CHANGED` con el estado actual, sin anotar el pago, sin abrir un caso y sin tocar otro pedido. Sin estado esperado, confirmar sigue igual.
+
+#### Scenario: Expected status matches
+- **WHEN** Atención confirma `A-0012` `RESERVED` con el estado esperado `RESERVED`
+- **THEN** el pedido pasa a `CONFIRMING` como siempre
+
+#### Scenario: Expected status no longer holds
+- **WHEN** Atención confirma con el estado esperado `RESERVED` un pedido que ya venció
+- **THEN** recibe 409 `ORDER_STATUS_CHANGED` con `EXPIRED` y el pedido no tiene pago anotado
+
+#### Scenario: Without expected status
+- **WHEN** Atención confirma desde «Pedidos» un pedido vencido, sin estado esperado
+- **THEN** se registra el pago tardío como hasta ahora
