@@ -20,7 +20,8 @@ function measureInPage({ selector, rowSelector }: { selector: string; rowSelecto
     if (oy > 4) return Math.max(a.left, b.left) - Math.min(a.right, b.right);
     return ox > 4 ? Math.max(a.top, b.top) - Math.min(a.bottom, b.bottom) : Infinity;
   };
-  const query = 'a[href], button, select, input:not([type=hidden]), [role=switch]';
+  // El campo oculto que Base UI agrega al desplegable (`aria-hidden`) no es un control que se toque.
+  const query = 'a[href], button, select, input:not([type=hidden]):not([aria-hidden=true]), [role=switch]';
   const boxes: Box[] = [...(document.querySelector(selector) ?? document.body).querySelectorAll<HTMLElement>(query)]
     .map((el) => ({ el, rect: el.getBoundingClientRect() }))
     .filter(({ rect }) => rect.width > 0 && rect.height > 0);
@@ -76,7 +77,7 @@ test('la hoja de movimiento a 390 px: 4 controles de 44 px o más y 8 px entre v
   await page.getByRole('button', { name: new RegExp(name) }).click();
   await page.getByRole('button', { name: 'Talla 38 Negro: 0 disponibles' }).click();
   await page.getByRole('button', { name: 'Retirar' }).click();
-  await expect(page.getByLabel('Tipo', { exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Tipo', exact: true })).toBeVisible();
 
   const result = await measure(page, 'dialog[open]');
 

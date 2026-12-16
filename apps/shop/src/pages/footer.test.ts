@@ -33,7 +33,8 @@ const footerOf = async (component: unknown, params?: Record<string, string>): Pr
     request: new Request('https://tienda.test/'),
     locals: testLocals(),
   });
-  return html.slice(html.indexOf('<footer'), html.indexOf('</footer>'));
+  // El pie del sitio es el último <footer>; el panel de filtros del catálogo también trae uno.
+  return html.slice(html.lastIndexOf('<footer'), html.lastIndexOf('</footer>'));
 };
 
 // SCP Footer data line: el pie dice para qué se usan el nombre y el WhatsApp, y ya no promete no guardar nada.
@@ -59,7 +60,7 @@ describe('pie: una sola superficie sin repetir', () => {
   it('el pie es un solo bloque oscuro, sin franjas de otro tono apiladas', async () => {
     const footer = await footerOf(Index);
 
-    expect(footer).toContain('bg-neutral-950');
+    expect(footer).toContain('bg-ink');
     expect(footer).not.toContain('bg-neutral-900');
     expect(footer).not.toContain('bg-black');
   });

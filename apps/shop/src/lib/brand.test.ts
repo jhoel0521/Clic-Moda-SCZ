@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { splitBrand } from './brand';
+import { usesFixedLogo } from './brand';
 
-describe('splitBrand', () => {
-  it('la primera palabra va aparte y el resto es el acento', () => {
-    expect(splitBrand('Vera Shoes')).toEqual({ lead: 'Vera', accent: 'Shoes' });
-  });
-
-  it('con una sola palabra no hay acento', () => {
-    expect(splitBrand(' Moda ')).toEqual({ lead: 'Moda', accent: '' });
+describe('usesFixedLogo', () => {
+  it('solo con el nombre de origen y sin logo subido', () => {
+    expect(usesFixedLogo('Vera Shoes', null)).toBe(true);
+    expect(usesFixedLogo('  Vera Shoes ', null)).toBe(true);
+    expect(usesFixedLogo('Otra Marca', null)).toBe(false);
+    expect(usesFixedLogo('Vera Shoes', { path: '/m/x.webp' })).toBe(false);
   });
 });

@@ -20,7 +20,7 @@ const card =
     <AccountUnavailable path="/cuenta" />
   ) : (
     <>
-      <h1 class="text-3xl font-bold text-brand-dark">Hola, {loaded.account.name}</h1>
+      <h1 class="text-3xl font-normal text-brand-dark">Hola, {loaded.account.name}</h1>
       <nav aria-label="Mi cuenta" class="mt-6 flex max-w-md flex-col gap-2">
         {LINKS.map((link) => (
           <a href={link.href} class={card}>
@@ -30,10 +30,7 @@ const card =
         ))}
       </nav>
       <form method="post" action="/cuenta/salir" class="mt-6 max-w-md">
-        <button
-          type="submit"
-          class="inline-flex min-h-12 w-full items-center justify-center rounded-xl border border-neutral-500 bg-white px-5 font-semibold text-ink"
-        >
+        <button type="submit" class="btn btn-secondary w-full">
           Cerrar sesión
         </button>
       </form>

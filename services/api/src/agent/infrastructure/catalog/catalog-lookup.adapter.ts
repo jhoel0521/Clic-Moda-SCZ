@@ -31,9 +31,9 @@ export class CatalogLookupAdapter implements CatalogLookup {
 
   async search(query: string, size: string | null): Promise<ModelSummary[]> {
     const withSize = size !== null;
-    const request = new ListPublicCatalogQuery(
-      ...[1, MAX_RESULTS, 'new' as PublicSort, withSize, undefined, size ?? undefined, query]
-    );
+    const sizes = size === null ? [] : [size];
+    const sort: PublicSort = 'new';
+    const request = new ListPublicCatalogQuery(1, MAX_RESULTS, sort, withSize, [], sizes, query);
     const page = await this.list.execute(request);
     return page.items.map((item) => ({
       ...{ slug: item.slug, name: item.name, priceFrom: item.price },

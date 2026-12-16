@@ -26,12 +26,11 @@ const { brandName, contact } = await getSettings();
 const chatHref = hasWhatsapp(contact.whatsapp)
   ? whatsappLink(contact.whatsapp, `Hola ${brandName}, necesito otro enlace para mi contraseña`)
   : '/contacto';
-const link =
-  'inline-flex min-h-12 items-center justify-center rounded-xl bg-brand px-5 font-semibold text-on-brand';
+const link = 'btn btn-primary';
 ---
 
 <AccountLayout title="Contraseña nueva" path="/cuenta/nueva-clave">
-  <h1 class="text-3xl font-bold text-brand-dark">Elige tu contraseña nueva</h1>
+  <h1 class="text-3xl font-normal text-brand-dark">Elige tu contraseña nueva</h1>
   {expired ? (
     <section class="mt-6 flex max-w-md flex-col items-start gap-4">
       <p role="alert" class="rounded-xl border border-danger p-3 font-semibold text-danger">
@@ -67,7 +66,7 @@ const link =
         help="De 8 a 128 caracteres."
         error={passwordError}
       />
-      <button type="submit" class="min-h-12 rounded-xl bg-brand px-5 font-semibold text-on-brand">
+      <button type="submit" class="btn btn-primary">
         Guardar contraseña
       </button>
     </form>

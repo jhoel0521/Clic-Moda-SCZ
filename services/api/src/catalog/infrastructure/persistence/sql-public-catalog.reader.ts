@@ -9,12 +9,14 @@ import type {
   PublishedSlug,
   PublishedVariant,
 } from '../../domain/public-catalog.reader.port.js';
+import type { CatalogCriteria } from '../../domain/catalog-criteria.js';
+import { computeFilters, type FacetRow } from '../../domain/catalog-facets.js';
+import { colorFamily } from '../../domain/color-family.js';
 import { Money } from '../../domain/value-objects/money.vo.js';
 import { PUBLISHED } from './published.sql.js';
 
-// Disponible de un producto: suma de (en mano - reservado) de sus variantes activas.
-const AVAILABLE = `COALESCE((SELECT SUM(s.on_hand - s.reserved) FROM product_variants v
-  JOIN stock_levels s ON s.variant_id = v.id WHERE v.product_id = p.id AND v.active), 0)`;
+// Disponible de una variante: en mano menos reservado (0 si no tiene fila de stock).
+const VARIANT_AVAILABLE = 'COALESCE(s.on_hand - s.reserved, 0)';
 
 // Precio "desde" del modelo: el menor de sus variantes activas.
 const PRICE = `(SELECT MIN(v.price_cents) FROM product_variants v WHERE v.product_id = p.id AND v.active)`;
@@ -32,23 +34,47 @@ interface Where {
   params: unknown[];
 }
 
-// Condiciones de un listado, con parámetros numerados ($1, $2…).
-function where(filter: PublicListFilter): Where {
+// Condiciones sobre UNA misma variante (las dos primeras son el enlace con el producto y que esté activa).
+function variantConditions(
+  criteria: CatalogCriteria,
+  colors: readonly string[],
+  bind: (value: unknown) => string
+): string[] {
+  const onVariant: string[] = ['v.product_id = p.id', 'v.active'];
+  if (criteria.sizes.length) onVariant.push(`v.size = ANY(${bind([...criteria.sizes])}::text[])`);
+  if (criteria.colorKeys.length) onVariant.push(`v.color = ANY(${bind([...colors])}::text[])`);
+  if (criteria.priceRanges.length) {
+    const ranges = criteria.priceRanges.map(
+      (range) =>
+        `(v.price_cents BETWEEN ${bind(range.minCents)}::int AND ${bind(range.maxCents)}::int)`
+    );
+    onVariant.push(`(${ranges.join(' OR ')})`);
+  }
+  if (criteria.onlyAvailable) onVariant.push(`${VARIANT_AVAILABLE} > 0`);
+  return onVariant;
+}
+
+// Condiciones de un listado, con parámetros numerados ($1, $2…); todo valor va por parámetro.
+// `colors` son los textos de color tal como están en la base (ya resueltos desde las claves de familia).
+// Talla, color, precio y disponible se piden en UNA sola variante (el mismo EXISTS).
+function where(criteria: CatalogCriteria, colors: readonly string[]): Where {
   const params: unknown[] = [];
   const conditions = [PUBLISHED];
-  const add = (sql: string, value: unknown): void => {
+  const bind = (value: unknown): string => {
     params.push(value);
-    conditions.push(sql.replace('?', `$${String(params.length)}`));
+    return `$${String(params.length)}`;
   };
-  if (filter.categorySlug) add('c.slug = ?', filter.categorySlug);
-  if (filter.text?.trim()) add('p.name ILIKE ?', `%${escapeLike(filter.text.trim())}%`);
-  if (filter.size) {
-    add(
-      'EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id AND v.active AND v.size = ?)',
-      filter.size
-    );
+  if (criteria.categorySlugs.length) {
+    conditions.push(`c.slug = ANY(${bind([...criteria.categorySlugs])}::text[])`);
   }
-  if (filter.onlyAvailable) conditions.push(`${AVAILABLE} > 0`);
+  if (criteria.text?.trim()) {
+    conditions.push(`p.name ILIKE ${bind(`%${escapeLike(criteria.text.trim())}%`)}`);
+  }
+  const onVariant = variantConditions(criteria, colors, bind);
+  if (onVariant.length > 2) {
+    conditions.push(`EXISTS (SELECT 1 FROM product_variants v
+      LEFT JOIN stock_levels s ON s.variant_id = v.id WHERE ${onVariant.join(' AND ')})`);
+  }
   return { sql: conditions.join(' AND '), params };
 }
 
@@ -72,7 +98,7 @@ export class SqlPublicCatalogReader implements PublicCatalogReader {
   constructor(private readonly dataSource: DataSource) {}
 
   async list(filter: PublicListFilter): Promise<{ items: PublishedProduct[]; total: number }> {
-    const { sql, params } = where(filter);
+    const { sql, params } = where(filter, await this.colorsOf(filter.colorKeys));
     const from = `FROM products p JOIN categories c ON c.id = p.category_id WHERE ${sql}`;
     const [count]: { total: string }[] = await this.dataSource.query(
       `SELECT count(*) AS total ${from}`,
@@ -105,23 +131,33 @@ export class SqlPublicCatalogReader implements PublicCatalogReader {
     return this.assemble(rows);
   }
 
-  async filters(): Promise<PublicFilters> {
-    const categories: { name: string; slug: string; count: string }[] = await this.dataSource.query(
-      `SELECT c.name, c.slug, count(*) AS count FROM products p JOIN categories c ON c.id = p.category_id
-        WHERE ${PUBLISHED} GROUP BY c.id ORDER BY c.name`
+  // Los textos de color reales que pertenecen a esas familias (el filtro por familia se resuelve aquí).
+  private async colorsOf(keys: readonly string[]): Promise<string[]> {
+    if (keys.length === 0) return [];
+    const rows: { color: string }[] = await this.dataSource.query(
+      'SELECT DISTINCT v.color FROM product_variants v WHERE v.active AND v.color IS NOT NULL'
     );
-    const sizes: { size: string }[] = await this.dataSource.query(
-      `SELECT DISTINCT v.size FROM product_variants v JOIN products p ON p.id = v.product_id
-         JOIN categories c ON c.id = p.category_id WHERE v.active AND ${PUBLISHED}`
+    return rows
+      .map((row) => row.color)
+      .filter((color) => keys.includes(colorFamily(color)?.key ?? ''));
+  }
+
+  // UNA consulta con todas las variantes activas de los modelos publicados; el conteo es dominio puro.
+  async filters(criteria: CatalogCriteria): Promise<PublicFilters> {
+    const params: unknown[] = [];
+    const text = criteria.text?.trim();
+    if (text) params.push(`%${escapeLike(text)}%`);
+    const textMatch = text ? 'p.name ILIKE $1' : 'true';
+    const rows: FacetRowSql[] = await this.dataSource.query(
+      `SELECT p.id AS product_id, c.slug AS category_slug, c.name AS category_name, v.size, v.color,
+              v.price_cents, COALESCE(s.on_hand - s.reserved, 0) AS available, ${textMatch} AS text_match
+         FROM products p JOIN categories c ON c.id = p.category_id
+         JOIN product_variants v ON v.product_id = p.id AND v.active
+         LEFT JOIN stock_levels s ON s.variant_id = v.id
+        WHERE ${PUBLISHED}`,
+      params
     );
-    return {
-      categories: categories.map((row) => ({
-        name: row.name,
-        slug: row.slug,
-        count: Number(row.count),
-      })),
-      sizes: sizes.map((row) => row.size).sort(bySize),
-    };
+    return computeFilters(rows.map(toFacetRow), criteria);
   }
 
   async slugs(): Promise<PublishedSlug[]> {
@@ -177,6 +213,28 @@ export class SqlPublicCatalogReader implements PublicCatalogReader {
   }
 }
 
+interface FacetRowSql {
+  product_id: string;
+  category_slug: string;
+  category_name: string;
+  size: string;
+  color: string | null;
+  price_cents: number;
+  available: string;
+  text_match: boolean;
+}
+
+const toFacetRow = (row: FacetRowSql): FacetRow => ({
+  productId: row.product_id,
+  categorySlug: row.category_slug,
+  categoryName: row.category_name,
+  size: row.size,
+  color: row.color,
+  priceCents: Number(row.price_cents),
+  available: Number(row.available),
+  textMatch: row.text_match,
+});
+
 interface VariantRow {
   product_id: string;
   sku: string;
@@ -203,12 +261,3 @@ function group<Row, Item>(
   for (const row of rows) grouped.set(key(row), [...(grouped.get(key(row)) ?? []), item(row)]);
   return grouped;
 }
-
-// Tallas numéricas por valor ("9" antes que "10") y las de texto al final por orden alfabético.
-const bySize = (a: string, b: string): number => {
-  const [na, nb] = [Number(a), Number(b)];
-  if (!Number.isNaN(na) && !Number.isNaN(nb)) return na - nb;
-  if (!Number.isNaN(na)) return -1;
-  if (!Number.isNaN(nb)) return 1;
-  return a.localeCompare(b);
-};

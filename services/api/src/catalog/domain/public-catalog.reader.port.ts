@@ -1,3 +1,5 @@
+import type { PublicFilters } from './catalog-facets.js';
+import type { CatalogCriteria } from './catalog-criteria.js';
 import type { Money } from './value-objects/money.vo.js';
 
 // Lectura del catálogo para el público. Devuelve SOLO lo vendible (producto, categoría y variante activos) y
@@ -29,20 +31,13 @@ export interface PublishedProduct {
 
 export type PublicSort = 'new' | 'price_asc' | 'price_desc';
 
-export interface PublicListFilter {
-  categorySlug?: string;
-  size?: string;
-  text?: string;
-  onlyAvailable: boolean;
+export interface PublicListFilter extends CatalogCriteria {
   sort: PublicSort;
   page: number; // desde 1
   pageSize: number; // hasta 48
 }
 
-export interface PublicFilters {
-  categories: { name: string; slug: string; count: number }[];
-  sizes: string[];
-}
+export type { PublicFilters };
 
 export interface PublishedSlug {
   readonly slug: string;
@@ -54,7 +49,8 @@ export interface PublicCatalogReader {
   findBySlug(slug: string): Promise<PublishedProduct | null>;
   // Los publicados de esos ids, con la misma regla que `findBySlug`; un id inactivo o inexistente se omite.
   listByIds(ids: readonly string[]): Promise<PublishedProduct[]>;
-  filters(): Promise<PublicFilters>;
+  // Conteos de modelos por opción para esos filtros (ver `computeFilters`); una consulta fija, sin N+1.
+  filters(criteria: CatalogCriteria): Promise<PublicFilters>;
   slugs(): Promise<PublishedSlug[]>;
 }
 

@@ -13,7 +13,7 @@ describe('derivePalette (casos fijos)', () => {
       primary: '#c7305a',
       dark: '#9e2647',
       light: '#db6988',
-      soft: '#fbeef2',
+      soft: '#f5ede9',
       onPrimary: '#ffffff',
     });
   });

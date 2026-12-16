@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../../src/app.module.js';
@@ -7,6 +8,8 @@ import {
   type SeedProductSpec,
   type SeedVariantSpec,
 } from '../../src/catalog/testing/public-catalog-reader.contract.js';
+import { slugify } from '../../src/catalog/domain/color-family.js';
+import { publicCatalogFiltersContract } from '../../src/catalog/testing/public-catalog-filters.contract.js';
 import { insertVariant } from '../inventory/inventory-sql.js';
 import { truncateAll } from '../support/db.js';
 
@@ -51,11 +54,27 @@ async function seedProduct(db: DataSource, spec: SeedProductSpec): Promise<strin
     'SELECT id, category_id FROM products WHERE name = $1',
     [name]
   );
+  const categoryId = spec.category ? await sharedCategory(db, spec.category) : row?.category_id;
+  if (categoryId !== row?.category_id) {
+    await db.query('UPDATE products SET category_id = $2 WHERE id = $1', [row?.id, categoryId]);
+  }
   await db.query('UPDATE categories SET active = $2 WHERE id = $1', [
-    row?.category_id,
+    categoryId,
     spec.categoryActive ?? true,
   ]);
   return row?.id as string;
+}
+
+// La categoría con ese nombre (la crea si no existe): varios productos pueden compartirla.
+async function sharedCategory(db: DataSource, name: string): Promise<string> {
+  const slug = slugify(name);
+  const [found]: { id: string }[] = await db.query('SELECT id FROM categories WHERE slug = $1', [
+    slug,
+  ]);
+  if (found) return found.id;
+  const id = randomUUID();
+  await db.query('INSERT INTO categories (id, name, slug) VALUES ($1, $2, $3)', [id, name, slug]);
+  return id;
 }
 
 describe('SqlPublicCatalogReader (e2e)', () => {
@@ -68,6 +87,12 @@ describe('SqlPublicCatalogReader (e2e)', () => {
   });
 
   publicCatalogReaderContract('SQL + Postgres', async () => {
+    const db = moduleRef.get(DataSource);
+    await truncateAll(db);
+    return { reader: new SqlPublicCatalogReader(db), seed: (spec) => seedProduct(db, spec) };
+  });
+
+  publicCatalogFiltersContract('SQL + Postgres', async () => {
     const db = moduleRef.get(DataSource);
     await truncateAll(db);
     return { reader: new SqlPublicCatalogReader(db), seed: (spec) => seedProduct(db, spec) };

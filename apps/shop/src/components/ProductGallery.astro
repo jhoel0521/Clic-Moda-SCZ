@@ -9,7 +9,7 @@ interface Props {
 const { photos, name } = Astro.props;
 const total = photos.length;
 const arrow =
-  'inline-flex size-12 items-center justify-center rounded-full border border-neutral-500 bg-white text-ink shadow disabled:opacity-40';
+  'inline-flex size-12 items-center justify-center rounded-full border border-control bg-white text-ink shadow disabled:opacity-40';
 ---
 
 {total === 0 ? (
@@ -30,7 +30,7 @@ const arrow =
             loading={index === 0 ? 'eager' : 'lazy'}
             fetchpriority={index === 0 ? 'high' : 'auto'}
             decoding="async"
-            class="aspect-[4/5] max-h-[48svh] w-full object-cover md:max-h-none"
+            class="aspect-[4/5] w-full object-cover"
           />
         </li>
       ))}

@@ -40,7 +40,7 @@ const link = 'inline-flex min-h-12 items-center py-3 font-semibold text-brand-da
     <div class="flex flex-col gap-5">
       <header>
         <p class="text-sm font-semibold text-muted">Tu pedido</p>
-        <h1 class="text-5xl font-bold tracking-tight text-brand-dark">{order.code}</h1>
+        <h1 class="text-5xl font-normal tracking-tight text-brand-dark">{order.code}</h1>
       </header>
       <OrderStatusBlock
         status={order.status}
@@ -65,7 +65,7 @@ const link = 'inline-flex min-h-12 items-center py-3 font-semibold text-brand-da
     </div>
   ) : down ? (
     <div class="flex flex-col items-start gap-3">
-      <h1 class="text-3xl font-bold text-brand-dark">No pudimos leer tu pedido ahora</h1>
+      <h1 class="text-3xl font-normal text-brand-dark">No pudimos leer tu pedido ahora</h1>
       <p class="text-muted">Intenta de nuevo en un minuto.</p>
       <a href={path} class={link}>
         Actualizar estado
@@ -73,12 +73,9 @@ const link = 'inline-flex min-h-12 items-center py-3 font-semibold text-brand-da
     </div>
   ) : (
     <div class="flex flex-col items-start gap-3">
-      <h1 class="text-3xl font-bold text-brand-dark">No encontramos este pedido</h1>
+      <h1 class="text-3xl font-normal text-brand-dark">No encontramos este pedido</h1>
       <p class="text-muted">Revisa el enlace que te dimos o mira lo que tenemos.</p>
-      <a
-        href="/catalogo"
-        class="inline-flex min-h-12 items-center rounded-xl bg-brand px-5 font-semibold text-on-brand"
-      >
+      <a href="/catalogo" class="btn btn-primary">
         Ver el catálogo
       </a>
     </div>

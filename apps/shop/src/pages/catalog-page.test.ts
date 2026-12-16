@@ -6,7 +6,17 @@ import { testLocals } from '../test/locals';
 
 afterEach(() => vi.unstubAllGlobals());
 
-const FILTERS = { categories: [{ name: 'Botas', slug: 'botas', count: 3 }], sizes: ['38', '39'] };
+const FILTERS = {
+  total: 3,
+  categories: [{ name: 'Botas', slug: 'botas', count: 3 }],
+  sizes: [
+    { size: '38', count: 2 },
+    { size: '39', count: 1 },
+  ],
+  colors: [{ key: 'negro', name: 'Negro', count: 3 }],
+  prices: [{ min: 349, max: 349, count: 3 }],
+  availableCount: 3,
+};
 const run = async (world: ApiWorld, query = '') => {
   stubApi({ settings: withWhatsapp(), filters: FILTERS, ...world });
   const container = await AstroContainer.create();
@@ -114,7 +124,7 @@ describe('catálogo: filtros en la URL', () => {
   it('muestra "Filtrar (2)" y un chip por filtro que lo quita con un toque', async () => {
     const out = await html({ list: page([card()]) }, '?categoria=botas&talla=38');
 
-    expect(out).toContain('Filtrar (2)');
+    expect(out).toContain('Filtrar<span data-active-count> (2)</span>');
     expect(out).toContain('aria-label="Quitar el filtro Botas"');
     expect(out).toContain('href="/catalogo?talla=38"');
   });
@@ -129,7 +139,7 @@ describe('catálogo: filtros en la URL', () => {
       String(url)
     );
     expect(
-      calls.some((url) => url.includes('category=botas&size=38&available=true&sort=price_asc'))
+      calls.some((url) => url.includes('category=botas&size=38&available=1&sort=price_asc'))
     ).toBe(true);
   });
 });
@@ -268,7 +278,7 @@ function serverMarkupCases(): void {
   it('la región de estado y la paginación de respaldo están en el HTML del servidor', async () => {
     const out = await html({ list: page(many(24), { total: 30, pageSize: 24 }) });
 
-    expect(out.match(/role="status"/g)).toHaveLength(1);
+    expect(out.match(/role="status"/g)).toHaveLength(2);
     expect(out).toMatch(/<p[^>]*role="status"[^>]*data-status/);
     expect(out).toContain('data-fallback');
     expect(out).toContain('Página 1 de 2');
@@ -289,3 +299,53 @@ function serverMarkupCases(): void {
 describe('catálogo: páginas de 24 y modelos anteriores', pagingCases);
 describe('catálogo: recorrido por enlaces sin JavaScript', walkCases);
 describe('catálogo: marcado de la carga continua', serverMarkupCases);
+
+describe('catálogo: filtros con casillas', () => {
+  it('cada grupo es un conjunto de casillas reales con su cantidad, sin desplegables', async () => {
+    const out = await html({ list: page([card()]) }, '?talla=38&talla=39&color=negro');
+
+    expect(out).toMatch(/<input[^>]*name="talla"[^>]*value="38"[^>]*checked/);
+    expect(out).toContain('Negro (3)');
+    expect(out).toContain('Bs 349');
+    expect(out).toContain('Solo disponibles (3)');
+    expect(out).toContain('Aplicar filtros');
+  });
+});
+
+describe('catálogo: filtros con casillas (consulta)', () => {
+  it('pide la lista y las opciones con los mismos filtros repetidos', async () => {
+    await html({ list: page([card()]) }, '?talla=37&talla=36&color=negro&precio=100-130');
+
+    const calls = (fetch as unknown as { mock: { calls: [string][] } }).mock.calls.map(([url]) =>
+      String(url)
+    );
+    expect(
+      calls.some((url) => url.includes('/filters?size=36&size=37&color=negro&price=100-130'))
+    ).toBe(true);
+    expect(calls.some((url) => url.includes('/catalog?pageSize=24&size=36&size=37'))).toBe(true);
+  });
+
+  it('muestra «Quitar todo» y no indexa la página con varias opciones de un grupo', async () => {
+    const out = await html({ list: page([card()]) }, '?talla=36&talla=37');
+
+    expect(out).toContain('Quitar todo');
+    expect(out).toContain('<meta name="robots" content="noindex, follow">');
+    expect(out).toContain('<link rel="canonical" href="https://tienda.test/catalogo">');
+  });
+});
+
+describe('catálogo: filtros con casillas (indexado y orden)', () => {
+  it('con una sola opción por grupo la página se indexa', async () => {
+    expect(await html({ list: page([card()]) }, '?talla=36&categoria=botas')).not.toContain(
+      'noindex'
+    );
+  });
+
+  it('«Ordenar por» y la búsqueda van arriba de los resultados, no en los filtros', async () => {
+    const out = await html({ list: page([card()]) }, '?talla=36');
+
+    expect(out).toContain('data-toolbar');
+    expect(out.indexOf('data-toolbar')).toBeLessThan(out.indexOf('data-results'));
+    expect(out).toContain('Ordenar por');
+  });
+});

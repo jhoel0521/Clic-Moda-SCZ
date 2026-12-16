@@ -1,29 +1,123 @@
 ---
+// Filtros del catálogo. Computadora: columna a la izquierda con los grupos abiertos y aplicación inmediata. Teléfono:
+// botón «Filtrar (N)» siempre a mano (pegado bajo la cabecera) que abre un panel de alto completo (<dialog>) con título,
+// cerrar, los grupos (Talla y Categoría abiertos) y un pie fijo con «Limpiar» y «Ver N modelos». Sin JavaScript el
+// teléfono muestra el mismo formulario en un <details> y los filtros se aplican con su botón «Aplicar filtros».
 import type { Filters } from '../lib/catalog';
-import type { CatalogState } from '../lib/catalog-url';
-import FilterFields from './FilterFields.astro';
+import { clearedFilters, catalogHref, type CatalogState } from '../lib/catalog-url';
+import FilterForm from './FilterForm.astro';
 
 interface Props {
   state: CatalogState;
   filters: Filters;
-  /** Cantidad de filtros activos (para "Filtrar (N)"). */
+  /** Cantidad de opciones marcadas (para «Filtrar (N)»). */
   active: number;
 }
 
 const { state, filters, active } = Astro.props;
+const clearHref = catalogHref(clearedFilters(state));
+const count = active > 0 ? ` (${String(active)})` : '';
+const modelos = (n: number): string => (n === 1 ? '1 modelo' : `${String(n)} modelos`);
 ---
 
-<!-- Teléfono: panel plegable con el resumen "Filtrar (N)". -->
-<details class="rounded-2xl border border-line md:hidden" open={active > 0 ? undefined : undefined}>
-  <summary class="flex min-h-12 cursor-pointer items-center justify-between px-4 font-semibold">
-    <span>Filtrar{active > 0 ? ` (${active})` : ''}</span>
-  </summary>
+<!-- Teléfono: sin JavaScript, un <details> con el formulario; con él, un botón pegado bajo la cabecera que abre el panel. -->
+<details class="no-js-only rounded-2xl border border-line bg-white md:hidden">
+  <summary class="flex min-h-12 cursor-pointer items-center px-4 font-semibold">Filtrar</summary>
   <div class="border-t border-line p-4">
-    <FilterFields state={state} filters={filters} id="m" />
+    <FilterForm
+      state={state}
+      filters={filters}
+      id="m"
+      formId="filtros-m"
+      open={['categoria', 'talla']}
+    />
   </div>
 </details>
+<div class="js-only sticky top-14 z-30 -mx-4 bg-page/95 px-4 py-2 backdrop-blur md:hidden">
+  <button
+    type="button"
+    data-open-filters
+    aria-haspopup="dialog"
+    class="btn btn-secondary w-full justify-between"
+  >
+    <span>
+      Filtrar<span data-active-count>{count}</span>
+    </span>
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+      class="size-5"
+    >
+      <path d="M3 6h18M7 12h10M10 18h4"></path>
+    </svg>
+  </button>
+</div>
+<dialog
+  data-filter-dialog
+  aria-labelledby="filtros-titulo"
+  class="m-0 h-dvh max-h-none w-dvw max-w-none bg-transparent p-0 backdrop:bg-ink/40"
+>
+  <div class="flex h-dvh flex-col bg-page">
+    <header class="flex min-h-14 items-center justify-between border-b border-line bg-white px-4">
+      <h2 id="filtros-titulo" class="text-xl font-bold">
+        Filtros
+      </h2>
+      <button
+        type="button"
+        data-close-filters
+        aria-label="Cerrar filtros"
+        class="inline-flex size-11 items-center justify-center rounded-xl text-ink hover:bg-brand-soft"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+          class="size-6"
+        >
+          <path d="M18 6 6 18M6 6l12 12"></path>
+        </svg>
+      </button>
+    </header>
+    <div data-form-slot class="flex-1 overflow-y-auto px-4"></div>
+    <footer class="flex gap-3 border-t border-line bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <a href={clearHref} data-clear-filters class="btn btn-secondary">
+        Limpiar
+      </a>
+      <button type="button" data-close-filters class="btn btn-primary flex-1 gap-1.5">
+        Ver <span data-total-label>{modelos(filters.total)}</span>
+      </button>
+    </footer>
+  </div>
+</dialog>
 
-<!-- Escritorio: siempre visible a un lado. -->
+<!-- Computadora -->
 <aside class="hidden md:block" aria-label="Filtros">
-  <FilterFields state={state} filters={filters} id="d" />
+  <div class="flex items-center justify-between">
+    <h2 class="text-xl font-bold">Filtros</h2>
+    {active > 0 && (
+      <a
+        href={clearHref}
+        data-clear-filters
+        class="inline-flex min-h-11 items-center px-1 font-semibold text-brand-dark underline"
+      >
+        Limpiar
+      </a>
+    )}
+  </div>
+  <FilterForm
+    state={state}
+    filters={filters}
+    id="d"
+    formId="filtros-d"
+    open={['categoria', 'talla', 'color', 'precio']}
+  />
 </aside>

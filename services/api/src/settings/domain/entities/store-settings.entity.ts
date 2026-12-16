@@ -39,7 +39,7 @@ export class StoreSettings {
     return new StoreSettings({
       brandName: BrandName.of('Vera Shoes'),
       tagline: Tagline.of('Calzado de moda en Santa Cruz'),
-      brandColor: BrandColor.of('#c7305a'),
+      brandColor: BrandColor.of('#1f2a3c'),
       logo: null,
       seoTitle: SeoTitle.of('Vera Shoes · Calzado de moda en Santa Cruz'),
       seoDescription: SeoDescription.of(

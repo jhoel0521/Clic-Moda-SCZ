@@ -25,13 +25,12 @@ const chatHref = hasWhatsapp(contact.whatsapp)
   ? whatsappLink(contact.whatsapp, `Hola ${brandName}, olvidé mi contraseña`)
   : '/contacto';
 const createHref = volver ? withReturn('/cuenta/crear', volver) : '/cuenta/crear';
-const secondary =
-  'inline-flex min-h-12 w-full items-center justify-center rounded-xl border border-neutral-500 bg-white px-5 font-semibold text-ink';
+const secondary = 'btn btn-secondary w-full';
 const textLink = 'inline-flex min-h-12 items-center font-semibold text-brand-dark underline';
 ---
 
 <AccountLayout title="Entrar a tu cuenta" path="/cuenta/entrar">
-  <h1 class="text-3xl font-bold text-brand-dark">Entrar a tu cuenta</h1>
+  <h1 class="text-3xl font-normal text-brand-dark">Entrar a tu cuenta</h1>
   <p class="mt-2 text-muted">Con tu cuenta guardas tus pedidos, tu lista de deseos y tu carrito.</p>
   {notice && (
     <p
@@ -75,7 +74,7 @@ const textLink = 'inline-flex min-h-12 items-center font-semibold text-brand-dar
         maxlength={128}
         error={view.passwordError}
       />
-      <button type="submit" class="min-h-12 rounded-xl bg-brand px-5 font-semibold text-on-brand">
+      <button type="submit" class="btn btn-primary">
         Entrar
       </button>
     </form>
@@ -93,13 +92,13 @@ const textLink = 'inline-flex min-h-12 items-center font-semibold text-brand-dar
     <section class="flex flex-col gap-2 text-sm text-muted">
       <p>
         También puedes comprar sin cuenta.
-        <a href="/catalogo" class={textLink}>
+        <a href="/catalogo" class={`${textLink} ms-1`}>
           Ver el catálogo
         </a>
       </p>
       <p>
         ¿Olvidaste tu contraseña? Escribe a la tienda por WhatsApp y te ayudamos.
-        <a href={chatHref} rel="noreferrer" class={textLink}>
+        <a href={chatHref} rel="noreferrer" class={`${textLink} ms-1`}>
           Escribir a la tienda
         </a>
       </p>

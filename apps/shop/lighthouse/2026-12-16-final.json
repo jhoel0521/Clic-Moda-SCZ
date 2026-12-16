@@ -1,0 +1,110 @@
+{
+  "fecha": "2026-12-16",
+  "base": "https://tienda.localhost",
+  "puerta": false,
+  "pages": {
+    "/": {
+      "performance": 100,
+      "accessibility": 100,
+      "seo": 100,
+      "lcp": 1.14,
+      "cls": 0,
+      "bfcache": true,
+      "runs": [
+        {
+          "performance": 100,
+          "accessibility": 100,
+          "seo": 100,
+          "lcp": 1.14,
+          "cls": 0,
+          "bfcache": 1
+        },
+        {
+          "performance": 100,
+          "accessibility": 100,
+          "seo": 100,
+          "lcp": 1.14,
+          "cls": 0,
+          "bfcache": 1
+        },
+        {
+          "performance": 100,
+          "accessibility": 100,
+          "seo": 100,
+          "lcp": 1.14,
+          "cls": 0,
+          "bfcache": 1
+        }
+      ]
+    },
+    "/catalogo": {
+      "performance": 100,
+      "accessibility": 98,
+      "seo": 100,
+      "lcp": 1.68,
+      "cls": 0,
+      "bfcache": false,
+      "runs": [
+        {
+          "performance": 100,
+          "accessibility": 98,
+          "seo": 100,
+          "lcp": 1.68,
+          "cls": 0,
+          "bfcache": 0
+        },
+        {
+          "performance": 100,
+          "accessibility": 98,
+          "seo": 100,
+          "lcp": 1.68,
+          "cls": 0,
+          "bfcache": 0
+        },
+        {
+          "performance": 100,
+          "accessibility": 98,
+          "seo": 100,
+          "lcp": 1.68,
+          "cls": 0,
+          "bfcache": 0
+        }
+      ]
+    },
+    "/p/chancla-cruzada-disco-dorado": {
+      "performance": 100,
+      "accessibility": 100,
+      "seo": 100,
+      "lcp": 1.59,
+      "cls": 0,
+      "bfcache": true,
+      "runs": [
+        {
+          "performance": 100,
+          "accessibility": 100,
+          "seo": 100,
+          "lcp": 1.59,
+          "cls": 0,
+          "bfcache": 1
+        },
+        {
+          "performance": 100,
+          "accessibility": 100,
+          "seo": 100,
+          "lcp": 1.58,
+          "cls": 0,
+          "bfcache": 1
+        },
+        {
+          "performance": 100,
+          "accessibility": 100,
+          "seo": 100,
+          "lcp": 1.59,
+          "cls": 0,
+          "bfcache": 1
+        }
+      ]
+    }
+  },
+  "failures": []
+}

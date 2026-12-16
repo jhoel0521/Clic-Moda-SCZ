@@ -17,7 +17,10 @@ async function registerMovement(page: Page, action: 'Ingresar' | 'Retirar', unit
   await page.getByRole('button', { name: action }).click();
   const label = action === 'Ingresar' ? 'Unidades que ingresan' : 'Unidades que salen';
   await page.getByLabel(label).fill(units);
-  if (typeName) await page.getByLabel('Tipo', { exact: true }).selectOption({ label: typeName });
+  if (typeName) {
+    await page.getByRole('combobox', { name: 'Tipo', exact: true }).click();
+    await page.getByRole('option', { name: typeName }).click();
+  }
   await page.getByRole('button', { name: 'Registrar' }).click();
   await expect(page.getByText('Listo: el stock ya se actualizó.')).toBeVisible();
   await page.getByRole('button', { name: 'Cerrar' }).click();
@@ -80,8 +83,9 @@ test.describe('Gerente: baja de un tipo', () => {
 
     await openCell(page, name, 0);
     await page.getByRole('button', { name: 'Retirar' }).click();
-    await expect(page.getByLabel('Tipo', { exact: true })).toBeVisible();
-    await expect(page.getByLabel('Tipo', { exact: true }).locator('option', { hasText: typeName })).toHaveCount(0);
+    await page.getByRole('combobox', { name: 'Tipo', exact: true }).click();
+    await expect(page.getByRole('option', { name: 'Retiro' })).toBeVisible();
+    await expect(page.getByRole('option', { name: typeName })).toHaveCount(0);
   });
 });
 

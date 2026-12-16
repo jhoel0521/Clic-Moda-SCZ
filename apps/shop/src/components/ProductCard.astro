@@ -51,7 +51,7 @@ const detail = 'line-clamp-1 h-5 text-sm leading-5 text-muted';
 const firstLine = scope || (view ? '' : formatBs(product.price));
 ---
 
-<Tag class="group relative flex flex-col rounded-3xl bg-white p-1.5 shadow-[0_20px_30px_-22px_rgba(36,21,28,0.35)] ring-1 ring-black/5 transition duration-300 hover:-translate-y-0.5 hover:shadow-[0_28px_36px_-22px_rgba(36,21,28,0.4)] motion-reduce:transition-none motion-reduce:hover:translate-y-0">
+<Tag class="group relative flex flex-col rounded-3xl bg-white p-1.5 shadow-tile ring-1 ring-black/5 transition duration-300 hover:-translate-y-0.5 hover:shadow-tile-lift motion-reduce:transition-none motion-reduce:hover:translate-y-0">
   <div class="relative">
     <a href={href} class="block rounded-2xl rounded-tr-[3rem]" tabindex="-1" aria-hidden="true">
       <div class={`${box} overflow-hidden rounded-2xl rounded-tr-[3rem] bg-brand-soft`}>
@@ -79,7 +79,7 @@ const firstLine = scope || (view ? '' : formatBs(product.price));
       <AvailabilityBadge availability={product.availability} quiet={true} />
     </span>
     {view && (
-      <p class="absolute -bottom-4 right-3 rounded-2xl rounded-br-3xl bg-white px-3 py-1.5 text-base font-extrabold leading-none text-brand-dark shadow-[0_6px_18px_rgba(36,21,28,0.18)]">
+      <p class="absolute -bottom-4 right-3 rounded-2xl rounded-br-3xl bg-white px-3 py-1.5 text-base font-extrabold leading-none text-brand-dark shadow-chip">
         {formatBs(view.featured.price)}
       </p>
     )}

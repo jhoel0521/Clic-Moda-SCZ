@@ -1,6 +1,9 @@
 ---
 import type { CheckoutRules } from '../lib/checkout-rules';
 import type { Draft } from '../lib/checkout-post';
+import Button from './ui/Button.astro';
+import Input from './ui/Input.astro';
+import Radio from './ui/Radio.astro';
 
 interface Props {
   rules: CheckoutRules | null;
@@ -14,7 +17,6 @@ interface Props {
 const { rules, draft, blocked, chatHref } = Astro.props;
 const { errors } = draft;
 const minutes = rules ? Math.round(rules.holdSeconds / 60) : null;
-const field = 'min-h-12 w-full rounded-xl border border-neutral-500 bg-white px-3 text-base';
 const MODES = [
   { value: 'DELIVERY', label: 'A domicilio' },
   { value: 'PICKUP', label: 'Recojo en el showroom' },
@@ -55,7 +57,7 @@ const MODES = [
     <label for="nombre" class="text-sm font-semibold">
       Tu nombre
     </label>
-    <input
+    <Input
       id="nombre"
       name="nombre"
       type="text"
@@ -63,7 +65,6 @@ const MODES = [
       maxlength="100"
       required
       value={draft.name}
-      class={field}
       aria-invalid={errors.name ? 'true' : undefined}
       aria-describedby={errors.name ? 'nombre-error' : undefined}
     />
@@ -77,7 +78,7 @@ const MODES = [
     <label for="whatsapp" class="text-sm font-semibold">
       Tu WhatsApp
     </label>
-    <input
+    <Input
       id="whatsapp"
       name="whatsapp"
       type="tel"
@@ -85,7 +86,6 @@ const MODES = [
       inputmode="tel"
       required
       value={draft.phone}
-      class={field}
       aria-invalid={errors.phone ? 'true' : undefined}
       aria-describedby={errors.phone ? 'whatsapp-error whatsapp-ayuda' : 'whatsapp-ayuda'}
     />
@@ -104,17 +104,13 @@ const MODES = [
   >
     <legend class="mb-1 text-sm font-semibold">Cómo quieres recibirlo</legend>
     {MODES.map((mode) => (
-      <label class="flex min-h-12 items-center gap-3 rounded-xl border border-neutral-500 bg-white px-3">
-        <input
-          type="radio"
-          name="modalidad"
-          value={mode.value}
-          required
-          checked={draft.mode === mode.value}
-          class="size-5 accent-brand-dark"
-        />
-        {mode.label}
-      </label>
+      <Radio
+        name="modalidad"
+        value={mode.value}
+        required
+        checked={draft.mode === mode.value}
+        label={mode.label}
+      />
     ))}
     {errors.mode && (
       <p id="modalidad-error" class="text-sm font-semibold text-danger">
@@ -127,15 +123,13 @@ const MODES = [
       Quita las líneas agotadas o que no pudimos leer para poder confirmar tu pedido.
     </p>
   )}
-  <button
-    type="submit"
+  <Button
     data-submit-once
     disabled={blocked}
     aria-describedby={blocked ? 'confirmar-bloqueado' : undefined}
-    class="min-h-12 rounded-xl bg-brand px-5 font-semibold text-on-brand disabled:opacity-60"
   >
     {errors.banner?.retry ? 'Reintentar' : 'Confirmar pedido'}
-  </button>
+  </Button>
   <p data-submit-status role="status" class="text-sm text-muted"></p>
 </form>
 <script>

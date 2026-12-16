@@ -77,10 +77,7 @@ const anyLow = sizes.some((v) => lowOnly(ofSize(v))) || colors.some((v) => lowOn
   {/* Si queda un solo color disponible el grupo se oculta, pero la elección se conserva al cambiar de talla. */}
   {colors.length <= 1 && color && <input type="hidden" name="color" value={color} />}
   <!-- Sin JavaScript hace falta un botón; con JavaScript la elección se aplica al tocarla. -->
-  <button
-    type="submit"
-    class="no-js-only inline-flex min-h-12 items-center justify-center rounded-xl border-2 border-brand-dark px-5 font-semibold text-brand-dark"
-  >
+  <button type="submit" class="no-js-only btn btn-outline">
     Elegir
   </button>
 </form>

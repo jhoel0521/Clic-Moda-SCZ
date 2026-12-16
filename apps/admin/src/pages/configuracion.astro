@@ -1,5 +1,5 @@
 ---
-import SettingsBoard from '../components/SettingsBoard';
+import SettingsBoard from '../components/configuracion/SettingsBoard';
 import AdminLayout from '../layouts/AdminLayout.astro';
 import { callApi } from '../lib/api-server';
 import type { SettingsData } from '../lib/settings';
@@ -11,7 +11,7 @@ const result = allowed ? await callApi('/store-settings') : null;
 const settings = result && result.status === 200 ? (result.body as SettingsData) : null;
 ---
 
-<AdminLayout title="Configuración" subtitle="Marca, contacto y cómo se comparte la tienda">
+<AdminLayout title="Configuración" subtitle="Marca, contacto y cómo se comparte la tienda" wide>
   {!allowed ? (
     <p class="text-muted">Solo el Gerente puede cambiar la configuración de la tienda.</p>
   ) : settings ? (
@@ -21,4 +21,13 @@ const settings = result && result.status === 200 ? (result.body as SettingsData)
       No se pudo cargar la configuración. Intenta de nuevo en un momento.
     </p>
   )}
+  <!-- Enlace discreto a la muestra de componentes: no va en el menú principal -->
+  <p class="mt-8">
+    <a
+      href="/componentes"
+      class="text-muted inline-flex min-h-12 items-center text-sm underline underline-offset-4 hover:text-link"
+    >
+      Componentes del panel
+    </a>
+  </p>
 </AdminLayout>

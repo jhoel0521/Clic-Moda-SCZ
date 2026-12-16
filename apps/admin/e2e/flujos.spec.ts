@@ -10,7 +10,8 @@ const open = async (page: Page, path: string) => {
 
 async function registerProduct(page: Page, category: string, name: string) {
   await open(page, '/productos/nuevo');
-  await page.getByLabel('Categoría').selectOption({ label: category });
+  await page.getByRole('combobox', { name: 'Categoría' }).click();
+  await page.getByRole('option', { name: category }).click();
   await page.getByLabel('Nombre del producto').fill(name);
   await page.getByLabel('Talla', { exact: true }).fill('38');
   await page.getByLabel('Color', { exact: true }).fill('Negro');

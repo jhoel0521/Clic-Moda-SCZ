@@ -4,7 +4,7 @@ import { issuesToErrors, toBody, toForm, validateForm, whatsappLink, type Settin
 const data: SettingsData = {
   brandName: 'Vera Shoes',
   tagline: 'Calzado de moda',
-  color: { primary: '#c7305a', dark: '#9e2647', light: '#db6988', soft: '#fbeef2', onPrimary: '#ffffff' },
+  color: { primary: '#c7305a', dark: '#9e2647', light: '#db6988', soft: '#f5ede9', onPrimary: '#ffffff' },
   logo: null,
   seo: {
     title: 'Vera Shoes · Calzado de moda en Santa Cruz',

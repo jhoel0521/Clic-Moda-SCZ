@@ -10,7 +10,7 @@ describe('StoreSettings: semilla', () => {
     const { values } = StoreSettings.seed(new Date('2026-11-12T00:00:00Z'));
 
     expect(values.brandName.value).toBe('Vera Shoes');
-    expect(values.brandColor.value).toBe('#c7305a');
+    expect(values.brandColor.value).toBe('#1f2a3c');
     expect([values.logo, values.shareImage, values.mapUrl, values.instagram]).toEqual([
       null,
       null,

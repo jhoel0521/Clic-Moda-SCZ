@@ -1,3 +1,4 @@
+import { NO_CRITERIA } from '../domain/catalog-criteria.js';
 import type {
   PublicCatalogReader,
   PublicListFilter,
@@ -17,6 +18,8 @@ export interface SeedVariantSpec {
 export interface SeedProductSpec {
   slug: string;
   name?: string;
+  // Nombre de la categoría (varios productos pueden compartirla). Si `categoryActive` es false, que sea única.
+  category?: string;
   active?: boolean;
   categoryActive?: boolean;
   variants?: SeedVariantSpec[];
@@ -29,7 +32,7 @@ export interface PublicCatalogWorld {
 type Factory = () => Promise<PublicCatalogWorld> | PublicCatalogWorld;
 
 const ALL: PublicListFilter = {
-  onlyAvailable: false,
+  ...NO_CRITERIA,
   sort: 'new',
   page: 1,
   pageSize: 48,

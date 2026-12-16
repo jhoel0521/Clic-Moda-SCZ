@@ -27,8 +27,7 @@ if (list?.kind === 'expired') {
 const items = list?.kind === 'ok' ? list.data : null;
 const code = Astro.url.searchParams.get('aviso');
 const notice = code === 'lista-error' || code === 'lista-llena' ? noticeText(code) : null;
-const secondary =
-  'inline-flex min-h-12 w-full items-center justify-center rounded-xl border border-neutral-500 bg-white px-5 font-semibold text-ink';
+const secondary = 'btn btn-secondary w-full';
 ---
 
 <AccountLayout title="Mi lista" path="/cuenta/deseos">
@@ -36,7 +35,7 @@ const secondary =
     <AccountUnavailable path="/cuenta/deseos" />
   ) : (
     <>
-      <h1 class="text-3xl font-bold text-brand-dark">Mi lista</h1>
+      <h1 class="text-3xl font-normal text-brand-dark">Mi lista</h1>
       {notice && (
         <p
           role="alert"
@@ -49,10 +48,7 @@ const secondary =
         <section class="mt-6 flex max-w-md flex-col items-start gap-4">
           <p class="text-lg">Tu lista está vacía.</p>
           <p class="text-muted">Para guardar un producto, ábrelo y toca «Guardar en mi lista».</p>
-          <a
-            href="/catalogo"
-            class="inline-flex min-h-12 items-center justify-center rounded-xl bg-brand px-5 font-semibold text-on-brand"
-          >
+          <a href="/catalogo" class="btn btn-primary">
             Ver el catálogo
           </a>
         </section>

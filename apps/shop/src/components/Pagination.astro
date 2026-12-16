@@ -10,8 +10,7 @@ interface Props {
 }
 
 const { page, pages, prevHref, nextHref, label = 'Páginas del catálogo' } = Astro.props;
-const button =
-  'inline-flex min-h-12 items-center rounded-xl border border-brand-dark px-5 font-semibold text-brand-dark';
+const button = 'btn btn-outline';
 ---
 
 {pages > 1 && (

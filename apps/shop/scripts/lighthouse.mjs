@@ -8,6 +8,8 @@
 //   - El preajuste móvil de Lighthouse (el de por omisión) y 3 corridas por URL; se informa la MEDIANA de
 //     cada métrica por separado, no la de una corrida entera.
 //
+// `LIGHTHOUSE_CHROME_FLAGS` agrega opciones de Chrome (p. ej. `--ignore-certificate-errors` con los certificados locales de Caddy).
+//
 // Uso (sin `--` después del script de pnpm):
 //   pnpm --dir apps/shop lighthouse --base http://localhost:10012 --nombre base /catalogo /p/stiletto-luna /
 //   pnpm --dir apps/shop lighthouse --base http://localhost:10012 --nombre puerta --puerta /catalogo /p/stiletto-luna /
@@ -28,6 +30,12 @@ export const GATE_PATHS = ['/catalogo', '/p/stiletto-luna'];
 export const BUDGET = { performance: 90, accessibility: 95, seo: 95, lcp: 2.5, cls: 0.1 };
 const METRICS = ['performance', 'accessibility', 'seo', 'lcp', 'cls'];
 const OUT_DIR = fileURLToPath(new URL('../lighthouse/', import.meta.url));
+
+// Opciones de Chrome: sin pantalla y las que pida LIGHTHOUSE_CHROME_FLAGS.
+const chromeFlags = () => [
+  '--headless=new',
+  ...(process.env.LIGHTHOUSE_CHROME_FLAGS?.split(' ').filter(Boolean) ?? []),
+];
 
 // Mediana de una lista de números (la del medio; con cantidad par, el promedio de los dos del medio).
 export function median(values) {
@@ -83,7 +91,7 @@ const round = (value, digits) => Number(value.toFixed(digits));
 export async function runOnce(url) {
   const { default: lighthouse } = await import('lighthouse');
   const chromeLauncher = await import('chrome-launcher');
-  const chrome = await chromeLauncher.launch({ chromeFlags: ['--headless=new'] });
+  const chrome = await chromeLauncher.launch({ chromeFlags: chromeFlags() });
   try {
     const flags = { port: chrome.port, output: 'json', logLevel: 'error' };
     const { lhr } = await lighthouse(url, {

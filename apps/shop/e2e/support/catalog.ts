@@ -84,6 +84,8 @@ async function createProduct(
 ): Promise<string> {
   const variants = [{ sku: `E2E-${tagOf(name)}`, size: '38', color: 'Negro', price: priceOf(n) }];
   const response = await api.post('/catalog/products', { data: { categoryId, name, variants } });
+  if (!response.ok())
+    throw new Error(`POST /catalog/products: ${response.status()} ${await response.text()}`);
   const { id, variants: made } = (await response.json()) as {
     id: string;
     variants: { id: string }[];

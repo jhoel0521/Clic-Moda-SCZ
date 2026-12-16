@@ -19,16 +19,13 @@ const retry = ['EXPIRED', 'REJECTED', 'CANCELLED'].includes(order.status);
     <a
       href={whatsappLink(whatsapp, orderMessage(order))}
       rel="noreferrer"
-      class="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-brand px-5 font-semibold text-on-brand"
+      class="btn btn-primary w-full"
     >
       Pagar por WhatsApp
     </a>
   )}
   {retry && (
-    <a
-      href="/catalogo"
-      class="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-brand px-5 font-semibold text-on-brand"
-    >
+    <a href="/catalogo" class="btn btn-primary w-full">
       Ver el catálogo
     </a>
   )}

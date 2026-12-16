@@ -437,10 +437,10 @@ function secondaryCases(): void {
   it('SCP Secondary action: «Guardar en mi lista» usa el estilo secundario, no el principal', async () => {
     const { page } = await sessionRun([], '?talla=38&color=Negro');
     const button = /<button[^>]*>\s*Guardar en mi lista/.exec(page)?.[0] ?? '';
-    for (const cls of ['border-2', 'border-brand-dark', 'text-brand-dark']) {
+    for (const cls of ['btn', 'btn-outline']) {
       expect(button.split(/[\s"]/)).toContain(cls);
     }
-    expect(button).not.toContain('bg-brand');
+    expect(button).not.toContain('btn-primary');
     expect(page).toContain('Agregar al carrito');
   });
 

@@ -277,7 +277,7 @@ Una demo pública con productos de ejemplo, en un servidor de Coolify compartido
 
 **Variables que genera Coolify** (nadie las escribe; persisten entre despliegues y se ven en la misma pestaña, y también se pueden editar ahí): `SERVICE_PASSWORD_DBPASSWORD` (clave de la base), `SERVICE_PASSWORD_64_JWTKEY` (64 caracteres, firma de sesiones) y `SERVICE_PASSWORD_MANAGERPASSWORD` (la contraseña del Gerente). Coolify las crea al guardar el recurso por primera vez.
 
-**Entrar al panel.** Correo `INITIAL_MANAGER_EMAIL`; la contraseña es el valor de `SERVICE_PASSWORD_MANAGERPASSWORD` en Coolify. Solo se usa al crear al primer Gerente: cambiarla en Coolify después no la cambia en el sistema (usa «Cambiar contraseña» del panel o `password:reset`).
+**Entrar al panel.** Correo `INITIAL_MANAGER_EMAIL`; la contraseña es el valor de `SERVICE_PASSWORD_MANAGERPASSWORD` en Coolify. Solo se usa al crear al primer Gerente: cambiarla en Coolify después no la cambia en el sistema. Para cambiarla, en la terminal del contenedor `api`: `node dist/identity/infrastructure/cli/reset-password.js --email … --password …`.
 
 **Lo que fija el archivo.** `AGENT_MODEL=off`, `CHANNEL_ADAPTER=simulator` (el chat es el simulador), `RETENTION_PURGE=simulate` (no borra datos), `SITE_NOINDEX=1`. Memoria: API 512 MB, base, tienda y panel 256 MB cada uno. Registros de contenedor rotados (5 archivos de 10 MB).
 

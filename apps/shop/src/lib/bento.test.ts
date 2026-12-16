@@ -10,6 +10,10 @@ const filters = (...categories: [string, number][]): Filters => ({
     count,
   })),
   sizes: [],
+  colors: [],
+  prices: [],
+  total: 0,
+  availableCount: 0,
 });
 
 const inCategory = (name: string, slug: string, photo = true) =>

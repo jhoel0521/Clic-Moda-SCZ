@@ -42,9 +42,16 @@ export interface CatalogPage {
   pageSize: number;
 }
 
+// Opciones de filtro con su cantidad: cada conteo aplica los otros grupos y no el propio, y vienen también las
+// opciones en 0 (la tienda decide cuáles esconder).
 export interface Filters {
+  /** Modelos que cumplen todos los filtros marcados. */
+  total: number;
   categories: { name: string; slug: string; count: number }[];
-  sizes: string[];
+  sizes: { size: string; count: number }[];
+  colors: { key: string; name: string; count: number }[];
+  prices: { min: number; max: number; count: number }[];
+  availableCount: number;
 }
 
 export interface SlugEntry {
@@ -56,12 +63,23 @@ export interface ListParams {
   page?: number;
   /** Tarjetas por página; la API entrega 12 si no se manda. */
   pageSize?: number;
-  category?: string;
-  size?: string;
+  /** Los grupos se repiten en la API: dentro de un grupo se suma, entre grupos se cruza. */
+  category?: string[];
+  size?: string[];
+  /** Clave del color. */
+  color?: string[];
+  /** Rangos `<min>-<max>` en bolivianos. */
+  price?: string[];
   q?: string;
   available?: boolean;
   sort?: 'new' | 'price_asc' | 'price_desc';
 }
+
+/** Los filtros (sin página, tamaño ni orden): lo que comparten la lista y el conteo de las opciones. */
+export type FilterParams = Pick<
+  ListParams,
+  'category' | 'size' | 'color' | 'price' | 'q' | 'available'
+>;
 
 // Peor caso entre un cambio de stock y lo que ve el visitante: 15 s de la API + 15 s de aquí = 30 s (< 60 s).
 export const CATALOG_TTL_MS = 15_000;
@@ -78,19 +96,29 @@ export class CatalogUnavailableError extends Error {
 }
 
 // Parámetros de la API en orden fijo (misma URL = misma entrada de caché).
+function filterEntries(params: FilterParams): [string, string][] {
+  const entries: [string, string][] = [];
+  for (const key of ['category', 'size', 'color', 'price'] as const)
+    for (const value of [...(params[key] ?? [])].sort()) entries.push([key, value]);
+  if (params.q) entries.push(['q', params.q]);
+  if (params.available) entries.push(['available', '1']);
+  return entries;
+}
+
 export function listQuery(params: ListParams): string {
-  const search = new URLSearchParams();
-  const entries: [string, string | undefined][] = [
-    ['page', params.page && params.page > 1 ? String(params.page) : undefined],
-    ['pageSize', params.pageSize && params.pageSize !== 12 ? String(params.pageSize) : undefined],
-    ['category', params.category],
-    ['size', params.size],
-    ['q', params.q],
-    ['available', params.available ? 'true' : undefined],
-    ['sort', params.sort && params.sort !== 'new' ? params.sort : undefined],
-  ];
-  for (const [key, value] of entries) if (value) search.set(key, value);
-  const text = search.toString();
+  const entries: [string, string][] = [];
+  if (params.page && params.page > 1) entries.push(['page', String(params.page)]);
+  if (params.pageSize && params.pageSize !== 12)
+    entries.push(['pageSize', String(params.pageSize)]);
+  entries.push(...filterEntries(params));
+  if (params.sort && params.sort !== 'new') entries.push(['sort', params.sort]);
+  const text = new URLSearchParams(entries).toString();
+  return text ? `?${text}` : '';
+}
+
+// Las opciones de filtro con los mismos filtros que la lista (sin página, tamaño ni orden).
+export function filtersQuery(params: FilterParams = {}): string {
+  const text = new URLSearchParams(filterEntries(params)).toString();
   return text ? `?${text}` : '';
 }
 
@@ -129,6 +157,18 @@ async function request<T>(fetcher: Fetcher, url: string): Promise<T | null> {
   return (await response.json()) as T;
 }
 
+// Ante un fallo: reutiliza el último valor válido (reintentando pronto) o lanza si nunca hubo uno.
+function staleOrFail<T>(
+  cache: ReturnType<typeof boundedCache>,
+  url: string,
+  hit: Entry | undefined,
+  t: number
+): T {
+  if (!hit) throw new CatalogUnavailableError();
+  cache.set(url, { data: hit.data, at: t - CATALOG_TTL_MS + RETRY_AFTER_MS });
+  return hit.data as T;
+}
+
 // Cliente con caché en memoria por URL. Ante un fallo entrega el último valor válido; si nunca hubo uno,
 // lanza CatalogUnavailableError. Un 404 no es un fallo: es "no existe" (null) y no se guarda.
 export function createCatalogClient({ fetcher, now, base }: Deps) {
@@ -144,16 +184,15 @@ export function createCatalogClient({ fetcher, now, base }: Deps) {
       if (data !== null) cache.set(url, { data, at: t });
       return data;
     } catch {
-      if (!hit) throw new CatalogUnavailableError();
-      cache.set(url, { data: hit.data, at: t - CATALOG_TTL_MS + RETRY_AFTER_MS });
-      return hit.data as T;
+      return staleOrFail<T>(cache, url, hit, t);
     }
   }
 
   return {
     list: (params: ListParams) => load<CatalogPage>(listQuery(params)) as Promise<CatalogPage>,
     product: (slug: string) => load<Product>(`/products/${encodeURIComponent(slug)}`),
-    filters: () => load<Filters>('/filters') as Promise<Filters>,
+    filters: (params: FilterParams = {}) =>
+      load<Filters>(`/filters${filtersQuery(params)}`) as Promise<Filters>,
     slugs: () => load<SlugEntry[]>('/slugs') as Promise<SlugEntry[]>,
     reset: () => cache.clear(),
   };

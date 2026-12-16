@@ -7,8 +7,9 @@ import { defineConfig, devices } from '@playwright/test';
 // Nunca corren a la vez que las del panel ni las de la API: usan el mismo Postgres.
 const API = 'http://localhost:10016';
 const SHOP = 'http://localhost:10017';
-const MOBILE = /smoke|catalog-masonry|catalog-more|home-bento|text-zoom|controls/;
-const DESKTOP = /smoke|catalog-masonry|home-bento|text-zoom/;
+const MOBILE =
+  /smoke|password-toggle|filters-checkbox|catalog-masonry|catalog-more|home-bento|text-zoom|controls/;
+const DESKTOP = /smoke|password-toggle|filters-checkbox|catalog-masonry|home-bento|text-zoom/;
 
 export default defineConfig({
   testDir: './e2e',

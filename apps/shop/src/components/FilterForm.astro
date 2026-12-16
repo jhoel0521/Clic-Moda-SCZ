@@ -1,0 +1,89 @@
+---
+// Los filtros del catálogo: grupos plegables de casillas con cantidades (Categoría, Talla, Color, Precio) y «Solo
+// disponibles». Sin JavaScript es un formulario GET con su botón «Aplicar filtros»; con él, cada casilla aplica el filtro
+// al instante (scripts/catalog-filters.ts). La búsqueda y el orden no están aquí: van arriba de los resultados, y
+// este formulario los conserva con campos ocultos.
+import type { Filters } from '../lib/catalog';
+import { priceLabel, priceValue, type CatalogState } from '../lib/catalog-url';
+import type { FilterOptionView } from '../lib/filter-view';
+import CatalogFilterGroup from './CatalogFilterGroup.astro';
+import Button from './ui/Button.astro';
+import Checkbox from './ui/Checkbox.astro';
+
+interface Props {
+  state: CatalogState;
+  filters: Filters;
+  /** Prefijo de los ids: el formulario se dibuja dos veces (teléfono y escritorio). */
+  id: string;
+  /** Grupos que se ven abiertos (`categoria`, `talla`, `color`, `precio`). */
+  open: string[];
+  /** Id del formulario, para los botones del panel del teléfono que quedan fuera de él. */
+  formId?: string;
+}
+
+const { state, filters, id, open, formId } = Astro.props;
+const marked = (list: string[], value: string): boolean => list.includes(value);
+const categories: FilterOptionView[] = filters.categories.map((c) => ({
+  value: c.slug,
+  label: c.name,
+  count: c.count,
+  checked: marked(state.categories, c.slug),
+}));
+const sizes: FilterOptionView[] = filters.sizes.map((s) => ({
+  value: s.size,
+  label: s.size,
+  count: s.count,
+  checked: marked(state.sizes, s.size),
+}));
+const colors: FilterOptionView[] = filters.colors.map((c) => ({
+  value: c.key,
+  label: c.name,
+  count: c.count,
+  checked: marked(state.colors, c.key),
+  swatch: c.name,
+}));
+const prices: FilterOptionView[] = filters.prices.map((p) => ({
+  value: priceValue(p.min, p.max),
+  label: priceLabel(p.min, p.max),
+  count: p.count,
+  checked: marked(state.prices, priceValue(p.min, p.max)),
+}));
+const groups = [
+  { name: 'categoria', title: 'Categoría', options: categories, hideEmpty: true, columns: false },
+  { name: 'talla', title: 'Talla', options: sizes, hideEmpty: false, columns: true },
+  { name: 'color', title: 'Color', options: colors, hideEmpty: true, columns: false },
+  { name: 'precio', title: 'Precio', options: prices, hideEmpty: true, columns: false },
+].filter((group) => group.options.length > 0);
+---
+
+<form method="get" action="/catalogo" id={formId} data-filter-form class="flex flex-col">
+  {state.q && <input type="hidden" name="q" value={state.q} />}
+  {state.sort !== 'new' && (
+    <input
+      type="hidden"
+      name="orden"
+      value={state.sort === 'price_asc' ? 'precio-asc' : 'precio-desc'}
+    />
+  )}
+  {groups.map((group) => (
+    <CatalogFilterGroup
+      id={id}
+      name={group.name}
+      title={group.title}
+      options={group.options}
+      open={open.includes(group.name)}
+      hideEmpty={group.hideEmpty}
+      columns={group.columns}
+    />
+  ))}
+  <div data-opt="disponibles:1" class="border-b border-line py-1">
+    <Checkbox
+      id={`${id}-disponibles`}
+      name="disponibles"
+      value="1"
+      checked={state.available}
+      label={`Solo disponibles (${String(filters.availableCount)})`}
+    />
+  </div>
+  <Button class="no-js-only mt-4">Aplicar filtros</Button>
+</form>

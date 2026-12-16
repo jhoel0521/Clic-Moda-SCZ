@@ -1,7 +1,7 @@
 ---
-import InventoryBoard from '../../components/InventoryBoard';
+import InventoryBoard from '../../components/inventario/InventoryBoard';
 import AdminLayout from '../../layouts/AdminLayout.astro';
-import Icon from '../../components/Icon.astro';
+import Icon from '../../components/comunes/Icon.astro';
 import { can } from '../../lib/session';
 
 const canWrite = can(Astro.locals.session, 'stock:write');
@@ -20,7 +20,7 @@ const canDeactivate = can(Astro.locals.session, 'catalog:write');
     )}
     <a
       href="/productos/tipos"
-      class="inline-flex min-h-12 items-center justify-center font-semibold text-action md:justify-start"
+      class="inline-flex min-h-12 items-center justify-center font-semibold text-link underline underline-offset-4 md:justify-start"
     >
       Tipos de movimiento
     </a>

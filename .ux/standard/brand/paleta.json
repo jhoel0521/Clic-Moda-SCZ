@@ -1,0 +1,294 @@
+{
+  "$description": "Propuesta de tokens a partir de azul noche #1F2A3C, bronce #8A5A2B y beige #E8E6DA de la lámina de marca (2026-12-16). Contrastes WCAG 2.2 calculados con la fórmula de luminancia relativa; texto >= 4,5, bordes de controles y foco >= 3. border-subtle es decorativo (sin mínimo).",
+  "brand": {
+    "navy": "#1F2A3C",
+    "bronze": "#8A5A2B",
+    "beige": "#E8E6DA",
+    "bronze-light": "#C9995F"
+  },
+  "tokens": {
+    "action": {
+      "value": "#1F2A3C",
+      "uso": "Botones y enlaces principales (azul noche de la lámina)"
+    },
+    "action-hover": {
+      "value": "#344662",
+      "uso": "Botón principal al pasar el cursor o al pulsar"
+    },
+    "on-action": {
+      "value": "#FFFFFF",
+      "uso": "Texto sobre el botón principal"
+    },
+    "text": {
+      "value": "#1F2A3C",
+      "uso": "Texto principal"
+    },
+    "text-secondary": {
+      "value": "#566073",
+      "uso": "Texto atenuado"
+    },
+    "bg": {
+      "value": "#F4F2EA",
+      "uso": "Fondo de página (beige de la lámina aclarado)"
+    },
+    "bg-band": {
+      "value": "#E8E6DA",
+      "uso": "Franjas y bloques de fondo (el beige exacto de la lámina)"
+    },
+    "surface": {
+      "value": "#FBFAF6",
+      "uso": "Tarjetas y paneles"
+    },
+    "border": {
+      "value": "#7A8394",
+      "uso": "Borde de controles (campos, casillas)"
+    },
+    "border-subtle": {
+      "value": "#D9D5C5",
+      "uso": "Separadores decorativos"
+    },
+    "tint": {
+      "value": "#E3E7EE",
+      "uso": "Fondo de selección o fila activa (azul noche al 10 %)"
+    },
+    "focus": {
+      "value": "#8A5A2B",
+      "uso": "Anillo de foco (bronce), con 2 px de separación"
+    },
+    "accent": {
+      "value": "#8A5A2B",
+      "uso": "Acento de marca (bronce): títulos pequeños, líneas, insignias"
+    },
+    "accent-on-dark": {
+      "value": "#C9995F",
+      "uso": "Bronce claro sobre azul noche"
+    },
+    "text-on-dark": {
+      "value": "#E8E6DA",
+      "uso": "Texto sobre azul noche"
+    },
+    "success": {
+      "value": "#166534",
+      "uso": "Éxito (verde más oscuro que #15803d, que sobre el beige llega a 4,47)"
+    },
+    "warning": {
+      "value": "#92400e",
+      "uso": "Aviso (se mantiene)"
+    },
+    "danger": {
+      "value": "#b91c1c",
+      "uso": "Error (se mantiene)"
+    }
+  },
+  "contrastes": [
+    {
+      "texto": "text",
+      "fondo": "bg",
+      "contraste": 12.88,
+      "minimo": 4.5,
+      "cumple": true
+    },
+    {
+      "texto": "text",
+      "fondo": "bg-band",
+      "contraste": 11.52,
+      "minimo": 4.5,
+      "cumple": true
+    },
+    {
+      "texto": "text",
+      "fondo": "surface",
+      "contraste": 13.82,
+      "minimo": 4.5,
+      "cumple": true
+    },
+    {
+      "texto": "text",
+      "fondo": "tint",
+      "contraste": 11.64,
+      "minimo": 4.5,
+      "cumple": true
+    },
+    {
+      "texto": "text-secondary",
+      "fondo": "bg",
+      "contraste": 5.65,
+      "minimo": 4.5,
+      "cumple": true
+    },
+    {
+      "texto": "text-secondary",
+      "fondo": "bg-band",
+      "contraste": 5.05,
+      "minimo": 4.5,
+      "cumple": true
+    },
+    {
+      "texto": "text-secondary",
+      "fondo": "surface",
+      "contraste": 6.06,
+      "minimo": 4.5,
+      "cumple": true
+    },
+    {
+      "texto": "on-action",
+      "fondo": "action",
+      "contraste": 14.44,
+      "minimo": 4.5,
+      "cumple": true
+    },
+    {
+      "texto": "on-action",
+      "fondo": "action-hover",
+      "contraste": 9.55,
+      "minimo": 4.5,
+      "cumple": true
+    },
+    {
+      "texto": "action",
+      "fondo": "bg",
+      "contraste": 12.88,
+      "minimo": 4.5,
+      "cumple": true
+    },
+    {
+      "texto": "action",
+      "fondo": "surface",
+      "contraste": 13.82,
+      "minimo": 4.5,
+      "cumple": true
+    },
+    {
+      "texto": "accent",
+      "fondo": "bg",
+      "contraste": 5.24,
+      "minimo": 4.5,
+      "cumple": true
+    },
+    {
+      "texto": "accent",
+      "fondo": "bg-band",
+      "contraste": 4.68,
+      "minimo": 4.5,
+      "cumple": true
+    },
+    {
+      "texto": "accent",
+      "fondo": "surface",
+      "contraste": 5.62,
+      "minimo": 4.5,
+      "cumple": true
+    },
+    {
+      "texto": "border",
+      "fondo": "bg",
+      "contraste": 3.41,
+      "minimo": 3,
+      "cumple": true
+    },
+    {
+      "texto": "border",
+      "fondo": "surface",
+      "contraste": 3.65,
+      "minimo": 3,
+      "cumple": true
+    },
+    {
+      "texto": "border",
+      "fondo": "bg-band",
+      "contraste": 3.05,
+      "minimo": 3,
+      "cumple": true
+    },
+    {
+      "texto": "focus",
+      "fondo": "bg",
+      "contraste": 5.24,
+      "minimo": 3,
+      "cumple": true
+    },
+    {
+      "texto": "focus",
+      "fondo": "surface",
+      "contraste": 5.62,
+      "minimo": 3,
+      "cumple": true
+    },
+    {
+      "texto": "focus",
+      "fondo": "bg-band",
+      "contraste": 4.68,
+      "minimo": 3,
+      "cumple": true
+    },
+    {
+      "texto": "text-on-dark",
+      "fondo": "action",
+      "contraste": 11.52,
+      "minimo": 4.5,
+      "cumple": true
+    },
+    {
+      "texto": "accent-on-dark",
+      "fondo": "action",
+      "contraste": 5.64,
+      "minimo": 4.5,
+      "cumple": true
+    },
+    {
+      "texto": "success",
+      "fondo": "bg",
+      "contraste": 6.36,
+      "minimo": 4.5,
+      "cumple": true
+    },
+    {
+      "texto": "success",
+      "fondo": "surface",
+      "contraste": 6.83,
+      "minimo": 4.5,
+      "cumple": true
+    },
+    {
+      "texto": "warning",
+      "fondo": "bg",
+      "contraste": 6.33,
+      "minimo": 4.5,
+      "cumple": true
+    },
+    {
+      "texto": "warning",
+      "fondo": "surface",
+      "contraste": 6.79,
+      "minimo": 4.5,
+      "cumple": true
+    },
+    {
+      "texto": "danger",
+      "fondo": "bg",
+      "contraste": 5.77,
+      "minimo": 4.5,
+      "cumple": true
+    },
+    {
+      "texto": "danger",
+      "fondo": "surface",
+      "contraste": 6.19,
+      "minimo": 4.5,
+      "cumple": true
+    },
+    {
+      "texto": "border-subtle",
+      "fondo": "bg",
+      "contraste": 1.31,
+      "minimo": 1.0,
+      "cumple": true
+    }
+  ],
+  "notas": [
+    "El bronce de la lámina (#8A5A2B) sobre azul noche solo llega a 2,46:1: sobre fondo oscuro se usa bronce claro #C9995F (5,64:1) o beige (11,52:1).",
+    "Íconos de aplicación, perfil, apple y favicon: monograma en beige sobre azul noche (11,52:1), como la sección 5 de la lámina.",
+    "El éxito pasa de #15803d a #166534 porque #15803d sobre el fondo beige llega a 4,47:1; aviso y error se mantienen.",
+    "Si el Gerente cambia el color principal, la acción y su estado al pasar el cursor se derivan de ese color; el resto de la paleta (fondos, texto, bordes) no cambia."
+  ]
+}

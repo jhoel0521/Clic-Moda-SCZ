@@ -13,7 +13,7 @@ test('un correo o contraseña incorrectos muestran el error y no entran', async 
   await page.waitForLoadState('networkidle');
 
   await page.getByLabel('Correo').fill('nadie@flows.local');
-  await page.getByLabel('Contraseña').fill('clave-incorrecta-123');
+  await page.getByLabel('Contraseña', { exact: true }).fill('clave-incorrecta-123');
   await page.getByRole('button', { name: 'Entrar' }).click();
 
   await expect(page.getByRole('alert')).toBeVisible();

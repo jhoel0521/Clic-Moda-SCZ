@@ -4,6 +4,8 @@ import { variantLabel, type ViewLine } from '../lib/cart-view';
 import { decimalToCents } from '../lib/cart-view';
 import { centsToDecimal } from '../lib/order-message';
 import AvailabilityBadge from './AvailabilityBadge.astro';
+import Button from './ui/Button.astro';
+import Input from './ui/Input.astro';
 
 interface Props {
   view: ViewLine;
@@ -18,8 +20,6 @@ const { line, state, product, variant } = view;
 const label = product && variant ? variantLabel(product.name, variant) : line.sku;
 const photo = product?.photos[0];
 const subtotal = variant ? centsToDecimal(decimalToCents(variant.price) * line.units) : null;
-const control =
-  'min-h-12 rounded-xl border border-neutral-500 bg-white px-3 text-base font-semibold text-ink';
 const errorId = `error-${line.sku}`;
 ---
 
@@ -75,7 +75,8 @@ const errorId = `error-${line.sku}`;
           <label for={`unidades-${line.sku}`} class="text-sm font-semibold">
             Pares
           </label>
-          <input
+          <Input
+            fit
             id={`unidades-${line.sku}`}
             name="unidades"
             type="number"
@@ -83,21 +84,19 @@ const errorId = `error-${line.sku}`;
             min="0"
             max={maxPairs}
             value={line.units}
-            class={`${control} w-20`}
+            class="w-20 font-semibold"
             aria-describedby={error ? errorId : undefined}
           />
         </div>
-        <button type="submit" class={`${control} bg-white`}>
-          Cambiar
-        </button>
+        <Button variant="secondary">Cambiar</Button>
       </form>
     )}
     <form method="post" action="/carrito">
       <input type="hidden" name="accion" value="quitar" />
       <input type="hidden" name="sku" value={line.sku} />
-      <button type="submit" class={`${control} text-danger`} aria-label={`Quitar ${label}`}>
+      <Button variant="danger" aria-label={`Quitar ${label}`}>
         Quitar
-      </button>
+      </Button>
     </form>
   </div>
 </li>
