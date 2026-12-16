@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
+  COLLECTION_HOLD_SETTINGS,
   RESERVATION_SETTINGS,
   STOCK_COMMAND_PROCESSING,
   STOCK_QUERY,
@@ -11,6 +12,13 @@ import {
   ListEventDeliveriesInReviewUseCase,
   RetryEventDeliveryUseCase,
 } from './application/use-cases/review-event-deliveries.use-cases.js';
+import {
+  ExtendReservationsForAttachmentUseCase,
+  HoldReservationsForCollectionUseCase,
+  ReleaseCollectionHoldUseCase,
+} from './application/use-cases/collection-hold.use-cases.js';
+import { BlockHolderSalesUseCase } from './application/use-cases/block-holder-sales.use-case.js';
+import { ReleaseHolderReservationsUseCase } from './application/use-cases/release-holder-reservations.use-case.js';
 import { EnqueueReservationCommandUseCase } from './application/use-cases/enqueue-reservation-command.use-case.js';
 import { EnqueueStockCommandUseCase } from './application/use-cases/enqueue-stock-command.use-case.js';
 import { FreezeHolderReservationsUseCase } from './application/use-cases/freeze-holder-reservations.use-case.js';
@@ -69,6 +77,11 @@ const USE_CASES = [
   RetryEventDeliveryUseCase,
   FreezeHolderReservationsUseCase,
   ListHolderReservationsUseCase,
+  BlockHolderSalesUseCase,
+  ReleaseHolderReservationsUseCase,
+  HoldReservationsForCollectionUseCase,
+  ReleaseCollectionHoldUseCase,
+  ExtendReservationsForAttachmentUseCase,
 ];
 
 // Raíz de composición del contexto: enlaza cada puerto con su implementación.
@@ -94,7 +107,15 @@ const USE_CASES = [
       inject: [ConfigService],
       useFactory: (config: ConfigService<Env, true>) => ({
         ttlSeconds: config.get('RESERVATION_TTL_SECONDS', { infer: true }),
-        confirmHoldSeconds: config.get('RESERVATION_CONFIRM_HOLD_SECONDS', { infer: true }),
+      }),
+    },
+    {
+      provide: COLLECTION_HOLD_SETTINGS,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Env, true>) => ({
+        capSeconds: config.get('COLLECTION_HOLD_MAX_SECONDS', { infer: true }),
+        ttlSeconds: config.get('RESERVATION_TTL_SECONDS', { infer: true }),
+        extensionSeconds: config.get('ATTACHMENT_EXTENSION_SECONDS', { infer: true }),
       }),
     },
     ReservationCommandHandler,

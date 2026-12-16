@@ -138,10 +138,17 @@ export class PlaceOrderUseCase implements UseCase<PlaceOrderCommand, PlaceOrderR
     const guard = {
       idempotency: { key: command.idempotencyKey as string, requestHash: requestHashOf(command) },
       pairLimit: command.source === 'STAFF' ? null : this.settings.maxPairsPerCustomer,
+      account: this.accountGuard(command),
       webHoldLimit: command.source === 'WEB' ? this.settings.webHoldPairsLimit : null,
       cartCode: source.cartCode,
     };
     return this.orders.create(order, guard, now);
+  }
+
+  // El tope de pares de la cuenta vale solo para un pedido `WEB` hecho con sesión (D11).
+  private accountGuard(command: PlaceOrderCommand) {
+    if (command.source !== 'WEB' || !command.accountId) return null;
+    return { id: command.accountId, pairLimit: this.settings.maxPairsPerCustomer };
   }
 
   private build(

@@ -1,14 +1,22 @@
 import { randomUUID } from 'node:crypto';
 import type { OrderReservationsPort } from '../application/ports/order-reservations.port.js';
+import type { ReservationRef } from '../domain/events/order-events.js';
 import type { ReservationSnapshot } from '../domain/reservation-snapshot.js';
+import { collectionCases } from './order-reservations-collection.contract.js';
 import { snap } from './order-builders.js';
 
-// El mundo del contrato: el puerto, el plazo de congelamiento que usa inventario y la forma de dejar
-// las reservas de un titular tal como están (en producción son filas de `stock_reservations`).
+// El mundo del contrato: el puerto y la forma de dejar las reservas de un titular tal como están (en
+// producción son filas de `stock_reservations` y de `stock_commands`).
 export interface ReservationsWorld {
   port: OrderReservationsPort;
-  holdSeconds: number;
+  // Siembra las reservas; una con `salePending` lleva además un SELL pendiente.
   seed(holderRef: string, reservations: ReservationSnapshot[]): Promise<void>;
+  // La referencia (reserva, variante y unidades) de una reserva sembrada.
+  refOf(reservationId: string): Promise<ReservationRef>;
+  // Encola el SELL de una reserva sembrada como lo hace inventario; devuelve cuántos comandos creó.
+  enqueueSale(reservationId: string): Promise<number>;
+  // Cuántos RELEASE existen para la reserva.
+  releasesOf(reservationId: string): Promise<number>;
 }
 type Factory = () => Promise<ReservationsWorld> | ReservationsWorld;
 
@@ -27,13 +35,14 @@ async function statuses(world: ReservationsWorld, holder: string): Promise<strin
 }
 
 function listCases(make: Factory): void {
-  it('lee las reservas del titular con línea, estado, motivo, vencimientos y venta fallida', async () => {
+  it('lee las reservas del titular con línea, estado, motivo, vencimientos, venta fallida y pendiente', async () => {
     const world = await make();
     const rows = [
       active(1),
-      snap(randomUUID(), 2, 'FROZEN', { expiresAt: at(1800), frozenUntil: at(900) }),
+      snap(randomUUID(), 2, 'FROZEN', { expiresAt: at(1800), frozenUntil: null }),
       snap(randomUUID(), 3, 'REJECTED', { rejectReason: 'INSUFFICIENT_STOCK' }),
       active(4, { saleFailed: true }),
+      snap(randomUUID(), 5, 'FROZEN', { expiresAt: at(1800), salePending: true }),
     ];
     await world.seed('pedido-lectura-1', rows);
 
@@ -62,7 +71,7 @@ function listOtherCases(make: Factory): void {
 }
 
 function freezeOkCases(make: Factory): void {
-  it('congela todas con el plazo de inventario', async () => {
+  it('congela todas sin plazo', async () => {
     const world = await make();
     const rows = [active(1), active(2)];
     await world.seed('pedido-congelar-1', rows);
@@ -70,9 +79,9 @@ function freezeOkCases(make: Factory): void {
 
     expect(await world.port.freezeAll('pedido-congelar-1', ids, NOW)).toBe(true);
     const read = await world.port.listByHolder('pedido-congelar-1');
-    expect(read.map((row) => [row.status, row.frozenUntil?.getTime()])).toEqual([
-      ['FROZEN', at(world.holdSeconds).getTime()],
-      ['FROZEN', at(world.holdSeconds).getTime()],
+    expect(read.map((row) => [row.status, row.frozenUntil])).toEqual([
+      ['FROZEN', null],
+      ['FROZEN', null],
     ]);
   });
 }
@@ -91,14 +100,19 @@ function freezeEmptyCases(make: Factory): void {
 }
 
 function freezeFrozenCases(make: Factory): void {
-  it('una FROZEN vigente cuenta como congelada y no mueve su plazo', async () => {
+  it('una FROZEN cuenta como congelada, también la de antes con un plazo ya pasado', async () => {
     const world = await make();
-    const row = snap(randomUUID(), 1, 'FROZEN', { expiresAt: at(1800), frozenUntil: at(300) });
-    await world.seed('pedido-congelar-3', [row]);
+    const old = snap(randomUUID(), 1, 'FROZEN', { expiresAt: at(1800), frozenUntil: at(-60) });
+    const held = snap(randomUUID(), 2, 'FROZEN', { expiresAt: at(1800), frozenUntil: null });
+    await world.seed('pedido-congelar-3', [old, held]);
 
-    expect(await world.port.freezeAll('pedido-congelar-3', [row.reservationId], NOW)).toBe(true);
-    const [read] = await world.port.listByHolder('pedido-congelar-3');
-    expect(read?.frozenUntil?.getTime()).toBe(at(300).getTime());
+    const ids = [old.reservationId, held.reservationId];
+    expect(await world.port.freezeAll('pedido-congelar-3', ids, at(7 * 86400))).toBe(true);
+    const read = await world.port.listByHolder('pedido-congelar-3');
+    expect(read.map((row) => [row.status, row.frozenUntil?.getTime()])).toEqual([
+      ['FROZEN', at(-60).getTime()],
+      ['FROZEN', undefined],
+    ]);
   });
 }
 
@@ -157,6 +171,64 @@ function freezeClosedCases(make: Factory): void {
   });
 }
 
+// Una reserva FROZEN de la línea 1, sembrada para el titular; devuelve su referencia.
+async function frozenRef(
+  world: ReservationsWorld,
+  holder: string,
+  extra: Partial<ReservationSnapshot> = {}
+): Promise<ReservationRef> {
+  const row = snap(randomUUID(), 1, 'FROZEN', { expiresAt: at(1800), ...extra });
+  await world.seed(holder, [row]);
+  return world.refOf(row.reservationId);
+}
+
+function blockCases(make: Factory): void {
+  it('sin una venta pendiente bloquea, y un SELL encolado después no existe', async () => {
+    const world = await make();
+    const ref = await frozenRef(world, 'pedido-bloqueo-1');
+
+    expect(await world.port.blockSales('pedido-bloqueo-1', [ref], NOW)).toBe(true);
+    expect(await world.enqueueSale(ref.reservationId)).toBe(0);
+  });
+
+  it('con una venta pendiente da false y no cambia nada', async () => {
+    const world = await make();
+    const ref = await frozenRef(world, 'pedido-bloqueo-2', { salePending: true });
+
+    expect(await world.port.blockSales('pedido-bloqueo-2', [ref], NOW)).toBe(false);
+    const [read] = await world.port.listByHolder('pedido-bloqueo-2');
+    expect([read?.status, read?.salePending]).toEqual(['FROZEN', true]);
+  });
+
+  it('una lista vacía da true', async () => {
+    const world = await make();
+
+    expect(await world.port.blockSales('pedido-bloqueo-3', [], NOW)).toBe(true);
+  });
+}
+
+function releaseCases(make: Factory): void {
+  it('releaseAll encola un RELEASE una sola vez', async () => {
+    const world = await make();
+    const ref = await frozenRef(world, 'pedido-liberar-1');
+
+    await world.port.releaseAll('pedido-liberar-1', [ref], NOW);
+    await world.port.releaseAll('pedido-liberar-1', [ref], at(60));
+
+    expect(await world.releasesOf(ref.reservationId)).toBe(1);
+  });
+
+  it('no libera una reserva que ya no está viva', async () => {
+    const world = await make();
+    const row = snap(randomUUID(), 1, 'RELEASED');
+    await world.seed('pedido-liberar-2', [row]);
+
+    await world.port.releaseAll('pedido-liberar-2', [await world.refOf(row.reservationId)], NOW);
+
+    expect(await world.releasesOf(row.reservationId)).toBe(0);
+  });
+}
+
 // Contrato del puerto OrderReservationsPort: lo cumplen el fake y el adaptador sobre inventario.
 export function orderReservationsContract(label: string, make: Factory): void {
   describe(`OrderReservationsPort (${label})`, () => {
@@ -167,5 +239,8 @@ export function orderReservationsContract(label: string, make: Factory): void {
     freezeFrozenCases(make);
     freezeNoneCases(make);
     freezeClosedCases(make);
+    blockCases(make);
+    releaseCases(make);
+    collectionCases(make);
   });
 }

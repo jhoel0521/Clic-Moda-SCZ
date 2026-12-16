@@ -13,4 +13,17 @@ export class ThrowingReservationCommands implements ReservationCommandsRepositor
       throw new Error('fallo simulado al encolar');
     return this.inner.enqueueAll(commands);
   }
+
+  async blockSales(sells: ReservationCommand[]): Promise<boolean> {
+    if (sells.some((command) => this.reservationIds.has(command.reservationId.value)))
+      throw new Error('fallo simulado al bloquear ventas');
+    return this.inner.blockSales(sells);
+  }
+
+  async reopenExhausted(keys: string[], now: Date): Promise<number> {
+    const ids = [...this.reservationIds];
+    if (keys.some((key) => ids.some((id) => key.endsWith(id))))
+      throw new Error('fallo simulado al reabrir liberaciones');
+    return this.inner.reopenExhausted(keys, now);
+  }
 }

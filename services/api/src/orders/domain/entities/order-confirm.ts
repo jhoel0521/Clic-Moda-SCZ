@@ -21,6 +21,8 @@ export interface ConfirmInput {
   snapshots: readonly ReservationSnapshot[];
   now: Date;
   newReservationIds: NewReservationIds;
+  // El estado que la persona vio; si el pedido, ya conciliado, tiene otro, no se confirma nada.
+  expectedStatus?: OrderStatus;
 }
 
 export type StepResult = Change & { result: ConfirmStep };
@@ -34,7 +36,7 @@ const lineRef = (line: OrderLine): LineRef => {
 };
 
 // Las reservas vigentes de las líneas no vendidas: las que se congelan y se venden.
-const unsoldIds = (props: OrderProps): string[] =>
+export const unsoldIds = (props: OrderProps): string[] =>
   unsoldLines(props).map((line) => line.reservationId);
 
 const sameIds = (a: readonly string[], b: readonly string[]): boolean => {
@@ -97,6 +99,10 @@ const CONFIRM_ROWS: Record<OrderStatus, (change: Change, input: ConfirmInput) =>
 // Paso 2 de «Confirmar pago», después de conciliar.
 export function confirmPaymentChange(props: OrderProps, input: ConfirmInput): StepResult {
   const change: Change = { props, events: [] };
+  const { expectedStatus } = input;
+  if (expectedStatus && props.status !== expectedStatus) {
+    return { ...change, result: { kind: 'STATUS_CHANGED', status: props.status } };
+  }
   const result = CONFIRM_ROWS[change.props.status](change, input);
   return { ...change, result };
 }

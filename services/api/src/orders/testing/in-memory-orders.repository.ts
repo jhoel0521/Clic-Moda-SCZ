@@ -4,6 +4,7 @@ import {
   CartCodeExpiredError,
   CartCodeNotFoundError,
   OrderIdempotencyConflictError,
+  AccountPairLimitExceededError,
   OrderNotFoundError,
   PairLimitExceededError,
   WebHoldLimitReachedError,
@@ -16,6 +17,14 @@ import { InMemoryOrdersStore } from './in-memory-orders-store.js';
 // `Order` cambia sus líneas por dentro: el fake guarda y devuelve copias, así lo que una prueba o un
 // caso de uso haga con un pedido devuelto no cambia lo guardado.
 const copyOf = (order: Order): Order => Order.restore(order.snapshot());
+
+const HELD_STATUSES: readonly string[] = ['CANCELLED', 'EXPIRED', 'REJECTED'];
+
+// D8: los abiertos, y los cerrados con una línea ACTIVE (una reserva ACTIVE o FROZEN que retienen).
+function walkedForReconciliation(order: Order): boolean {
+  if ((OPEN_STATUSES as readonly string[]).includes(order.status)) return true;
+  return HELD_STATUSES.includes(order.status) && order.lines.some((l) => l.status === 'ACTIVE');
+}
 
 // Fake en memoria del puerto, sobre `InMemoryOrdersStore`. El contrato garantiza que se comporta
 // igual que la implementación con Postgres. Cada operación guarda sin esperar nada a mitad, así dos
@@ -33,7 +42,7 @@ export class InMemoryOrdersRepository implements OrdersRepository {
     this.failOnCall = n;
   }
 
-  // Los pasos de D8, en su orden: la clave, el tope de pares, el código del carrito y el guardado. Una
+  // Los pasos de D8, en su orden: la clave, el tope de pares, el de la cuenta, el global de la web, el código y el guardado. Una
   // falla en un paso no deja nada de los siguientes.
   async create(
     order: Order,
@@ -44,10 +53,12 @@ export class InMemoryOrdersRepository implements OrdersRepository {
     const known = this.store.idempotency.get(key);
     if (known) return this.replay(known, requestHash);
     if (guard.pairLimit !== null) this.checkPairLimit(order, guard.pairLimit);
+    if (guard.account) this.checkAccountPairLimit(order, guard.account);
     if (guard.webHoldLimit !== null) this.checkWebHold(order, guard.webHoldLimit);
     if (guard.cartCode) this.consumeCode(guard.cartCode, order.id, now);
     order.assignNumber(this.store.nextNumber());
     this.save(order);
+    if (guard.account) this.store.accounts.set(order.id, guard.account.id);
     this.store.idempotency.set(key, { orderId: order.id, requestHash });
     return { order: copyOf(order), replayed: false };
   }
@@ -87,7 +98,7 @@ export class InMemoryOrdersRepository implements OrdersRepository {
 
   async findForReconciliation(afterId: string | null, limit: number): Promise<string[]> {
     return [...this.store.orders.values()]
-      .filter((order) => (OPEN_STATUSES as readonly string[]).includes(order.status))
+      .filter((order) => walkedForReconciliation(order))
       .map((order) => order.id)
       .filter((id) => afterId === null || id > afterId)
       .sort()
@@ -117,6 +128,16 @@ export class InMemoryOrdersRepository implements OrdersRepository {
       .filter((other) => (OPEN_STATUSES as readonly string[]).includes(other.status))
       .reduce((total, other) => total + units(other), 0);
     if (held + units(order) > limit) throw new PairLimitExceededError();
+  }
+
+  // Pares de los pedidos abiertos de la cuenta, más los del nuevo, contra el tope de la cuenta (D11).
+  private checkAccountPairLimit(order: Order, account: { id: string; pairLimit: number }): void {
+    const units = (list: Order) => list.lines.reduce((total, line) => total + line.units, 0);
+    const held = [...this.store.orders.values()]
+      .filter((other) => this.store.accounts.get(other.id) === account.id)
+      .filter((other) => (OPEN_STATUSES as readonly string[]).includes(other.status))
+      .reduce((total, other) => total + units(other), 0);
+    if (held + units(order) > account.pairLimit) throw new AccountPairLimitExceededError();
   }
 
   // Pares de pedidos WEB en RESERVING o RESERVED, más los del nuevo, contra el tope global (D4).

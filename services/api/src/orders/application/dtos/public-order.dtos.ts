@@ -2,6 +2,7 @@ import type {
   LineStatus,
   OrderStatus,
   DeliveryMode,
+  DeliveryStatus,
 } from '../../domain/value-objects/order-values.js';
 
 // La foto de una línea con las URL de la tienda (D5).
@@ -32,6 +33,8 @@ export interface PublicOrderResult {
   readonly code: string;
   readonly status: OrderStatus;
   readonly deliveryMode: DeliveryMode;
+  // El paso de entrega, sin horas, personas ni dirección.
+  readonly deliveryStatus: DeliveryStatus;
   readonly totalCents: number;
   readonly expiresAt: Date | null;
   readonly createdAt: Date;

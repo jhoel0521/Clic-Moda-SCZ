@@ -5,6 +5,7 @@ import type { DeskFilter, DeskRow, OrderDeskReader } from '../../domain/order-de
 import type {
   AttentionReason,
   DeliveryMode,
+  DeliveryStatus,
   LineStatus,
   OrderSource,
   OrderStatus,
@@ -29,6 +30,9 @@ interface DeskDbRow {
   expires_at: Date | null;
   attention_reason: AttentionReason | null;
   payment_claimed_at: Date | null;
+  paid_at: Date | null;
+  delivery_status: DeliveryStatus;
+  delivery_address: string | null;
   recipient_name: string | null;
   phone: string;
   customer_name: string | null;
@@ -36,19 +40,19 @@ interface DeskDbRow {
 }
 
 // Primera consulta: los ids de la página, ya filtrados y ordenados, con el total sin paginar.
-const PAGE_IDS = (where: string, limit: string, offset: string): string => `
+const PAGE_IDS = (where: string, orderBy: string, limit: string, offset: string): string => `
   SELECT o.id, count(*) OVER () AS total
   FROM orders o
   JOIN customers c ON c.id = o.customer_id
   ${where}
-  ORDER BY o.created_at DESC, o.number DESC
+  ORDER BY ${orderBy}
   LIMIT ${limit} OFFSET ${offset}`;
 
 // Segunda consulta: esos pedidos con su clienta, sus líneas y el menor vencimiento de sus reservas
 // `ACTIVE`.
 const ROWS = `
   SELECT o.id, o.number, o.status, o.source, o.delivery_mode, o.created_at, o.attention_reason,
-    o.payment_claimed_at, o.recipient_name, c.phone, c.name AS customer_name,
+    o.payment_claimed_at, o.paid_at, o.delivery_status, o.delivery_address, o.recipient_name, c.phone, c.name AS customer_name,
     min(sr.expires_at) AS expires_at,
     json_agg(json_build_object('lineNo', ol.line_no, 'variantId', ol.variant_id, 'sku', ol.sku,
       'units', ol.units, 'priceCents', ol.price_cents, 'status', ol.reservation_status)
@@ -72,6 +76,32 @@ const GROUP_FILTERS = {
   paid: `o.status = 'PAID'`,
   all: null,
 };
+
+// Sin paso de entrega, del más nuevo al más viejo.
+const DEFAULT_ORDER = 'o.created_at DESC, o.number DESC';
+
+// Con paso de entrega (D5): lo que más espera va primero; en «entregados», lo último que salió. El
+// valor sale de este mapa fijo, nunca del texto de la petición. Un pedido sin hora va al final.
+const DELIVERY_FILTERS: Record<DeliveryStatus, { where: string; orderBy: string }> = {
+  PENDING: {
+    where: `o.status = 'PAID' AND o.delivery_status = 'PENDING'`,
+    orderBy: 'o.paid_at ASC NULLS LAST, o.number ASC',
+  },
+  PREPARED: {
+    where: `o.status = 'PAID' AND o.delivery_status = 'PREPARED'`,
+    orderBy: 'o.paid_at ASC NULLS LAST, o.number ASC',
+  },
+  DELIVERED: {
+    where: `o.status = 'PAID' AND o.delivery_status = 'DELIVERED'`,
+    orderBy: 'o.delivered_at DESC NULLS LAST, o.number DESC',
+  },
+};
+
+// La condición y el orden: el paso de entrega manda sobre el grupo.
+function scopeOf(filter: DeskFilter): { where: string | null; orderBy: string } {
+  if (filter.delivery) return DELIVERY_FILTERS[filter.delivery];
+  return { where: groupCondition(filter), orderBy: DEFAULT_ORDER };
+}
 
 // Las condiciones del grupo; con `onlyPaid`, el grupo se ignora y solo cuentan los pagados.
 function groupCondition(filter: DeskFilter): string | null {
@@ -108,6 +138,9 @@ function toRow(row: DeskDbRow): DeskRow {
     expiresAt: row.expires_at,
     attentionReason: row.attention_reason,
     paymentClaimedAt: row.payment_claimed_at,
+    paidAt: row.paid_at,
+    deliveryStatus: row.delivery_status,
+    deliveryAddress: row.delivery_address,
     customerPhone: row.phone,
     customerName: row.customer_name,
     recipientName: row.recipient_name,
@@ -123,8 +156,8 @@ export class SqlOrderDeskReader implements OrderDeskReader {
   async list(filter: DeskFilter): Promise<{ rows: DeskRow[]; total: number }> {
     const conditions: string[] = [];
     const params: unknown[] = [filter.pageSize, (filter.page - 1) * filter.pageSize];
-    const group = groupCondition(filter);
-    if (group) conditions.push(group);
+    const { where: scope, orderBy } = scopeOf(filter);
+    if (scope) conditions.push(scope);
     if (filter.search) {
       const search = searchCondition(filter.search);
       conditions.push(search.sql);
@@ -132,7 +165,7 @@ export class SqlOrderDeskReader implements OrderDeskReader {
     }
     const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const page: { id: string; total: string }[] = await this.dataSource.query(
-      PAGE_IDS(where, '$1', '$2'),
+      PAGE_IDS(where, orderBy, '$1', '$2'),
       params
     );
     if (page.length === 0) return { rows: [], total: 0 };

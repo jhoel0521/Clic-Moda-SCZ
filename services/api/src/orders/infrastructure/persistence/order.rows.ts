@@ -4,6 +4,7 @@ import { CartCode } from '../../domain/value-objects/cart-code.vo.js';
 import type {
   AttentionReason,
   DeliveryMode,
+  DeliveryStatus,
   ExpireReason,
   LineStatus,
   OrderRejectReason,
@@ -16,7 +17,8 @@ import { Ref } from '../../domain/value-objects/ref.vo.js';
 
 export const ORDER_COLUMNS = `id, number, customer_id, source, status, status_since, delivery_mode,
   ref, recipient_name, attempt, payment_claimed_at, payment_claimed_by, paid_at, reject_reason,
-  expire_reason, attention_reason, cart_code, created_by, request_hash, created_at, updated_at`;
+  expire_reason, attention_reason, cart_code, created_by, request_hash, created_at, updated_at, account_id,
+  delivery_status, prepared_at, prepared_by, delivered_at, delivered_by, delivery_address`;
 
 export const LINE_COLUMNS = `order_id, line_no, variant_id, units, price_cents, sku, reservation_id,
   reservation_status, reject_reason`;
@@ -44,6 +46,13 @@ export interface OrderRow {
   request_hash: string;
   created_at: Date;
   updated_at: Date;
+  account_id: string | null;
+  delivery_status: DeliveryStatus;
+  prepared_at: Date | null;
+  prepared_by: string | null;
+  delivered_at: Date | null;
+  delivered_by: string | null;
+  delivery_address: string | null;
 }
 
 export interface OrderLineRow {
@@ -69,6 +78,16 @@ export const toOrderLine = (row: OrderLineRow): OrderLine =>
     status: row.reservation_status,
     rejectReason: row.reject_reason,
   });
+
+// El paso de entrega con sus horas, sus personas y la dirección (D1).
+const deliveryOf = (row: OrderRow) => ({
+  deliveryStatus: row.delivery_status,
+  preparedAt: row.prepared_at,
+  preparedBy: row.prepared_by,
+  deliveredAt: row.delivered_at,
+  deliveredBy: row.delivered_by,
+  deliveryAddress: row.delivery_address,
+});
 
 // Las fechas, el pago y los motivos del pedido.
 const trackingOf = (row: OrderRow) => ({
@@ -98,4 +117,5 @@ export const toOrder = (row: OrderRow, lines: OrderLineRow[]): Order =>
     createdBy: row.created_by,
     lines: lines.map(toOrderLine),
     ...trackingOf(row),
+    ...deliveryOf(row),
   });

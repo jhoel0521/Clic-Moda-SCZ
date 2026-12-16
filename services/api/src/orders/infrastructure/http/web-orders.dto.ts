@@ -11,15 +11,18 @@ export const createWebOrderSchema = z.object({
 });
 export type CreateWebOrderDto = z.infer<typeof createWebOrderSchema>;
 
-// Arma el comando de un pedido web: el nombre y el `ref` ausentes pasan a null.
+// Arma el comando de un pedido web: el nombre y el `ref` ausentes pasan a null y la cuenta, si no
+// hay sesión de clienta, también.
 export function toPlaceWebOrderCommand(
   body: CreateWebOrderDto,
-  idempotencyKey: string | undefined
+  idempotencyKey: string | undefined,
+  accountId: string | null = null
 ): PlaceWebOrderCommand {
   const { customer, lines, deliveryMode } = body;
   return {
     customer: { phone: customer.phone, name: customer.name ?? null },
     lines: lines.map(({ sku, units }) => ({ sku, units })),
     ...{ deliveryMode, ref: body.ref ?? null, idempotencyKey: idempotencyKey ?? null },
+    accountId,
   };
 }

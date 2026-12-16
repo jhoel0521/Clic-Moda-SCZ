@@ -84,7 +84,7 @@ const PORTS = [
 function settingsCases(): void {
   it('RESERVATION_SETTINGS toma los valores por defecto de la configuración', async () => {
     app = await startApp();
-    expect(app.get(RESERVATION_SETTINGS)).toEqual({ ttlSeconds: 1800, confirmHoldSeconds: 900 });
+    expect(app.get(RESERVATION_SETTINGS)).toEqual({ ttlSeconds: 1800 });
   });
 
   it('RESERVATION_SETTINGS refleja el TTL que fija la prueba', async () => {

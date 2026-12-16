@@ -11,7 +11,7 @@ import type { StockCommandsRepository } from '../domain/stock-commands.repositor
 import type { StockLevelsRepository } from '../domain/stock-levels.repository.port.js';
 import { ReservationPolicy } from '../domain/reservation-policy.js';
 import { StockPolicy } from '../domain/stock-policy.js';
-import type { CommandType } from '../domain/value-objects/command-values.js';
+import { retryPolicyOf, type CommandType } from '../domain/value-objects/command-values.js';
 import { CommandId, ReservationId, type VariantId } from '../domain/value-objects/ids.vo.js';
 import { HolderRef, type ReservationStatus } from '../domain/value-objects/reservation-values.js';
 import {
@@ -398,7 +398,7 @@ const reservationIn = (variantId: VariantId, status: ReservationStatus, lineNo =
     ...{ units: 1, status, saleFailed: false, expireAttempts: 0, expireRetryAt: null },
     rejectReason: status === 'REJECTED' ? 'INSUFFICIENT_STOCK' : null,
     expiresAt: status === 'REJECTED' ? null : later(TTL_MS),
-    frozenUntil: status === 'FROZEN' ? later(900_000) : null,
+    frozenUntil: null,
     ...{ createdAt: T0, updatedAt: T0, resolvedAt: live ? null : T0 },
   });
 };
@@ -687,6 +687,18 @@ async function processOne(
   return world.processing.processNext(decide, now);
 }
 
+// Decide con las políticas reales, pero lanza en las primeras `times` decisiones de reserva.
+function failsFirst(times: number): ProcessingDeciders {
+  let calls = 0;
+  return {
+    stock: StockPolicy.decide,
+    reservation: (command, state, now, settings) => {
+      if (calls++ < times) throw new Error('fallo simulado');
+      return ReservationPolicy.decide(command, state, now, settings);
+    },
+  };
+}
+
 const releaseOf = (variantId: VariantId, reservationId: ReservationId, units = 1) =>
   ReservationCommand.release({ reservationId, variantId, units }, T0);
 
@@ -808,7 +820,8 @@ function releaseMovementCases(make: ReservationFactory): void {
   });
 }
 
-// Procesa el comando con el reloj avanzando una hora entre intentos, hasta agotarlos.
+// Procesa el comando con el reloj avanzando una hora entre intentos, hasta agotar los de su tipo (5, o
+// 12 en SELL y RELEASE).
 async function exhaust(
   world: ReservationProcessingWorld,
   command: ReservationCommand,
@@ -816,7 +829,8 @@ async function exhaust(
 ) {
   await world.reservationCommands.enqueueAll([command]);
   let result = null;
-  for (let attempt = 1; attempt <= 5; attempt++) {
+  const { maxAttempts } = retryPolicyOf(command.type);
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     result = await world.processing.processNext(deciders, later(attempt * 3_600_000));
   }
   return result;
@@ -867,10 +881,10 @@ const expireOf = (
     T0
   );
 
-// La hora en que ya vencieron las dos vivas sembradas (ACTIVE a 30 min y FROZEN a 15 min).
+// La hora en que ya venció la ACTIVE sembrada (a 30 min); la FROZEN no tiene plazo.
 const DUE_NOW = later(TTL_MS);
 
-function expireStateCases(make: ReservationFactory): void {
+function expireStateCasesA(make: ReservationFactory): void {
   it('sin fila: sigue sin fila, NOT_APPLICABLE y sin evento', async () => {
     const world = await make();
     const variantId = await world.newVariant();
@@ -881,20 +895,38 @@ function expireStateCases(make: ReservationFactory): void {
     expect(await world.reservationOf(missing.id.value)).toBeNull();
     expect(await world.eventsOfAggregate(missing.id.value)).toEqual([]);
   });
+}
 
-  it.each(['ACTIVE', 'FROZEN'] as const)(
-    'una %s vencida queda EXPIRED y devuelve sus unidades',
-    async (status) => {
-      const world = await make();
-      const { variantId, row } = await seededIn(world, status);
-      const result = await processOne(world, expireOf(row), DUE_NOW);
+function expireStateCasesB(make: ReservationFactory): void {
+  it('una ACTIVE vencida queda EXPIRED y devuelve sus unidades', async () => {
+    const world = await make();
+    const { variantId, row } = await seededIn(world, 'ACTIVE');
+    const result = await processOne(world, expireOf(row), DUE_NOW);
 
-      expect(outcomeOf(result)).toEqual(['RESERVATION', 'APPLIED', null]);
-      expect((await world.reservationOf(row.id.value))?.status).toBe('EXPIRED');
-      expect(await world.levelOf(variantId)).toEqual({ onHand: 3, reserved: 0 });
-      expect(await typesOf(world, row.id.value)).toEqual(['reservation.expired']);
-    }
-  );
+    expect(outcomeOf(result)).toEqual(['RESERVATION', 'APPLIED', null]);
+    expect((await world.reservationOf(row.id.value))?.status).toBe('EXPIRED');
+    expect(await world.levelOf(variantId)).toEqual({ onHand: 3, reserved: 0 });
+    expect(await typesOf(world, row.id.value)).toEqual(['reservation.expired']);
+  });
+}
+
+function expireStateCasesC(make: ReservationFactory): void {
+  it('un EXPIRE sobre una FROZEN queda NOT_DUE a cualquier hora y no toca nada', async () => {
+    const world = await make();
+    const { variantId, row } = await seededIn(world, 'FROZEN');
+    const result = await processOne(world, expireOf(row), later(7 * 86_400_000));
+
+    expect(outcomeOf(result)).toEqual(['RESERVATION', 'REJECTED', 'NOT_DUE']);
+    expect((await world.reservationOf(row.id.value))?.status).toBe('FROZEN');
+    expect(await world.levelOf(variantId)).toEqual({ onHand: 3, reserved: 1 });
+    expect(await world.eventsOfAggregate(row.id.value)).toEqual([]);
+  });
+}
+
+function expireStateCases(make: ReservationFactory): void {
+  expireStateCasesA(make);
+  expireStateCasesB(make);
+  expireStateCasesC(make);
 }
 
 function expireNotDueCases(make: ReservationFactory): void {
@@ -1096,6 +1128,17 @@ function sellUnitsCases(make: ReservationFactory): void {
   });
 }
 
+function sellFrozenLongCases(make: ReservationFactory): void {
+  it('vender una FROZEN congelada hace 7 días la deja SOLD', async () => {
+    const world = await make();
+    const { row } = await seededIn(world, 'FROZEN');
+    const result = await processOne(world, sellOf(row), later(7 * 86_400_000));
+
+    expect(outcomeOf(result)).toEqual(['RESERVATION', 'APPLIED', null]);
+    expect((await world.reservationOf(row.id.value))?.status).toBe('SOLD');
+  });
+}
+
 function sellFrozenCases(make: ReservationFactory): void {
   it('vender una FROZEN de 1 par con 3 físicas y 1 reservada deja 2 y 0, y un movimiento de saldo 2', async () => {
     const world = await make();
@@ -1154,8 +1197,6 @@ function sellDeactivatedCases(make: ReservationFactory): void {
 const ORDERS = [
   ['ACTIVE', 'SELL'],
   ['ACTIVE', 'EXPIRE'],
-  ['FROZEN', 'SELL'],
-  ['FROZEN', 'EXPIRE'],
 ] as const;
 
 function sellOverdueCases(make: ReservationFactory): void {
@@ -1174,6 +1215,43 @@ function sellOverdueCases(make: ReservationFactory): void {
       'REJECTED',
       'NOT_APPLICABLE',
     ]);
+  });
+}
+
+function sellFrozenOverdueCases(make: ReservationFactory): void {
+  it.each(['SELL', 'EXPIRE'] as const)(
+    'una FROZEN con un EXPIRE en la cola: la venta gana con %s primero y el EXPIRE queda NOT_DUE',
+    async (first) => {
+      const world = await make();
+      const { row } = await seededIn(world, 'FROZEN');
+      const [sell, expire] = [sellOf(row), expireOf(row)];
+      await world.reservationCommands.enqueueAll(
+        first === 'SELL' ? [sell, expire] : [expire, sell]
+      );
+      const results = await drain(world, DUE_NOW);
+
+      const lost = results.find((r) => r.command.id.equals(expire.id));
+      expect((await world.reservationOf(row.id.value))?.status).toBe('SOLD');
+      expect([lost?.command.status, lost?.command.rejectReason]).toEqual(
+        first === 'SELL' ? ['REJECTED', 'NOT_APPLICABLE'] : ['REJECTED', 'NOT_DUE']
+      );
+    }
+  );
+}
+
+function sellRetryCases(make: ReservationFactory): void {
+  it('una venta sobrevive a un fallo corto: 7 fallos y el octavo intento la aplica', async () => {
+    const world = await make();
+    const { row } = await seededIn(world, 'FROZEN');
+    const deciders = failsFirst(7);
+    await world.reservationCommands.enqueueAll([sellOf(row)]);
+    let result = null;
+    for (let attempt = 1; attempt <= 8; attempt++) {
+      result = await world.processing.processNext(deciders, later(attempt * 3_600_000));
+    }
+
+    expect(outcomeOf(result)).toEqual(['RESERVATION', 'APPLIED', null]);
+    expect((await world.reservationOf(row.id.value))?.status).toBe('SOLD');
   });
 }
 
@@ -1285,6 +1363,9 @@ function sellCases(make: ReservationFactory): void {
   sellClosedCases(make);
   sellUnitsCases(make);
   sellFrozenCases(make);
+  sellFrozenLongCases(make);
+  sellFrozenOverdueCases(make);
+  sellRetryCases(make);
   sellTwiceCases(make);
   sellDeactivatedCases(make);
   sellOverdueCases(make);
@@ -1300,11 +1381,11 @@ const exhaustFailing = (world: ReservationProcessingWorld, command: ReservationC
   exhaust(world, command, alwaysThrows);
 
 // Decisores que lanzan y, en el último intento, dejan el comando APPLIED como lo haría otro proceso.
-function resolvedByOther(world: ReservationProcessingWorld, pending: Promise<void>[]) {
+function resolvedByOther(world: ReservationProcessingWorld, pending: Promise<void>[], last = 5) {
   let calls = 0;
   const fail = (command: { id: CommandId }): never => {
     calls += 1;
-    if (calls === 5) pending.push(world.resolveCommand(command.id.value));
+    if (calls === last) pending.push(world.resolveCommand(command.id.value));
     throw new Error('fallo simulado');
   };
   return { stock: fail, reservation: fail } as ProcessingDeciders;
@@ -1388,7 +1469,7 @@ function exhaustedResolvedCases(make: ReservationFactory): void {
     const world = await make();
     const { row } = await seededIn(world, 'FROZEN');
     const pending: Promise<void>[] = [];
-    const result = await exhaust(world, sellOf(row), resolvedByOther(world, pending));
+    const result = await exhaust(world, sellOf(row), resolvedByOther(world, pending, 12));
     await Promise.all(pending);
 
     expect(result?.command.status).toBe('APPLIED');

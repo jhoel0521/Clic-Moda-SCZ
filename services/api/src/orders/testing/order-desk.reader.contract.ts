@@ -1,9 +1,10 @@
 import type { DeskSearch } from '../domain/desk-query.js';
-import type { DeskGroup, OrderDeskReader } from '../domain/order-desk.reader.port.js';
+import type { DeskFilter, DeskGroup, OrderDeskReader } from '../domain/order-desk.reader.port.js';
 import type { SnapshotStatus } from '../domain/reservation-snapshot.js';
 import type {
   AttentionReason,
   DeliveryMode,
+  DeliveryStatus,
   LineStatus,
   OrderSource,
   OrderStatus,
@@ -29,6 +30,12 @@ export interface DeskOrderSpec {
   recipientName: string | null;
   attentionReason?: AttentionReason;
   paymentClaimedAt?: Date;
+  // El pago y el paso de entrega. Un paso avanzado lleva sus horas y personas; `deliveredAt` fija la
+  // hora de la entrega y, sin ella, vale la del pago o la de creación.
+  paidAt?: Date;
+  deliveryStatus?: DeliveryStatus;
+  deliveredAt?: Date;
+  deliveryAddress?: string;
   lines: DeskLineSpec[];
 }
 
@@ -66,7 +73,7 @@ export function deskOrder(over: Partial<DeskOrderSpec> = {}): DeskOrderSpec {
   };
 }
 
-const listAll = { onlyPaid: false, search: null, page: 1, pageSize: 20 };
+const listAll = { onlyPaid: false, search: null, delivery: null, page: 1, pageSize: 20 };
 
 export async function listGroup(reader: OrderDeskReader, group: DeskGroup, onlyPaid = false) {
   return reader.list({ ...listAll, group, onlyPaid });
@@ -233,6 +240,141 @@ function pageCases(make: Factory): void {
   });
 }
 
+// Un pedido `PAID` de recojo en un paso de entrega; cada prueba fija sus horas.
+const paidIn = (deliveryStatus: DeliveryStatus, over: Partial<DeskOrderSpec> = {}): DeskOrderSpec =>
+  deskOrder({ status: 'PAID', deliveryMode: 'PICKUP', deliveryStatus, ...over });
+
+const listDelivery = (
+  reader: OrderDeskReader,
+  delivery: DeliveryStatus,
+  over: Partial<DeskFilter> = {}
+) => reader.list({ ...listAll, group: 'all', delivery, ...over });
+
+function deliveryOrderCases(make: Factory): void {
+  it('OD «Orders to prepare, oldest first»: del pago más antiguo al más nuevo', async () => {
+    const { reader, seed } = await make();
+    const late = await seed(paidIn('PENDING', { createdAt: at(0), paidAt: at(120) }));
+    const early = await seed(paidIn('PENDING', { createdAt: at(1), paidAt: at(0) }));
+    const middle = await seed(paidIn('PENDING', { createdAt: at(2), paidAt: at(60) }));
+    await seed(paidIn('PREPARED', { paidAt: at(30) }));
+    await seed(deskOrder({ status: 'RESERVED', createdAt: at(3) }));
+
+    const { rows, total } = await listDelivery(reader, 'PENDING');
+
+    expect(rows.map((r) => r.number)).toEqual([early.number, middle.number, late.number]);
+    expect(total).toBe(3);
+  });
+
+  it('con el mismo pago, el número menor va primero en por preparar y en preparados', async () => {
+    const { reader, seed } = await make();
+    for (const number of [8, 3, 5]) await seed(paidIn('PREPARED', { number, paidAt: at(10) }));
+
+    const { rows } = await listDelivery(reader, 'PREPARED');
+
+    expect(rows.map((r) => r.number)).toEqual([3, 5, 8]);
+  });
+}
+
+function deliveryDeliveredCases(make: Factory): void {
+  it('OD «Delivered, newest first»: de la entrega más nueva a la más antigua', async () => {
+    const { reader, seed } = await make();
+    const noon = await seed(paidIn('DELIVERED', { paidAt: at(0), deliveredAt: at(120) }));
+    const evening = await seed(paidIn('DELIVERED', { paidAt: at(10), deliveredAt: at(360) }));
+    const tied = await seed(paidIn('DELIVERED', { paidAt: at(20), deliveredAt: at(120) }));
+
+    const { rows } = await listDelivery(reader, 'DELIVERED');
+
+    expect(rows.map((r) => r.number)).toEqual([evening.number, tied.number, noon.number]);
+  });
+}
+
+function deliveryScopeCases(make: Factory): void {
+  it('OD «Group is ignored»: con el paso pedido, el grupo no cuenta', async () => {
+    const { reader, seed } = await make();
+    await seed(paidIn('PREPARED', { paidAt: at(10) }));
+    await seed(paidIn('PENDING', { paidAt: at(20) }));
+    await seed(deskOrder({ status: 'RESERVED', createdAt: at(30) }));
+
+    const { rows } = await listDelivery(reader, 'PREPARED', { group: 'awaiting' });
+
+    expect(rows.map((r) => [r.status, r.deliveryStatus])).toEqual([['PAID', 'PREPARED']]);
+  });
+
+  it('OD «Step and search together»: solo el pedido por preparar de Ana', async () => {
+    const { reader, seed } = await make();
+    const zoe = { phone: '+59170000002', name: 'Zoe' };
+    const target = await seed(paidIn('PENDING', { paidAt: at(10) }));
+    await seed(paidIn('PREPARED', { paidAt: at(11) }));
+    await seed(paidIn('PENDING', { paidAt: at(12), customer: zoe }));
+
+    const search: DeskSearch = { kind: 'text', text: 'Ana' };
+    const { rows, total } = await listDelivery(reader, 'PENDING', { search });
+
+    expect([rows.map((r) => r.number), total]).toEqual([[target.number], 1]);
+  });
+}
+
+function deliveryPageCases(make: Factory): void {
+  it('la página y el total cuentan solo los pedidos del paso', async () => {
+    const { reader, seed } = await make();
+    for (let n = 0; n < 25; n++) await seed(paidIn('PENDING', { paidAt: at(n) }));
+    await seed(paidIn('PREPARED', { paidAt: at(99) }));
+
+    const { rows, total } = await listDelivery(reader, 'PENDING', { page: 2 });
+
+    expect([rows.length, total]).toEqual([5, 25]);
+    expect(rows.map((r) => r.paidAt)).toEqual([20, 21, 22, 23, 24].map(at));
+  });
+}
+
+function deliveryRowCases(make: Factory): void {
+  it('OD «Row of a paid home delivery»: pago, paso y dirección de entrega', async () => {
+    const { reader, seed } = await make();
+    const address = 'Calle Sucre 123';
+    const base = { status: 'PAID' as const, deliveryMode: 'DELIVERY' as const };
+    await seed(deskOrder({ ...base, paidAt: at(15), deliveryAddress: address }));
+
+    const { rows } = await listGroup(reader, 'paid');
+
+    expect(rows[0]).toMatchObject({ paidAt: at(15), deliveryStatus: 'PENDING' });
+    expect(rows[0]).toMatchObject({ deliveryMode: 'DELIVERY', deliveryAddress: address });
+  });
+}
+
+function deliveryEmptyRowCases(make: Factory): void {
+  it('un pedido sin pago ni entrega trae paidAt, dirección nulos y el paso por preparar', async () => {
+    const { reader, seed } = await make();
+    await seed(deskOrder());
+
+    const { rows } = await listGroup(reader, 'all');
+
+    expect(rows[0]).toMatchObject({
+      paidAt: null,
+      deliveryStatus: 'PENDING',
+      deliveryAddress: null,
+    });
+  });
+
+  it('Despacho pide un paso y recibe solo pagados', async () => {
+    const { reader, seed } = await make();
+    await seed(paidIn('PENDING', { paidAt: at(1) }));
+    await seed(deskOrder({ status: 'RESERVED', createdAt: at(2) }));
+
+    const { rows } = await listDelivery(reader, 'PENDING', { onlyPaid: true });
+
+    expect(rows.map((r) => r.status)).toEqual(['PAID']);
+  });
+}
+
+function deliveryCases(make: Factory): void {
+  deliveryOrderCases(make);
+  deliveryDeliveredCases(make);
+  deliveryScopeCases(make);
+  deliveryPageCases(make);
+  deliveryRowCases(make);
+  deliveryEmptyRowCases(make);
+}
+
 function webHoldCases(make: Factory): void {
   it('el volumen cuenta los pares y los pedidos WEB que esperan el pago', async () => {
     const { reader, seed } = await make();
@@ -394,5 +536,6 @@ export function orderDeskRowCases(make: Factory): void {
   dispatchCases(make);
   orderCases(make);
   pageCases(make);
+  deliveryCases(make);
   webHoldCases(make);
 }

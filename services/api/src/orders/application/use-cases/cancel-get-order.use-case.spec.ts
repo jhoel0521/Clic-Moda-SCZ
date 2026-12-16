@@ -3,6 +3,7 @@ import { FakeClock } from '../../../shared/testing/fake-clock.js';
 import type { Order } from '../../domain/entities/order.entity.js';
 import {
   OrderNotFoundError,
+  OrderSaleInProgressError,
   OrderTransitionConflictError,
 } from '../../domain/errors/order.errors.js';
 import type { OrderStatus } from '../../domain/value-objects/order-values.js';
@@ -119,6 +120,53 @@ function readFailureCases(): void {
   });
 }
 
+const NOT_APPLIED = { paid: true, attentionReason: 'SALE_NOT_APPLIED' } as const;
+
+function saleCasesA(): void {
+  it('con una venta todavía en la cola da SALE_IN_PROGRESS y el pedido no cambia', async () => {
+    const world = setup();
+    const before = seed(world, 'CONFIRMING', ['ACTIVE'], NOT_APPLIED);
+    world.reservations.set(ORDER_ID, [snap(resOf(1), 1, 'FROZEN')]);
+    world.reservations.pendingSale(resOf(1));
+    await expect(cancelIt(world)).rejects.toBeInstanceOf(OrderSaleInProgressError);
+
+    expect((await stored(world)).snapshot()).toEqual(before.snapshot());
+    expect([world.store.published, world.reservations.reads]).toEqual([[], []]);
+  });
+}
+
+function saleCasesB(): void {
+  it('sin venta en la cola bloquea las ventas, relee y cancela', async () => {
+    const world = setup();
+    seed(world, 'CONFIRMING', ['ACTIVE'], NOT_APPLIED);
+    world.reservations.set(ORDER_ID, [snap(resOf(1), 1, 'FROZEN')]);
+    const result = await cancelIt(world);
+
+    const ref = { reservationId: resOf(1), variantId: 'variant-1', units: 1 };
+    expect(world.reservations.blocks.map((call) => call.items)).toEqual([[ref]]);
+    expect(result.status).toBe('CANCELLED');
+    expect(world.reservations.enqueueSale(resOf(1))).toBe(0);
+    expect(world.reservations.reads).toEqual([ORDER_ID]);
+  });
+}
+
+function saleCasesC(): void {
+  it('un CONFIRMING sin el caso de venta no bloquea nada', async () => {
+    const world = setup();
+    seed(world, 'CONFIRMING', ['ACTIVE'], { paid: true });
+    world.reservations.set(ORDER_ID, [snap(resOf(1), 1, 'FROZEN')]);
+    await cancelIt(world).catch(() => null);
+
+    expect(world.reservations.blocks).toEqual([]);
+  });
+}
+
+function saleCases(): void {
+  saleCasesA();
+  saleCasesB();
+  saleCasesC();
+}
+
 function getCases(): void {
   it('devuelve el pedido con el estado real de sus reservas', async () => {
     const world = setup();
@@ -157,6 +205,7 @@ describe('CancelOrderUseCase y GetOrderUseCase', () => {
   cancelCases();
   reconcileFirstCases();
   readFailureCases();
+  saleCases();
   getCases();
   paidCases();
 });

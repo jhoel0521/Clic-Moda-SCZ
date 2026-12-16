@@ -13,6 +13,7 @@ import {
   type OrderDeskReader,
 } from '../../domain/order-desk.reader.port.js';
 import { OrderCode } from '../../domain/value-objects/order-code.vo.js';
+import type { DeliveryStatus } from '../../domain/value-objects/order-values.js';
 import type {
   ListedOrder,
   ListOrdersQuery,
@@ -25,12 +26,18 @@ import { DescribeOrderLinesUseCase } from './describe-order-lines.use-case.js';
 
 const PAGE_SIZE = 20;
 const GROUPS: readonly string[] = ['awaiting', 'attention', 'paid', 'all'];
+const DELIVERY_STEPS: Readonly<Record<string, DeliveryStatus>> = {
+  pending: 'PENDING',
+  prepared: 'PREPARED',
+  delivered: 'DELIVERED',
+};
 
 // Lo que la validación saca de la consulta.
 interface Checked {
   readonly group: DeskGroup;
   readonly page: number;
   readonly search: DeskSearch | null;
+  readonly delivery: DeliveryStatus | null;
 }
 
 // La lista del personal (D10): valida, clasifica la búsqueda, lee la página y describe todas sus líneas
@@ -44,12 +51,13 @@ export class ListOrdersUseCase implements UseCase<ListOrdersQuery, ListOrdersRes
   ) {}
 
   async execute(query: ListOrdersQuery): Promise<ListOrdersResult> {
-    const { group, page, search } = this.validate(query);
+    const { group, page, search, delivery } = this.validate(query);
     const { onlyPaid } = query;
     const { rows, total } = await this.reader.list({
       group,
       onlyPaid,
       search,
+      delivery,
       page,
       pageSize: PAGE_SIZE,
     });
@@ -58,7 +66,7 @@ export class ListOrdersUseCase implements UseCase<ListOrdersQuery, ListOrdersRes
     return { items, total, page, pageSize: PAGE_SIZE, webHold };
   }
 
-  // Paso 1: el grupo, la página y la búsqueda; los campos inválidos salen juntos.
+  // Paso 1: el grupo, la página, la búsqueda y el paso de entrega; los campos inválidos salen juntos.
   private validate(query: ListOrdersQuery): Checked {
     const issues: FieldIssue[] = [];
     const group = query.group ?? (query.q === null ? 'awaiting' : 'all');
@@ -67,8 +75,9 @@ export class ListOrdersUseCase implements UseCase<ListOrdersQuery, ListOrdersRes
     if (page === null)
       issues.push({ field: 'page', message: 'La página debe ser un entero de 1 o más' });
     const search = parseSearch(query.q, issues);
+    const delivery = parseDelivery(query.delivery, issues);
     if (issues.length > 0) throw new FieldValidationError(issues);
-    return { group: group as DeskGroup, page: page as number, search };
+    return { group: group as DeskGroup, page: page as number, search, delivery };
   }
 
   // Paso 2: las líneas de toda la página, con una sola llamada a las descripciones.
@@ -89,6 +98,15 @@ function parsePage(raw: string): number | null {
   return Number.isSafeInteger(page) && page >= 1 ? page : null;
 }
 
+// Un paso de entrega que no existe sale como error del campo `delivery`; sin paso, nulo.
+function parseDelivery(raw: string | null, issues: FieldIssue[]): DeliveryStatus | null {
+  if (raw === null) return null;
+  const step = Object.hasOwn(DELIVERY_STEPS, raw) ? DELIVERY_STEPS[raw] : undefined;
+  if (step) return step;
+  issues.push({ field: 'delivery', message: 'El paso de entrega no existe' });
+  return null;
+}
+
 // Una búsqueda mal formada sale como error del campo `q`.
 function parseSearch(q: string | null, issues: FieldIssue[]): DeskSearch | null {
   if (q === null) return null;
@@ -103,11 +121,12 @@ function parseSearch(q: string | null, issues: FieldIssue[]): DeskSearch | null 
 
 function toListed(row: DeskRow, described: ReadonlyMap<string, DescribedLine>): ListedOrder {
   const { id, number, status, source, totalCents, deliveryMode, createdAt } = row;
-  const { expiresAt, attentionReason, paymentClaimedAt } = row;
+  const { expiresAt, attentionReason, paymentClaimedAt, paidAt, deliveryStatus } = row;
   const contact = {
     phone: row.customerPhone,
     name: row.customerName,
     recipientName: row.recipientName,
+    deliveryAddress: row.deliveryAddress,
   };
   const lines = row.lines.map((line) => ({
     ...line,
@@ -116,6 +135,6 @@ function toListed(row: DeskRow, described: ReadonlyMap<string, DescribedLine>): 
   return {
     ...{ id, number, code: OrderCode.fromNumber(number).toString(), status, source },
     ...{ totalCents, deliveryMode, createdAt, expiresAt, attentionReason, paymentClaimedAt },
-    ...{ contact, lines },
+    ...{ paidAt, deliveryStatus, contact, lines },
   };
 }

@@ -10,6 +10,8 @@ export class InMemoryOrdersStore {
   readonly carts = new Map<string, Cart>();
   // Eventos que el repositorio habría guardado en el outbox.
   readonly published: OrderEvent[] = [];
+  // La cuenta de cada pedido creado con una (`orders.account_id`).
+  readonly accounts = new Map<string, string>();
   // Pedido y huella de contenido de cada clave de idempotencia.
   readonly idempotency = new Map<string, { orderId: string; requestHash: string }>();
   private counter = 0;

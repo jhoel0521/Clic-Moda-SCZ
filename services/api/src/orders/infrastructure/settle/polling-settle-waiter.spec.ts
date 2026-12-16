@@ -24,6 +24,8 @@ function world(): SettleWorld {
     carts: new InMemoryCartsRepository(store),
     newCustomer: async () => randomUUID(),
     newVariant: async () => randomUUID(),
+    newAccount: async () => randomUUID(),
+    accountOf: async (orderId) => store.accounts.get(orderId) ?? null,
     eventsOf: async () => [],
     waiter: new PollingSettleWaiter(orders, clock, SETTINGS, sleep.sleep),
     clock,

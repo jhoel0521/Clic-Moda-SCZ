@@ -21,4 +21,6 @@ export interface ReservationSnapshot {
   expiresAt: Date | null;
   frozenUntil: Date | null;
   saleFailed: boolean;
+  // Hay un SELL pendiente en la cola: su venta sigue en camino.
+  salePending: boolean;
 }

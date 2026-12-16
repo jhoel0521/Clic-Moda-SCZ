@@ -151,7 +151,105 @@ function readCases(): void {
   });
 }
 
+function holdCasesA(): void {
+  it('un RESERVED con el pago anotado congela sus reservas ACTIVE, una vez', async () => {
+    const world = setup();
+    seed(world, 'RESERVED', ['ACTIVE', 'ACTIVE'], { paid: true });
+    world.reservations.set(ORDER_ID, [snap(resOf(1), 1, 'ACTIVE'), snap(resOf(2), 2, 'ACTIVE')]);
+    await world.useCase.execute(notice());
+    await world.useCase.execute(notice());
+
+    expect(world.reservations.freezes.map((call) => call.items)).toEqual([[resOf(1), resOf(2)]]);
+    const rows = await world.reservations.listByHolder(ORDER_ID);
+    expect(rows.map((row) => [row.status, row.frozenUntil])).toEqual([
+      ['FROZEN', null],
+      ['FROZEN', null],
+    ]);
+    expect((await stored(world)).status).toBe('RESERVED');
+  });
+}
+
+function holdCasesB(): void {
+  it('si el congelamiento devuelve false, el resultado es el mismo pedido y sin error', async () => {
+    const world = setup();
+    seed(world, 'RESERVED', ['ACTIVE'], { paid: true });
+    const overdue = new Date(BASE_TIME.getTime() - 1000);
+    world.reservations.set(ORDER_ID, [snap(resOf(1), 1, 'ACTIVE', { expiresAt: overdue })]);
+    const result = await world.useCase.execute(notice());
+
+    expect(world.reservations.freezes).toHaveLength(1);
+    expect(result?.order).toMatchObject({ status: 'RESERVED', attentionReason: null });
+    expect(result?.order.lines[0]?.reservationStatus).toBe('ACTIVE');
+  });
+}
+
+function holdCasesC(): void {
+  it('OL «Nothing to hold»: sin pago anotado, o con todo vendido, no congela nada', async () => {
+    const world = setup();
+    seed(world, 'RESERVED', ['ACTIVE']);
+    world.reservations.set(ORDER_ID, [snap(resOf(1), 1, 'ACTIVE')]);
+    await world.useCase.execute(notice());
+    seed(world, 'RESERVED', ['ACTIVE'], { paid: true });
+    world.reservations.set(ORDER_ID, [snap(resOf(1), 1, 'SOLD')]);
+    await world.useCase.execute(notice());
+
+    expect(world.reservations.freezes).toEqual([]);
+  });
+}
+
+function holdCases(): void {
+  holdCasesA();
+  holdCasesB();
+  holdCasesC();
+}
+
+function releaseCasesA(): void {
+  it('un pedido CANCELLED que retiene una reserva la libera pasado el plazo', async () => {
+    const world = setup();
+    seed(world, 'CANCELLED', ['ACTIVE']);
+    world.reservations.set(ORDER_ID, [snap(resOf(1), 1, 'FROZEN')]);
+    world.clock.advance(120_000);
+    await world.useCase.execute(notice());
+
+    const ref = { reservationId: resOf(1), variantId: 'variant-1', units: 1 };
+    expect(world.reservations.releases.map((call) => call.items)).toEqual([[ref]]);
+    expect(world.reservations.freezes).toEqual([]);
+  });
+}
+
+function releaseCasesB(): void {
+  it('OL «A just closed order is left alone»: antes del plazo no pide ninguna liberación', async () => {
+    const world = setup();
+    seed(world, 'EXPIRED', ['ACTIVE']);
+    world.reservations.set(ORDER_ID, [snap(resOf(1), 1, 'ACTIVE')]);
+    world.clock.advance(119_000);
+    await world.useCase.execute(notice());
+
+    expect(world.reservations.releases).toEqual([]);
+  });
+}
+
+function releaseCasesC(): void {
+  it('un pedido cerrado cuyas reservas ya cerraron no pide nada', async () => {
+    const world = setup();
+    seed(world, 'CANCELLED', ['RELEASED']);
+    world.reservations.set(ORDER_ID, [snap(resOf(1), 1, 'RELEASED')]);
+    world.clock.advance(600_000);
+    await world.useCase.execute(notice());
+
+    expect(world.reservations.releases).toEqual([]);
+  });
+}
+
+function releaseCases(): void {
+  releaseCasesA();
+  releaseCasesB();
+  releaseCasesC();
+}
+
 describe('ReconcileOrderUseCase', () => {
+  holdCases();
+  releaseCases();
   contentCases();
   attemptCases();
   lookupCases();

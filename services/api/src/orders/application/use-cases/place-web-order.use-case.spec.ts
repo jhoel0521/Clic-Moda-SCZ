@@ -227,6 +227,31 @@ function retryCases(): void {
   });
 }
 
+function accountCases(): void {
+  it('el accountId del comando web llega al repositorio y se guarda con el pedido', async () => {
+    const world = setup();
+    const sku = product(world, 'SAN-37');
+    const account = '5c1f8a3e-0000-4000-8000-000000000001';
+    const create = vi.spyOn(world.orders, 'create');
+
+    const { order } = await world.useCase.execute(command(one(sku), { accountId: account }));
+
+    expect(create.mock.calls[0]?.[1].account).toEqual({ id: account, pairLimit: 2 });
+    expect(world.store.accounts.get(order.id)).toBe(account);
+  });
+
+  it('sin accountId el pedido nace sin cuenta', async () => {
+    const world = setup();
+    const sku = product(world, 'SAN-37');
+    const create = vi.spyOn(world.orders, 'create');
+
+    const { order } = await world.useCase.execute(command(one(sku)));
+
+    expect(create.mock.calls[0]?.[1].account).toBeNull();
+    expect(world.store.accounts.has(order.id)).toBe(false);
+  });
+}
+
 describe('PlaceWebOrderUseCase', () => {
   nameCases();
   skuCases();
@@ -234,4 +259,5 @@ describe('PlaceWebOrderUseCase', () => {
   orderCases();
   creatorCases();
   retryCases();
+  accountCases();
 });

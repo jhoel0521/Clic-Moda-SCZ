@@ -6,9 +6,14 @@ const NOW = at(300);
 const TIMEOUT = 120;
 
 // Como el caso de uso: concilia con la lectura y después cancela.
-const cancel = (order: Order, snapshots: ReservationSnapshot[] = [], now = NOW) => {
+const cancel = (
+  order: Order,
+  snapshots: ReservationSnapshot[] = [],
+  now = NOW,
+  salesBlocked = false
+) => {
   order.reconcile(snapshots, now, now, TIMEOUT);
-  return order.cancel(snapshots, now);
+  return order.cancel(snapshots, now, salesBlocked);
 };
 
 const releasedIds = (event: Record<string, unknown>): string[] =>
@@ -41,12 +46,15 @@ function conflictCases(): void {
     expect([order.status, order.updatedAt, pulled(order)]).toEqual(['PAID', at(0), []]);
   });
 
-  it('OL «Cancel a confirming order»: CONFLICT con las reservas FROZEN', () => {
-    const order = orderIn('CONFIRMING', ['ACTIVE'], { paid: true });
+  it.each([false, true])(
+    'OL «Cancel a confirming order»: CONFLICT a los 10 s con las ventas bloqueadas = %s',
+    (blocked) => {
+      const order = orderIn('CONFIRMING', ['ACTIVE'], { paid: true });
 
-    expect(cancel(order, [snap('res-1', 1, 'FROZEN')])).toBe('CONFLICT');
-    expect([order.status, order.updatedAt, pulled(order)]).toEqual(['CONFIRMING', at(0), []]);
-  });
+      expect(cancel(order, [snap('res-1', 1, 'FROZEN')], at(10), blocked)).toBe('CONFLICT');
+      expect([order.status, order.updatedAt, pulled(order)]).toEqual(['CONFIRMING', at(0), []]);
+    }
+  );
 
   it('OL «Cancel a rejected order»: CONFLICT y nada cambia', () => {
     const order = orderIn('REJECTED', [{ status: 'REJECTED', rejectReason: 'INSUFFICIENT_STOCK' }]);
@@ -75,7 +83,9 @@ function paymentCases(): void {
     cancel(order, [snap('res-1', 1, 'ACTIVE')]);
 
     expect([order.status, order.attentionReason]).toEqual(['CANCELLED', 'CANCELLED_WITH_PAYMENT']);
-    expect(typesOf(pulled(order))).toEqual(['order.cancelled', 'order.attention_required']);
+    expect(typesOf(pulled(order))).toEqual([
+      ...['order.attention_required', 'order.cancelled', 'order.attention_required'],
+    ]);
   });
 }
 
@@ -143,6 +153,32 @@ function reconcileFirstCases(): void {
   });
 }
 
+const FAILED_SALE = [snap('res-1', 1, 'SOLD'), snap('res-2', 2, 'FROZEN', { saleFailed: true })];
+
+function heldCases(): void {
+  it('OL «Cancel a confirming order whose sale was not applied»: libera solo la línea 2', () => {
+    const order = orderIn('CONFIRMING', ['ACTIVE', 'ACTIVE'], { paid: true });
+
+    expect(cancel(order, FAILED_SALE, NOW, true)).toBe('DONE');
+    expect([order.status, order.attentionReason]).toEqual(['CANCELLED', 'CANCELLED_WITH_PAYMENT']);
+    const events = pulled(order);
+    expect(typesOf(events)).toEqual([
+      'order.attention_required',
+      'order.cancelled',
+      'order.attention_required',
+    ]);
+    expect(releasedIds(events[1])).toEqual(['res-2']);
+  });
+
+  it('OL «Cancel a confirming order without blocking its sales»: CONFLICT y sigue con su caso', () => {
+    const order = orderIn('CONFIRMING', ['ACTIVE', 'ACTIVE'], { paid: true });
+
+    expect(cancel(order, FAILED_SALE)).toBe('CONFLICT');
+    expect([order.status, order.attentionReason]).toEqual(['CONFIRMING', 'SALE_NOT_APPLIED']);
+    expect(typesOf(pulled(order))).toEqual(['order.attention_required']);
+  });
+}
+
 describe('Order.cancel', () => {
   twiceCases();
   conflictCases();
@@ -151,4 +187,5 @@ describe('Order.cancel', () => {
   claimedReasonCases();
   releaseCases();
   reconcileFirstCases();
+  heldCases();
 });

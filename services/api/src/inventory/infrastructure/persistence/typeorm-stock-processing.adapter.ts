@@ -20,7 +20,7 @@ import { parseExpireKey } from '../../domain/value-objects/expire-key.js';
 import type { ReservationStatus } from '../../domain/value-objects/reservation-values.js';
 import {
   isReservationCommandType,
-  RETRY_POLICY,
+  retryPolicyOf,
   type RejectReason,
 } from '../../domain/value-objects/command-values.js';
 import { NS_PROCESS } from '../../../shared/infrastructure/database/advisory-locks.js';
@@ -41,15 +41,16 @@ import { recordStockApplied, writeMovement } from './stock-writes.js';
 interface Candidate {
   id: string;
   variant_id: string;
+  type: string;
 }
 
 // El comando más antiguo de cada variante que ya le toque; los posteriores de esa variante esperan.
 const CANDIDATES = `
   WITH oldest AS (
-    SELECT DISTINCT ON (variant_id) id, variant_id, seq, available_at
+    SELECT DISTINCT ON (variant_id) id, variant_id, type, seq, available_at
     FROM stock_commands WHERE status = 'PENDING' ORDER BY variant_id, seq
   )
-  SELECT id, variant_id FROM oldest WHERE available_at <= $1 ORDER BY seq LIMIT 50`;
+  SELECT id, variant_id, type FROM oldest WHERE available_at <= $1 ORDER BY seq LIMIT 50`;
 
 // Se vuelve a comprobar dentro de la transacción: sigue PENDING, le toca y es el más antiguo de su variante.
 const CLAIM = `
@@ -105,7 +106,7 @@ export class TypeOrmStockProcessingAdapter implements StockCommandProcessingPort
       );
     } catch (error) {
       if (attempt.count === 0) throw error; // falló antes de contar el intento: no es del comando
-      return this.failed(candidate.id, attempt.count, now);
+      return this.failed(candidate, attempt.count, now);
     }
   }
 
@@ -256,9 +257,15 @@ export class TypeOrmStockProcessingAdapter implements StockCommandProcessingPort
   }
 
   // Fallo transitorio: reprograma con espera creciente; al agotar los intentos, `exhaust`.
-  private async failed(id: string, attempts: number, now: Date): Promise<ProcessedCommand> {
-    if (attempts >= RETRY_POLICY.maxAttempts) return this.exhaust(id, now);
-    await this.scheduleRetry(id, new Date(now.getTime() + RETRY_POLICY.backoffMs(attempts)));
+  private async failed(
+    candidate: Candidate,
+    attempts: number,
+    now: Date
+  ): Promise<ProcessedCommand> {
+    const { id } = candidate;
+    const policy = retryPolicyOf(candidate.type);
+    if (attempts >= policy.maxAttempts) return this.exhaust(id, now);
+    await this.scheduleRetry(id, new Date(now.getTime() + policy.backoffMs(attempts)));
     return { ...toProcessed(await this.reread(this.dataSource.manager, id)), outcome: 'RETRY' };
   }
 

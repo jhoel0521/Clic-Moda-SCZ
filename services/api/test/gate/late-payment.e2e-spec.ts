@@ -69,6 +69,9 @@ async function freePair(): Promise<void> {
     ...reserved,
     attention_reason: 'PAYMENT_TO_CONFIRM',
   });
+  const [fresh] = await reservationsOf(app, orderId);
+  const status = 'SELECT status FROM stock_reservations WHERE id = $1';
+  expect((await db().query(status, [fresh]))[0].status).toBe('FROZEN');
   const reservedEvents = await payloadsOf(orderId, 'order.reserved');
   expect(reservedEvents.filter((event) => event.attempt === 2)).toHaveLength(1);
   const attention = await payloadsOf(orderId, 'order.attention_required');
@@ -92,7 +95,7 @@ async function notCapped(): Promise<void> {
   const [fresh] = await reservationsOf(app, lateId);
   const state = 'SELECT status FROM stock_reservations WHERE id = $1';
   expect(fresh).not.toBe(oldReservation);
-  expect((await db().query(state, [fresh]))[0].status).toBe('ACTIVE');
+  expect((await db().query(state, [fresh]))[0].status).toBe('FROZEN');
   const held =
     "SELECT sum(units)::int AS n FROM order_lines l JOIN orders o ON o.id = l.order_id WHERE o.status = 'RESERVED'";
   expect((await db().query(held))[0].n).toBe(3);

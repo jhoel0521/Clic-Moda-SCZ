@@ -10,7 +10,7 @@ import {
 import { isOrderId } from './reconcile-order.use-case.js';
 
 // El contacto de un pedido (D7 «Resultados sin datos personales»): el teléfono y el nombre de la
-// clienta, del registro de clientas, y el nombre de quien recibe, del pedido. Los demás casos de uso
+// clienta, del registro de clientas, y el nombre de quien recibe y la dirección de entrega, del pedido. Los demás casos de uso
 // no los devuelven; el controlador del personal los suma a la respuesta.
 @Injectable()
 export class GetOrderContactUseCase implements UseCase<string, OrderContact> {
@@ -28,6 +28,7 @@ export class GetOrderContactUseCase implements UseCase<string, OrderContact> {
     // `orders.customer_id` tiene clave foránea: una clienta ausente es un fallo, no un 404.
     if (!customer) throw new Error(`La clienta ${order.customerId} del pedido no existe`);
     const { phone: customerPhone, name: customerName } = customer;
-    return { customerPhone, customerName, recipientName: order.recipientName };
+    const { recipientName, deliveryAddress } = order;
+    return { customerPhone, customerName, recipientName, deliveryAddress };
   }
 }

@@ -1,3 +1,4 @@
+import { collectionHoldCases } from './collection-hold-reservations.contract.js';
 import { ReservationCommand } from '../domain/entities/reservation-command.entity.js';
 import {
   StockReservation,
@@ -49,10 +50,10 @@ const statusOf = async (world: ReservationsWorld, id: string) =>
   (await world.rowOf(id))?.status ?? null;
 
 const freeze = (world: ReservationsWorld, ids: string[], now: Date = NOW) =>
-  world.reservations.freezeAll(HOLDER, ids, now, 900);
+  world.reservations.freezeAll(HOLDER, ids, now);
 
 function freezeHoldCases(make: Factory): void {
-  it('dos reservas ACTIVE quedan FROZEN con el mismo plazo, 900 s después', async () => {
+  it('dos reservas ACTIVE quedan FROZEN sin plazo', async () => {
     const world = await make();
     const variantId = await world.newVariant();
     const [a, b] = [reservation(variantId), reservation(variantId)];
@@ -60,20 +61,23 @@ function freezeHoldCases(make: Factory): void {
 
     expect(await freeze(world, [a.id.value, b.id.value])).toBe(true);
     const rows = [await world.rowOf(a.id.value), await world.rowOf(b.id.value)];
-    expect(rows.map((row) => [row?.status, row?.frozenUntil?.getTime()])).toEqual([
-      ['FROZEN', at(900).getTime()],
-      ['FROZEN', at(900).getTime()],
+    expect(rows.map((row) => [row?.status, row?.frozenUntil])).toEqual([
+      ['FROZEN', null],
+      ['FROZEN', null],
     ]);
   });
 
-  it('congelar otra vez conserva el plazo', async () => {
+  it('congelar otra vez, aunque pasen 7 días, da true y la deja sin plazo', async () => {
     const world = await make();
     const a = reservation(await world.newVariant());
     await world.seed(a);
     await freeze(world, [a.id.value]);
 
-    expect(await freeze(world, [a.id.value], at(60))).toBe(true);
-    expect((await world.rowOf(a.id.value))?.frozenUntil?.getTime()).toBe(at(900).getTime());
+    expect(await freeze(world, [a.id.value], at(7 * 86400))).toBe(true);
+    expect([
+      (await world.rowOf(a.id.value))?.status,
+      (await world.rowOf(a.id.value))?.frozenUntil,
+    ]).toEqual(['FROZEN', null]);
   });
 }
 
@@ -91,12 +95,14 @@ function freezeOverdueCases(make: Factory): void {
     ]);
   });
 
-  it('una FROZEN con el plazo pasado: false', async () => {
+  it('una FROZEN sin plazo y una de antes con el plazo pasado: true', async () => {
     const world = await make();
-    const a = reservation(await world.newVariant(), { status: 'FROZEN', frozenUntil: NOW });
-    await world.seed(a);
+    const variantId = await world.newVariant();
+    const held = reservation(variantId, { status: 'FROZEN', frozenUntil: null });
+    const old = reservation(variantId, { status: 'FROZEN', frozenUntil: NOW });
+    await seedAll(world, [held, old]);
 
-    expect(await freeze(world, [a.id.value])).toBe(false);
+    expect(await freeze(world, [held.id.value, old.id.value], at(7 * 86400))).toBe(true);
   });
 }
 
@@ -195,7 +201,7 @@ async function seedHolder(world: ReservationsWorld, variantId: VariantId) {
     ...{ expiresAt: null, createdAt: at(1), resolvedAt: at(1) },
   });
   const failed = reservation(variantId, {
-    ...{ lineNo: 2, status: 'FROZEN', frozenUntil: at(900), saleFailed: true },
+    ...{ lineNo: 2, status: 'FROZEN', frozenUntil: null, saleFailed: true },
   });
   const target = { variantId, units: 1, holderRef: HolderRef.of(HOLDER), lineNo: 3 };
   const reserve = ReservationCommand.reserve(
@@ -208,7 +214,7 @@ async function seedHolder(world: ReservationsWorld, variantId: VariantId) {
   return [sold, rejected, failed];
 }
 
-function holderCases(make: Factory): void {
+function holderCasesA(make: Factory): void {
   it('lee por titular con línea, estado, motivo, vencimientos y venta fallida', async () => {
     const world = await make();
     const seeded = await seedHolder(world, await world.newVariant());
@@ -217,10 +223,33 @@ function holderCases(make: Factory): void {
       seeded.map((row) => ({
         ...{ reservationId: row.id.value, lineNo: row.lineNo, status: row.status },
         ...{ rejectReason: row.rejectReason, expiresAt: row.expiresAt },
-        ...{ frozenUntil: row.frozenUntil, saleFailed: row.saleFailed },
+        ...{ frozenUntil: row.frozenUntil, saleFailed: row.saleFailed, salePending: false },
       }))
     );
   });
+}
+
+function holderCasesB(make: Factory): void {
+  it('salePending es true con un SELL PENDING de la reserva y false una vez resuelto', async () => {
+    const world = await make();
+    const frozen = reservation(await world.newVariant(), { status: 'FROZEN', frozenUntil: null });
+    await world.seed(frozen);
+    const target = { reservationId: frozen.id, variantId: frozen.variantId, units: 1 };
+    const sell = ReservationCommand.sell({ ...target, orderNumber: '7', confirmedBy: 'u-1' }, NOW);
+    await world.commands.enqueueAll([sell]);
+    const pending = await world.reservations.findByHolder(HOLDER);
+    await world.rejectCommand(`SELL:${frozen.id.value}`, 'PROCESSING_FAILED', NOW);
+
+    expect(pending.map((row) => row.salePending)).toEqual([true]);
+    expect((await world.reservations.findByHolder(HOLDER)).map((r) => r.salePending)).toEqual([
+      false,
+    ]);
+  });
+}
+
+function holderCases(make: Factory): void {
+  holderCasesA(make);
+  holderCasesB(make);
 }
 
 // Vencidas: `count` reservas ACTIVE que vencieron hace 1, 2, ... segundos, sembradas de la más nueva a
@@ -262,15 +291,14 @@ function dueOrderCases(make: Factory): void {
 }
 
 function dueRowCases(make: Factory): void {
-  it('una FROZEN vence por frozen_until', async () => {
+  it('una FROZEN no vence nunca: findDue a los 7 días no la trae', async () => {
     const world = await make();
     const frozen = reservation(await world.newVariant(), {
-      ...{ status: 'FROZEN', expiresAt: at(1800), frozenUntil: at(-5) },
+      ...{ status: 'FROZEN', expiresAt: at(1800), frozenUntil: null },
     });
     await world.seed(frozen);
 
-    const [due] = await world.reservations.findDue(NOW, 100);
-    expect([due?.reservationId, due?.dueAt.getTime()]).toEqual([frozen.id.value, at(-5).getTime()]);
+    expect(await dueIds(world, at(7 * 86400))).toEqual([]);
   });
 
   it('devuelve la reserva con su variante, unidades y generation = expire_attempts', async () => {
@@ -336,14 +364,14 @@ function overdueCases(make: Factory): void {
     expect(await world.reservations.overdueCount(NOW)).toBe(1);
   });
 
-  it('una FROZEN con frozen_until hace 60 s cuenta', async () => {
+  it('una FROZEN retenida no cuenta como vencida, aunque pasen 7 días', async () => {
     const world = await make();
     const frozen = reservation(await world.newVariant(), {
-      ...{ status: 'FROZEN', expiresAt: at(1800), frozenUntil: at(-60) },
+      ...{ status: 'FROZEN', expiresAt: at(-60), frozenUntil: null },
     });
     await world.seed(frozen);
 
-    expect(await world.reservations.overdueCount(NOW)).toBe(1);
+    expect(await world.reservations.overdueCount(at(7 * 86400))).toBe(0);
   });
 }
 
@@ -368,5 +396,6 @@ export function stockReservationsRepositoryContract(label: string, make: Factory
     dueCases(make);
     overdueCases(make);
     overdueReleaseCases(make);
+    collectionHoldCases(make);
   });
 }

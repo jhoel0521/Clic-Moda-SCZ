@@ -2,6 +2,7 @@ import type { DeskRowLine } from '../../domain/order-desk.reader.port.js';
 import type {
   AttentionReason,
   DeliveryMode,
+  DeliveryStatus,
   OrderSource,
   OrderStatus,
 } from '../../domain/value-objects/order-values.js';
@@ -12,6 +13,8 @@ import type { DescribedLine } from './order.dtos.js';
 export interface ListOrdersQuery {
   readonly group: string | null;
   readonly q: string | null;
+  // `pending`, `prepared` o `delivered`: solo pedidos `PAID` en ese paso de entrega (D5).
+  readonly delivery: string | null;
   readonly page: string | null;
   // Despacho: solo ve pedidos `PAID` y no recibe `webHold`.
   readonly onlyPaid: boolean;
@@ -22,6 +25,8 @@ export interface ListedContact {
   readonly phone: string;
   readonly name: string | null;
   readonly recipientName: string | null;
+  // Un dato personal del personal: solo en las rutas del personal.
+  readonly deliveryAddress: string | null;
 }
 
 export interface ListedOrder {
@@ -36,6 +41,8 @@ export interface ListedOrder {
   readonly expiresAt: Date | null;
   readonly attentionReason: AttentionReason | null;
   readonly paymentClaimedAt: Date | null;
+  readonly paidAt: Date | null;
+  readonly deliveryStatus: DeliveryStatus;
   readonly contact: ListedContact;
   readonly lines: readonly (DeskRowLine & DescribedLine)[];
 }

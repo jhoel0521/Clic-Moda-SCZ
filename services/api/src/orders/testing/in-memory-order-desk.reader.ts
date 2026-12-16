@@ -15,6 +15,8 @@ const WEB_HOLD = new Set(['RESERVING', 'RESERVED']);
 interface SeededOrder {
   row: DeskRow;
   productNames: string[];
+  // La hora de la entrega, que la fila no lleva pero el orden de «entregados» usa.
+  deliveredAt: Date | null;
 }
 
 // Fake del puerto: la prueba siembra cada pedido con `seed`; `number` crece desde 1 si no llega.
@@ -26,15 +28,16 @@ export class InMemoryOrderDeskReader implements OrderDeskReader {
     const number = input.number ?? this.counter + 1;
     this.counter = Math.max(this.counter, number);
     const row = rowOf(input, number);
-    this.orders.push({ row, productNames: input.lines.map((line) => line.productName) });
+    const productNames = input.lines.map((line) => line.productName);
+    this.orders.push({ row, productNames, deliveredAt: deliveredAtOf(input) });
     return { id: row.id, number };
   }
 
   async list(filter: DeskFilter): Promise<{ rows: DeskRow[]; total: number }> {
     const matching = this.orders
-      .filter((order) => matchesGroup(order.row, filter) && matchesSearch(order, filter.search))
-      .map((order) => order.row)
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.number - a.number);
+      .filter((order) => matchesScope(order.row, filter) && matchesSearch(order, filter.search))
+      .sort(orderFor(filter))
+      .map((order) => order.row);
     const start = (filter.page - 1) * filter.pageSize;
     const rows = matching.slice(start, start + filter.pageSize);
     return { rows: rows.map((row) => ({ ...row, lines: [...row.lines] })), total: matching.length };
@@ -55,6 +58,29 @@ function earliestExpiry(lines: DeskLineSpec[]): Date | null {
     line.reservation?.status === 'ACTIVE' ? [line.reservation.expiresAt.getTime()] : []
   );
   return active.length > 0 ? new Date(Math.min(...active)) : null;
+}
+
+// La hora de la entrega de un pedido sembrado como entregado; nula en los demás pasos.
+function deliveredAtOf(input: DeskOrderSpec): Date | null {
+  if (input.deliveryStatus !== 'DELIVERED') return null;
+  return input.deliveredAt ?? input.paidAt ?? input.createdAt;
+}
+
+const compare = (a: number, b: number): number => (a === b ? 0 : a < b ? -1 : 1);
+
+// El orden de la lista: el de siempre, o el del paso de entrega pedido (D5). Un pedido sin la hora que
+// ordena va al final, como `NULLS LAST` en la base.
+function orderFor(filter: DeskFilter): (a: SeededOrder, b: SeededOrder) => number {
+  if (filter.delivery === 'DELIVERED') {
+    const time = (o: SeededOrder) => o.deliveredAt?.getTime() ?? -Infinity;
+    return (a, b) => compare(time(b), time(a)) || b.row.number - a.row.number;
+  }
+  if (filter.delivery) {
+    const time = (o: SeededOrder) => o.row.paidAt?.getTime() ?? Infinity;
+    return (a, b) => compare(time(a), time(b)) || a.row.number - b.row.number;
+  }
+  const created = (o: SeededOrder) => o.row.createdAt.getTime();
+  return (a, b) => compare(created(b), created(a)) || b.row.number - a.row.number;
 }
 
 function linesOf(input: DeskOrderSpec): DeskRowLine[] {
@@ -81,6 +107,9 @@ function rowOf(input: DeskOrderSpec, number: number): DeskRow {
     expiresAt: earliestExpiry(input.lines),
     attentionReason: input.attentionReason ?? null,
     paymentClaimedAt: input.paymentClaimedAt ?? null,
+    paidAt: input.paidAt ?? null,
+    deliveryStatus: input.deliveryStatus ?? 'PENDING',
+    deliveryAddress: input.deliveryAddress ?? null,
     customerPhone: input.customer.phone,
     customerName: input.customer.name,
     recipientName: input.recipientName,
@@ -100,7 +129,9 @@ function matchesSearch(order: SeededOrder, search: DeskSearch | null): boolean {
   return haystack.some((value) => value?.toLowerCase().includes(needle));
 }
 
-function matchesGroup(row: DeskRow, filter: DeskFilter): boolean {
+// El paso de entrega manda sobre el grupo; sin él, el grupo y `onlyPaid` de siempre.
+function matchesScope(row: DeskRow, filter: DeskFilter): boolean {
+  if (filter.delivery) return row.status === 'PAID' && row.deliveryStatus === filter.delivery;
   if (filter.onlyPaid) return row.status === 'PAID';
   if (filter.group === 'awaiting') return AWAITING.has(row.status);
   if (filter.group === 'attention') return row.attentionReason !== null;

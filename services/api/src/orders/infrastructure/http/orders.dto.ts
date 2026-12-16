@@ -20,14 +20,26 @@ export const createOrderSchema = z.object({
 });
 export type CreateOrderDto = z.infer<typeof createOrderSchema>;
 
+// Confirmar: cuerpo opcional con el estado que la persona vio; su valor lo valida el caso de uso (422).
+export const confirmPaymentSchema = z.object({ expectedStatus: z.string().nullish() }).optional();
+export type ConfirmPaymentDto = z.infer<typeof confirmPaymentSchema>;
+
 // La lista del personal: solo la forma (textos opcionales); grupo, página y búsqueda los valida el
 // caso de uso con 422 en su campo (D10).
 export const listOrdersQuerySchema = z.object({
   group: z.string().optional(),
   q: z.string().optional(),
+  delivery: z.string().optional(),
   page: z.string().optional(),
 });
 export type ListOrdersQueryDto = z.infer<typeof listOrdersQuerySchema>;
+
+// Cambiar la entrega: solo la forma (D4). La modalidad y la dirección las valida el caso de uso con 422.
+export const setDeliverySchema = z.object({
+  deliveryMode: z.string().nullish(),
+  address: z.string().nullish(),
+});
+export type SetDeliveryDto = z.infer<typeof setDeliverySchema>;
 
 // Arma el comando de un pedido del personal (D7 «HTTP»): origen `STAFF` y `createdBy` la persona.
 export function toPlaceOrderCommand(

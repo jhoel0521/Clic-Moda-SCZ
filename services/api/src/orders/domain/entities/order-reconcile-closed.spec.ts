@@ -111,22 +111,19 @@ function expiredSaleCases(): void {
 }
 
 function saleAfterFailureCases(): void {
-  it('OL «Sale that arrives after the sale failure»: SALE_NOT_APPLIED y después SALE_AFTER_CLOSE', () => {
+  it('OL «Sale that arrives after the sale failure»: sigue CONFIRMING con SALE_NOT_APPLIED', () => {
     const order = orderIn('CONFIRMING', ['ACTIVE', 'ACTIVE'], { paid: true });
     const failed = snap('res-2', 2, 'FROZEN', { saleFailed: true });
     reconcile(order, [snap('res-1', 1, 'FROZEN'), failed]);
     reconcile(order, [snap('res-1', 1, 'SOLD'), failed], at(302));
 
     expect([order.status, order.lines[0].status, order.attentionReason]).toEqual([
-      'EXPIRED',
+      'CONFIRMING',
       'SOLD',
-      'SALE_AFTER_CLOSE',
+      'SALE_NOT_APPLIED',
     ]);
     const attention = pulled(order).filter((event) => event.type === 'order.attention_required');
-    expect(attention.map((event) => event.reason)).toEqual([
-      'SALE_NOT_APPLIED',
-      'SALE_AFTER_CLOSE',
-    ]);
+    expect(attention.map((event) => event.reason)).toEqual(['SALE_NOT_APPLIED']);
   });
 }
 
@@ -165,7 +162,9 @@ function noticeCases(): void {
 
   it('OL «Notice of a previous attempt» (dominio): la reserva del intento 1 no cambia nada', () => {
     const line = { status: 'ACTIVE' as const, reservationId: 'res-1b' };
-    const order = orderIn('RESERVED', [line], { paid: true, attempt: 2 });
+    const order = orderIn('RESERVED', [line], {
+      ...{ paid: true, attempt: 2, attentionReason: 'PAYMENT_TO_CONFIRM' as const },
+    });
     reconcile(order, [snap('res-1', 1, 'EXPIRED'), snap('res-1b', 1, 'ACTIVE')]);
 
     expect([order.status, order.statusSince, pulled(order)]).toEqual(['RESERVED', at(0), []]);

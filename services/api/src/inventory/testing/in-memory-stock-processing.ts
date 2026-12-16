@@ -25,7 +25,7 @@ import {
 import type { ReservationDecision, ReservationState } from '../domain/reservation-policy.js';
 import type { RejectReason } from '../domain/value-objects/command-values.js';
 import { StockMovement } from '../domain/entities/stock-movement.entity.js';
-import { RETRY_POLICY } from '../domain/value-objects/command-values.js';
+import { retryPolicyOf } from '../domain/value-objects/command-values.js';
 import { parseExpireKey } from '../domain/value-objects/expire-key.js';
 import { MovementId } from '../domain/value-objects/ids.vo.js';
 import { ReorderLevel } from '../domain/value-objects/stock-values.vo.js';
@@ -96,7 +96,7 @@ function holderOf(command: ReservationCommand, row: StockReservation | null = nu
 export class InMemoryStockProcessing implements StockCommandProcessingPort {
   constructor(
     private readonly store: InMemoryStockStore = new InMemoryStockStore(),
-    private readonly settings: ReservationSettings = { ttlSeconds: 1800, confirmHoldSeconds: 900 }
+    private readonly settings: ReservationSettings = { ttlSeconds: 1800 }
   ) {}
 
   async processNext(deciders: ProcessingDeciders, now: Date): Promise<ProcessedCommand | null> {
@@ -274,8 +274,9 @@ export class InMemoryStockProcessing implements StockCommandProcessingPort {
   }
 
   private failed(command: Queued, now: Date): ProcessedCommand {
-    if (command.attempts >= RETRY_POLICY.maxAttempts) return this.exhaust(command, now);
-    const retryAt = new Date(now.getTime() + RETRY_POLICY.backoffMs(command.attempts));
+    const policy = retryPolicyOf(command.type);
+    if (command.attempts >= policy.maxAttempts) return this.exhaust(command, now);
+    const retryAt = new Date(now.getTime() + policy.backoffMs(command.attempts));
     command.scheduleRetry(command.attempts, retryAt);
     return this.unresolved(command, 'RETRY');
   }

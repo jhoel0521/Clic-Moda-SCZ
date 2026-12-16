@@ -2,6 +2,7 @@ import type { DeskSearch } from './desk-query.js';
 import type {
   AttentionReason,
   DeliveryMode,
+  DeliveryStatus,
   LineStatus,
   OrderSource,
   OrderStatus,
@@ -15,6 +16,8 @@ export interface DeskFilter {
   // Despacho: el grupo se ignora y el único filtro de estado es `PAID`.
   onlyPaid: boolean;
   search: DeskSearch | null;
+  // Un paso de entrega: solo pedidos `PAID` en ese paso, y el grupo se ignora (D5).
+  delivery: DeliveryStatus | null;
   // Desde 1.
   page: number;
   pageSize: number;
@@ -42,6 +45,10 @@ export interface DeskRow {
   expiresAt: Date | null;
   attentionReason: AttentionReason | null;
   paymentClaimedAt: Date | null;
+  paidAt: Date | null;
+  deliveryStatus: DeliveryStatus;
+  // Dato personal del personal: nunca sale en una vista pública.
+  deliveryAddress: string | null;
   customerPhone: string;
   customerName: string | null;
   recipientName: string | null;
@@ -51,6 +58,8 @@ export interface DeskRow {
 // Lectura de solo lectura de los pedidos para el personal. Lo implementa `SqlOrderDeskReader`.
 export interface OrderDeskReader {
   // Del más nuevo al más viejo (`createdAt` y después `number`, descendentes), con el total sin paginar.
+  // Con `delivery`: `PENDING` y `PREPARED` del pago más antiguo al más nuevo, `DELIVERED` de la entrega
+  // más nueva a la más antigua; el desempate es `number` en el mismo sentido.
   list(filter: DeskFilter): Promise<{ rows: DeskRow[]; total: number }>;
   // Los pares y los pedidos `WEB` en `RESERVING` o `RESERVED`.
   webHold(): Promise<{ pairs: number; orders: number }>;

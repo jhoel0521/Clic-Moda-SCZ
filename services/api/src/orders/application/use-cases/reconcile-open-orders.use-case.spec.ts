@@ -94,19 +94,25 @@ function lostNoticeCases(): void {
   });
 }
 
-function waitingCases(): void {
+function waitingCasesA(): void {
   it('OL «Confirming with live reservations waits»: sigue CONFIRMING sin mover statusSince', async () => {
     const world = setup();
     const id = seed(world, 'CONFIRMING', ['ACTIVE'], { paid: true });
     world.reservations.set(id, [snap(reservationOf(id), 1, 'FROZEN', { frozenUntil: at(900) })]);
-    world.clock.advance(300_000);
+    world.clock.advance(100_000);
     await world.useCase.execute(null);
 
     const after = await stored(world, id);
-    expect([after.status, after.statusSince]).toEqual(['CONFIRMING', BASE_TIME]);
+    expect([after.status, after.statusSince, after.attentionReason]).toEqual([
+      'CONFIRMING',
+      BASE_TIME,
+      null,
+    ]);
     expect(world.store.published).toEqual([]);
   });
+}
 
+function waitingCasesB(): void {
   it('OL «Closed orders are not walked»: no lee los titulares de los cerrados', async () => {
     const world = setup();
     const ids = (['EXPIRED', 'CANCELLED', 'REJECTED'] as const).map((status) => {
@@ -120,6 +126,36 @@ function waitingCases(): void {
     expect(result).toMatchObject({ reconciled: 0, lastId: null });
     expect(await statusesOf(world, ids)).toEqual(['EXPIRED', 'CANCELLED', 'REJECTED']);
     expect(world.store.published).toEqual([]);
+  });
+}
+
+function waitingCases(): void {
+  waitingCasesA();
+  waitingCasesB();
+}
+
+function heldCases(): void {
+  it('OL «A closed order with a held line is walked»: lee las reservas del CANCELLED', async () => {
+    const world = setup();
+    const id = seed(world, 'CANCELLED', ['ACTIVE']);
+    world.reservations.set(id, [snap(reservationOf(id), 1, 'FROZEN')]);
+    await world.useCase.execute(null);
+
+    expect(world.reservations.reads).toEqual([id]);
+  });
+
+  it('un CONFIRMING con SALE_NOT_APPLIED sigue en la lista y no cambia en la segunda pasada', async () => {
+    const world = setup();
+    const id = seed(world, 'CONFIRMING', ['ACTIVE'], { paid: true });
+    world.reservations.set(id, [snap(reservationOf(id), 1, 'FROZEN', { saleFailed: true })]);
+    await world.useCase.execute(null);
+    const first = await stored(world, id);
+    await world.useCase.execute(null);
+
+    const second = await stored(world, id);
+    expect([first.status, first.attentionReason]).toEqual(['CONFIRMING', 'SALE_NOT_APPLIED']);
+    expect(second).toEqual(first);
+    expect(typesOf(world.store.published)).toEqual(['order.attention_required']);
   });
 }
 
@@ -190,6 +226,7 @@ function readErrorCases(): void {
 describe('ReconcileOpenOrdersUseCase', () => {
   lostNoticeCases();
   waitingCases();
+  heldCases();
   evenCases();
   errorCases();
   readErrorCases();

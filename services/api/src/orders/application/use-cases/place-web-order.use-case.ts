@@ -6,6 +6,7 @@ import {
 } from '../../../shared/domain/errors/domain.error.js';
 import type { PlaceOrderResult } from '../dtos/order.dtos.js';
 import type { PlaceWebOrderCommand, PlaceWebOrderResult } from '../dtos/web-order.dtos.js';
+import { cleanText } from '../../domain/value-objects/clean-text.js';
 import { CATALOG_PRICING, type CatalogPricingPort } from '../ports/catalog-pricing.port.js';
 import { toPublicOrder } from '../support/public-order.js';
 import { DescribeOrderLinesUseCase } from './describe-order-lines.use-case.js';
@@ -13,9 +14,6 @@ import { PlaceOrderUseCase } from './place-order.use-case.js';
 
 const NAME_MAX_LENGTH = 80;
 const NAME_MESSAGE = 'Escribe tu nombre (hasta 80 caracteres)';
-// Los caracteres de control salvo los saltos de línea, y los que invierten la dirección del texto.
-const CONTROL = /(?![\n\r])\p{Cc}/gu;
-const DIRECTION = /[‎‏‪-‮⁦-⁩]/gu;
 const LINE_FIELD = /^lines\[(\d+)\]\.variantId$/;
 
 // Crea un pedido desde la tienda (D3): limpia el nombre, resuelve los SKU y delega en el pedido del
@@ -39,12 +37,7 @@ export class PlaceWebOrderUseCase implements UseCase<PlaceWebOrderCommand, Place
 
   // Paso 1: el nombre limpio, de 1 a 80 caracteres.
   private cleanName(raw: string | null): string {
-    const name = (raw ?? '')
-      .replace(CONTROL, '')
-      .replace(DIRECTION, '')
-      .replace(/[\n\r]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
+    const name = cleanText(raw ?? '');
     if (name.length === 0 || name.length > NAME_MAX_LENGTH) {
       throw new FieldValidationError([{ field: 'customer.name', message: NAME_MESSAGE }]);
     }
@@ -81,6 +74,7 @@ export class PlaceWebOrderUseCase implements UseCase<PlaceWebOrderCommand, Place
       ...{ source: 'WEB', cartCode: null, lines, deliveryMode: command.deliveryMode },
       ...{ customer: { phone: command.customer.phone, name }, recipientName: name },
       ...{ ref: command.ref, idempotencyKey: command.idempotencyKey, createdBy: null },
+      accountId: command.accountId ?? null,
     });
   }
 

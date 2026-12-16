@@ -128,12 +128,14 @@ export async function insertReservation(
   const r = reservation.snapshot;
   await db.query(
     `INSERT INTO stock_reservations (id, variant_id, holder_ref, line_no, units, status, reject_reason,
-       sale_failed, expire_attempts, expire_retry_at, expires_at, frozen_until, resolved_at, created_at, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+       sale_failed, expire_attempts, expire_retry_at, expires_at, frozen_until, resolved_at, created_at, updated_at,
+       held_since, attachment_extended_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
     [
       ...[r.id.value, r.variantId.value, r.holderRef?.value ?? null, r.lineNo, r.units, r.status],
       ...[r.rejectReason, r.saleFailed, r.expireAttempts, r.expireRetryAt, r.expiresAt],
       ...[r.frozenUntil, r.resolvedAt, r.createdAt, r.updatedAt],
+      ...[r.heldSince ?? null, r.attachmentExtendedAt ?? null],
     ]
   );
 }

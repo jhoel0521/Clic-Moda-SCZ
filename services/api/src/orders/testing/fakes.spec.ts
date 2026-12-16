@@ -26,8 +26,10 @@ function reservationsWorld(): ReservationsWorld {
   const fake = new FakeOrderReservations(new FakeClock());
   return {
     port: fake,
-    holdSeconds: 900,
     seed: async (holderRef, reservations) => fake.set(holderRef, reservations),
+    refOf: async (reservationId) => ({ reservationId, variantId: 'variante-1', units: 1 }),
+    enqueueSale: async (reservationId) => fake.enqueueSale(reservationId),
+    releasesOf: async (reservationId) => fake.releasesOf(reservationId),
   };
 }
 
@@ -56,6 +58,8 @@ function settleWorld(): SettleWorld {
     carts: new InMemoryCartsRepository(store),
     newCustomer: async () => randomUUID(),
     newVariant: async () => randomUUID(),
+    newAccount: async () => randomUUID(),
+    accountOf: async (orderId) => store.accounts.get(orderId) ?? null,
     eventsOf: async () => [],
     waiter: new ImmediateSettleWaiter(orders),
     clock,
@@ -88,6 +92,33 @@ lineDescriptionsContract('fake en memoria', descriptionsWorld);
 settleWaiterContract('fake en memoria', settleWorld);
 
 describe('FakeOrderReservations', () => {
+  it('registra cada congelamiento, bloqueo y liberación', async () => {
+    const fake = new FakeOrderReservations(new FakeClock());
+    const ref = { reservationId: 'res-1', variantId: 'variante-1', units: 1 };
+    fake.set('pedido-a', [snap('res-1', 1, 'ACTIVE')]);
+
+    await fake.freezeAll('pedido-a', ['res-1'], new Date(0));
+    await fake.blockSales('pedido-a', [ref], new Date(1));
+    await fake.releaseAll('pedido-a', [ref], new Date(2));
+
+    expect(fake.freezes.map((call) => [call.holderRef, call.items])).toEqual([
+      ['pedido-a', ['res-1']],
+    ]);
+    expect(fake.blocks.map((call) => call.items)).toEqual([[ref]]);
+    expect(fake.releases.map((call) => call.items)).toEqual([[ref]]);
+  });
+});
+
+describe('FakeOrderReservations: venta pendiente', () => {
+  it('pendingSale marca la reserva y su lectura trae salePending', async () => {
+    const fake = new FakeOrderReservations(new FakeClock());
+    fake.set('pedido-a', [snap('res-1', 1, 'FROZEN')]);
+
+    fake.pendingSale('res-1');
+
+    expect((await fake.listByHolder('pedido-a')).map((row) => row.salePending)).toEqual([true]);
+  });
+
   it('reads registra cada lectura', async () => {
     const fake = new FakeOrderReservations(new FakeClock());
     fake.set('pedido-a', [snap('res-1', 1, 'ACTIVE')]);

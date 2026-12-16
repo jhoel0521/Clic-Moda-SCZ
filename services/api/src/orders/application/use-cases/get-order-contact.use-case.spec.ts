@@ -25,9 +25,22 @@ describe('GetOrderContactUseCase', () => {
       customerPhone: '+59170000001',
       customerName: 'Ana',
       recipientName: 'Beatriz',
+      deliveryAddress: null,
     });
   });
 
+  it('el contacto lleva la dirección de entrega del pedido', async () => {
+    const world = setup();
+    const customerId = await world.directory.register('+59170000001', 'Ana');
+    const options = { customerId, deliveryAddress: 'Calle Sucre 123' };
+    const order = orderIn('PAID', ['SOLD'], options);
+    world.store.orders.set(order.id, order);
+
+    expect((await world.useCase.execute(ORDER_ID)).deliveryAddress).toBe('Calle Sucre 123');
+  });
+});
+
+describe('GetOrderContactUseCase, pedidos que no existen', () => {
   it('un id desconocido da OrderNotFoundError', async () => {
     await expect(setup().useCase.execute(randomUUID())).rejects.toBeInstanceOf(OrderNotFoundError);
   });

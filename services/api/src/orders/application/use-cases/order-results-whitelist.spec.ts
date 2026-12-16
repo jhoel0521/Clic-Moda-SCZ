@@ -19,7 +19,9 @@ const SETTINGS: OrderSettings = {
   ...{ reservingTimeoutSeconds: 120, cartMaxLines: 10, cartMaxUnits: 10, cartTtlSeconds: 86400 },
   ...{ holdSeconds: 1800, webHoldPairsLimit: 200 },
 };
-const PERSONAL_KEYS = ['phone', 'name', 'customerName', 'customerPhone', 'recipientName'];
+const PERSONAL_KEYS = [
+  ...['phone', 'name', 'customerName', 'customerPhone', 'recipientName', 'deliveryAddress'],
+];
 
 function setup() {
   const store = new InMemoryOrdersStore();

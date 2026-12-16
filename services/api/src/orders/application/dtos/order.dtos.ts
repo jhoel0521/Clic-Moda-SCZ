@@ -4,6 +4,7 @@ import type { ReservationSnapshot, SnapshotStatus } from '../../domain/reservati
 import type {
   AttentionReason,
   DeliveryMode,
+  DeliveryStatus,
   ExpireReason,
   LineStatus,
   OrderRejectReason,
@@ -28,6 +29,8 @@ export interface PlaceOrderCommand {
   readonly recipientName: string | null;
   readonly idempotencyKey: string | null;
   readonly createdBy: string | null;
+  // La cuenta con sesión que hace un pedido `WEB` (D11); sin cuenta, nulo o ausente. No entra en la huella.
+  readonly accountId?: string | null;
   // Espera máxima de esta llamada; la de configuración la acota (D7).
   readonly maxWaitMs?: number;
 }
@@ -36,6 +39,8 @@ export interface PlaceOrderCommand {
 export interface ConfirmPaymentCommand {
   readonly orderId: string;
   readonly confirmedBy: string;
+  // El estado que la persona vio (solo `RESERVED`); otro valor da 422 en `expectedStatus`.
+  readonly expectedStatus?: string | null;
   // Espera máxima de esta llamada; la de configuración la acota (D7).
   readonly maxWaitMs?: number;
 }
@@ -57,10 +62,13 @@ export interface OrderContact {
   readonly customerPhone: string;
   readonly customerName: string | null;
   readonly recipientName: string | null;
+  // La dirección de entrega es un dato personal: solo viaja en el contacto del personal.
+  readonly deliveryAddress: string | null;
 }
 
 // Una línea del resultado. `reservationStatus`, `expiresAt` y `frozenUntil` salen de la lectura de las
-// reservas del titular y son nulos si la reserva todavía no tiene fila.
+// reservas del titular y son nulos si la reserva todavía no tiene fila. `saleFailed` y `salePending`
+// son falsos sin fila: la venta fallida y la venta que sigue en camino.
 export interface OrderLineResult {
   readonly lineNo: number;
   readonly variantId: string;
@@ -71,6 +79,8 @@ export interface OrderLineResult {
   readonly reservationStatus: SnapshotStatus | null;
   readonly expiresAt: Date | null;
   readonly frozenUntil: Date | null;
+  readonly saleFailed: boolean;
+  readonly salePending: boolean;
 }
 
 // El pedido tal como lo devuelven los casos de uso: los campos de la respuesta de D11 menos el
@@ -93,6 +103,11 @@ export interface OrderResult {
   readonly rejectReason: OrderRejectReason | null;
   readonly expireReason: ExpireReason | null;
   readonly attentionReason: AttentionReason | null;
+  readonly deliveryStatus: DeliveryStatus;
+  readonly preparedAt: Date | null;
+  readonly preparedBy: string | null;
+  readonly deliveredAt: Date | null;
+  readonly deliveredBy: string | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
   readonly lines: readonly OrderLineResult[];
@@ -113,6 +128,7 @@ function lineResults(order: Order, snapshots: readonly ReservationSnapshot[]): O
       ...{ lineNo, variantId, sku, units, priceCents, status },
       ...{ reservationStatus: row?.status ?? null },
       ...{ expiresAt: row?.expiresAt ?? null, frozenUntil: row?.frozenUntil ?? null },
+      ...{ saleFailed: row?.saleFailed ?? false, salePending: row?.salePending ?? false },
     };
   });
 }
@@ -132,7 +148,9 @@ export function toOrderResult(
     ...{ totalCents: order.totalCents, paymentClaimedAt: order.paymentClaimedAt },
     ...{ paymentClaimedBy: order.paymentClaimedBy, paidAt: order.paidAt },
     ...{ rejectReason: order.rejectReason, expireReason: order.expireReason },
-    ...{ attentionReason: order.attentionReason },
+    ...{ attentionReason: order.attentionReason, deliveryStatus: order.deliveryStatus },
+    ...{ preparedAt: order.preparedAt, preparedBy: order.preparedBy },
+    ...{ deliveredAt: order.deliveredAt, deliveredBy: order.deliveredBy },
     ...{ createdAt: order.createdAt, updatedAt: order.updatedAt },
     lines: lineResults(order, snapshots),
   };

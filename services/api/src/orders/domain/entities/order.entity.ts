@@ -1,8 +1,15 @@
-import { OrderPlaced, type OrderEvent, type OrderEventFields } from '../events/order-events.js';
+import {
+  OrderPlaced,
+  type OrderEvent,
+  type OrderEventFields,
+  type ReservationRef,
+} from '../events/order-events.js';
 import type { CartCode } from '../value-objects/cart-code.vo.js';
+import type { DeliveryAddress } from '../value-objects/delivery-address.vo.js';
 import type {
   AttentionReason,
   DeliveryMode,
+  DeliveryStatus,
   ExpireReason,
   OrderRejectReason,
   OrderSource,
@@ -19,6 +26,15 @@ import {
   startAttemptChange,
   type NewReservationIds,
 } from './order-confirm.js';
+import { reservationsToHold, reservationsToRelease, salesToBlock } from './order-hold.js';
+import {
+  markDeliveredChange,
+  markPreparedChange,
+  setDeliveryChange,
+  type DeliveredResult,
+  type PreparedResult,
+  type SetDeliveryResult,
+} from './order-delivery.js';
 import { reconcileOrder, reconcileOrderWithoutRead, type Change } from './order-reconcile.js';
 
 // Estado completo del pedido. Las funciones puras de las tareas de conciliación y de las acciones
@@ -40,6 +56,14 @@ export interface OrderProps {
   rejectReason: OrderRejectReason | null;
   expireReason: ExpireReason | null;
   attentionReason: AttentionReason | null;
+  // El paso de entrega es aparte del estado (D1): solo sale de PENDING con el pedido PAID.
+  deliveryStatus: DeliveryStatus;
+  preparedAt: Date | null;
+  preparedBy: string | null;
+  deliveredAt: Date | null;
+  deliveredBy: string | null;
+  // Dato personal: solo con la modalidad DELIVERY y solo para el personal.
+  deliveryAddress: string | null;
   cartCode: CartCode | null;
   createdBy: string | null;
   lines: OrderLine[];
@@ -67,7 +91,11 @@ export type EventFactory = (fields: OrderEventFields, at: Date) => OrderEvent;
 
 // Lo que decide «Confirmar pago»: terminar, conflicto, o congelar esas reservas (D6).
 export type ConfirmStep =
-  { kind: 'DONE' } | { kind: 'CONFLICT' } | { kind: 'FREEZE'; reservationIds: string[] };
+  | { kind: 'DONE' }
+  | { kind: 'CONFLICT' }
+  | { kind: 'FREEZE'; reservationIds: string[] }
+  // Se esperaba otro estado: no se anota el pago ni se abre ningún caso.
+  | { kind: 'STATUS_CHANGED'; status: OrderStatus };
 
 // Lo que devuelve `reconcile`: las filas leídas de una línea que el pedido no tiene.
 export interface ReconcileReport {
@@ -119,6 +147,8 @@ export class Order {
       rejectReason: null,
       expireReason: null,
       attentionReason: null,
+      ...{ deliveryStatus: 'PENDING' as const, preparedAt: null, preparedBy: null },
+      ...{ deliveredAt: null, deliveredBy: null, deliveryAddress: null },
       lines: lines.map((line) => OrderLine.request(line)),
       createdAt: now,
       updatedAt: now,
@@ -184,9 +214,10 @@ export class Order {
     by: string,
     snapshots: readonly ReservationSnapshot[],
     now: Date,
-    newReservationIds: NewReservationIds
+    newReservationIds: NewReservationIds,
+    expectedStatus?: OrderStatus
   ): ConfirmStep {
-    const input = { by, snapshots, now, newReservationIds };
+    const input = { by, snapshots, now, newReservationIds, expectedStatus };
     return this.change(now, (props) => confirmPaymentChange(props, input));
   }
 
@@ -216,9 +247,52 @@ export class Order {
     });
   }
 
-  // Cancelar, después de conciliar (quien llama concilia antes). No lanza (D6).
-  cancel(snapshots: readonly ReservationSnapshot[], now: Date): 'DONE' | 'CONFLICT' {
-    return this.change(now, (props) => cancelChange(props, snapshots, now));
+  // Cancelar, después de conciliar (quien llama concilia antes). No lanza (D6). Un CONFIRMING con
+  // `SALE_NOT_APPLIED` solo se cancela con las ventas bloqueadas (D4).
+  cancel(
+    snapshots: readonly ReservationSnapshot[],
+    now: Date,
+    salesBlocked = false
+  ): 'DONE' | 'CONFLICT' {
+    return this.change(now, (props) => cancelChange(props, snapshots, now, salesBlocked));
+  }
+
+  // Paso de entrega «preparado» (D2). `SAME` y `CONFLICT` no cambian nada ni tocan `updatedAt`.
+  markPrepared(by: string, now: Date): PreparedResult['result'] {
+    return this.change(now, (props) => markPreparedChange(props, by, now));
+  }
+
+  // Paso de entrega «entregado» (D2): solo desde «preparado».
+  markDelivered(by: string, now: Date): DeliveredResult['result'] {
+    return this.change(now, (props) => markDeliveredChange(props, by, now));
+  }
+
+  // Modalidad y dirección de entrega (D2). De recojo la dirección queda nula.
+  setDelivery(
+    mode: DeliveryMode,
+    address: DeliveryAddress | null,
+    now: Date
+  ): SetDeliveryResult['result'] {
+    return this.change(now, (props) => setDeliveryChange(props, mode, address));
+  }
+
+  // D3: las reservas que hay que congelar en un RESERVED con el pago anotado.
+  reservationsToHold(snapshots: readonly ReservationSnapshot[]): string[] {
+    return reservationsToHold(this.props, snapshots);
+  }
+
+  // D4: las reservas vigentes cuyas ventas hay que bloquear antes de cancelar.
+  salesToBlock(): ReservationRef[] {
+    return salesToBlock(this.props);
+  }
+
+  // D8: las reservas vivas que un pedido cerrado sigue reteniendo.
+  reservationsToRelease(
+    snapshots: readonly ReservationSnapshot[],
+    readAt: Date,
+    timeoutSeconds: number
+  ): ReservationRef[] {
+    return reservationsToRelease(this.props, snapshots, readAt, timeoutSeconds);
   }
 
   // Corre una función pura sobre una copia del estado, dentro de `touching`.
@@ -312,6 +386,30 @@ export class Order {
 
   get attentionReason(): AttentionReason | null {
     return this.props.attentionReason;
+  }
+
+  get deliveryStatus(): DeliveryStatus {
+    return this.props.deliveryStatus;
+  }
+
+  get preparedAt(): Date | null {
+    return this.props.preparedAt;
+  }
+
+  get preparedBy(): string | null {
+    return this.props.preparedBy;
+  }
+
+  get deliveredAt(): Date | null {
+    return this.props.deliveredAt;
+  }
+
+  get deliveredBy(): string | null {
+    return this.props.deliveredBy;
+  }
+
+  get deliveryAddress(): string | null {
+    return this.props.deliveryAddress;
   }
 
   get cartCode(): CartCode | null {

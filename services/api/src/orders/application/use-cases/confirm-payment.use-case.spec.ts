@@ -3,6 +3,7 @@ import { FakeClock } from '../../../shared/testing/fake-clock.js';
 import type { Order } from '../../domain/entities/order.entity.js';
 import {
   OrderNotFoundError,
+  OrderStatusChangedError,
   OrderTransitionConflictError,
 } from '../../domain/errors/order.errors.js';
 import type { OrderStatus } from '../../domain/value-objects/order-values.js';
@@ -261,6 +262,55 @@ function waitCases(): void {
   });
 }
 
+function expectedStatusCases(): void {
+  it('OL «Expected status matches»: con RESERVED esperado confirma igual', async () => {
+    const world = setup();
+    reserved(world);
+
+    const result = await world.useCase.execute(confirm({ expectedStatus: 'RESERVED' }));
+
+    expect(result.status).toBe('CONFIRMING');
+  });
+
+  it.each(['EXPIRED', 'CANCELLED', 'CONFIRMING', 'PAID'] as const)(
+    'OL «Expected status no longer holds» (%s): 409 con el estado y sin anotar el pago',
+    async (status) => {
+      const world = setup();
+      seed(world, status, ['ACTIVE']);
+
+      const error = await world.useCase
+        .execute(confirm({ expectedStatus: 'RESERVED' }))
+        .catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(OrderStatusChangedError);
+      expect((error as OrderStatusChangedError).details).toEqual({ status });
+      expect((await stored(world)).paymentClaimedBy).toBeNull();
+    }
+  );
+
+  expectedStatusOtherCases();
+}
+
+function expectedStatusOtherCases(): void {
+  it('OL «Without expected status»: un pedido EXPIRED sigue tomando el pago tardío', async () => {
+    const world = setup();
+    seed(world, 'EXPIRED', ['EXPIRED']);
+
+    const result = await world.useCase.execute(confirm());
+
+    expect(result.status).not.toBe('EXPIRED');
+  });
+
+  it('un estado esperado distinto de RESERVED es un error en expectedStatus', async () => {
+    const world = setup();
+    reserved(world);
+
+    await expect(world.useCase.execute(confirm({ expectedStatus: 'PAID' }))).rejects.toMatchObject({
+      issues: [{ field: 'expectedStatus' }],
+    });
+  });
+}
+
 describe('ConfirmPaymentUseCase', () => {
   twiceCases();
   confirmingCases();
@@ -269,4 +319,5 @@ describe('ConfirmPaymentUseCase', () => {
   capCases();
   readFailureCases();
   waitCases();
+  expectedStatusCases();
 });

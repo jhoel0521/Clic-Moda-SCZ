@@ -31,14 +31,14 @@ function setup() {
 type World = ReturnType<typeof setup>;
 
 const query = (change: Partial<ListOrdersQuery> = {}): ListOrdersQuery => ({
-  ...{ group: null, q: null, page: null, onlyPaid: false },
+  ...{ group: null, q: null, delivery: null, page: null, onlyPaid: false },
   ...change,
 });
 
 // Siembra la descripción de toda variante que el lector tiene, como el catálogo la describiría.
 async function describeSeeded(world: World): Promise<void> {
   const { rows } = await world.reader.list({
-    ...{ group: 'all', onlyPaid: false, search: null, page: 1, pageSize: 100 },
+    ...{ group: 'all', onlyPaid: false, search: null, delivery: null, page: 1, pageSize: 100 },
   });
   for (const line of rows.flatMap((row) => row.lines)) {
     const names = { productName: 'Sandalia Mia', slug: 'sandalia-mia', size: '37', color: 'Beige' };
@@ -67,15 +67,27 @@ function validationCases(): void {
       expect(await fieldsOf(world, { page })).toEqual(['page']);
     }
   });
+}
+
+function validationStepCases(): void {
+  it('OD «Unknown step»: 422 en delivery', async () => {
+    const world = setup();
+
+    for (const delivery of ['sent', '', 'PENDING', 'constructor']) {
+      expect(await fieldsOf(world, { delivery })).toEqual(['delivery']);
+    }
+  });
 
   it('OD «Query too long»: 422 en q', async () => {
     expect(await fieldsOf(setup(), { q: 'a'.repeat(61) })).toEqual(['q']);
   });
 
   it('los campos inválidos salen juntos', async () => {
-    const fields = await fieldsOf(setup(), { group: 'x', page: '0', q: 'a'.repeat(61) });
+    const fields = await fieldsOf(setup(), {
+      ...{ group: 'x', page: '0', q: 'a'.repeat(61), delivery: 'sent' },
+    });
 
-    expect(fields).toEqual(['group', 'page', 'q']);
+    expect(fields).toEqual(['group', 'page', 'q', 'delivery']);
   });
 }
 
@@ -89,6 +101,18 @@ function filterCases(): void {
     const filters = world.spies.list.mock.calls.map(([filter]) => filter);
     expect(filters.map((filter) => filter.group)).toEqual(['awaiting', 'all']);
     expect(filters.map((filter) => filter.pageSize)).toEqual([20, 20]);
+  });
+
+  it('pending, prepared y delivered llegan al lector como PENDING, PREPARED y DELIVERED', async () => {
+    const world = setup();
+
+    for (const delivery of ['pending', 'prepared', 'delivered']) {
+      await world.useCase.execute(query({ delivery }));
+    }
+    await world.useCase.execute(query());
+
+    const filters = world.spies.list.mock.calls.map(([filter]) => filter.delivery);
+    expect(filters).toEqual(['PENDING', 'PREPARED', 'DELIVERED', null]);
   });
 
   it('el grupo y la página pedidos llegan al lector', async () => {
@@ -126,8 +150,27 @@ function rowCases(): void {
       totalCents: 28000,
     });
     expect(item).toMatchObject({ code: 'A-0001', expiresAt: at(30), attentionReason: null });
-    expect(item?.contact).toEqual({ phone: '+59171234567', name: 'Ana', recipientName: null });
+    expect(item).toMatchObject({ paidAt: null, deliveryStatus: 'PENDING' });
+    expect(item?.contact).toEqual({
+      ...{ phone: '+59171234567', name: 'Ana', recipientName: null },
+      deliveryAddress: null,
+    });
     expect(item?.lines[0]).toMatchObject({ productName: 'Sandalia Mia', size: '37', units: 1 });
+  });
+}
+
+function paidDeliveryCases(): void {
+  it('OD «Row of a paid home delivery»: pago, paso y dirección de entrega', async () => {
+    const world = setup();
+    const paidAt = at(15);
+    const address = 'Calle Sucre 123';
+    world.reader.seed(deskOrder({ status: 'PAID', paidAt, deliveryAddress: address }));
+    await describeSeeded(world);
+
+    const { items } = await world.useCase.execute(query({ onlyPaid: true, delivery: 'pending' }));
+
+    expect(items[0]).toMatchObject({ paidAt, deliveryStatus: 'PENDING', deliveryMode: 'DELIVERY' });
+    expect(items[0]?.contact.deliveryAddress).toBe(address);
   });
 }
 
@@ -170,8 +213,10 @@ function describeCases(): void {
 
 describe('ListOrdersUseCase', () => {
   validationCases();
+  validationStepCases();
   filterCases();
   rowCases();
+  paidDeliveryCases();
   webHoldCases();
   describeCases();
 });

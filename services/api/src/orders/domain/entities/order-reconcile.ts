@@ -135,6 +135,11 @@ export function flagAttention(change: Change, reason: AttentionReason, now: Date
   emit(change, now, (fields, at) => new OrderAttentionRequired(fields, reason, at));
 }
 
+// Abre el caso una sola vez: si ya es el motivo del pedido, no publica nada ni mueve `statusSince`.
+export function flagOnce(change: Change, reason: AttentionReason, now: Date): void {
+  if (change.props.attentionReason !== reason) flagAttention(change, reason, now);
+}
+
 export function toPaid(change: Change, now: Date): void {
   moveTo(change, 'PAID', now, { paidAt: now, attentionReason: null, expireReason: null });
   emit(change, now, (fields, at) => new OrderPaid(fields, at));
@@ -215,9 +220,17 @@ export function reconcileOrderWithoutRead(
 
 const ENDED: readonly LineStatus[] = ['EXPIRED', 'RELEASED', 'REJECTED'];
 
+// El pago anotado hace el plazo de la cola o más, sin motivo de atención: nadie lo ha confirmado.
+function paymentUnconfirmed(change: Change, ctx: RuleContext): boolean {
+  const { paymentClaimedAt, attentionReason } = change.props;
+  if (paymentClaimedAt === null || attentionReason !== null) return false;
+  return paymentClaimedAt.getTime() <= ctx.readAt.getTime() - ctx.reservingTimeoutSeconds * 1000;
+}
+
 function reservedRules(change: Change, ctx: RuleContext): void {
   if (allSold(change.props)) return toPaid(change, ctx.now);
-  if (firstUnsoldIn(change.props, ENDED)) endedRule(change, ctx);
+  if (firstUnsoldIn(change.props, ENDED)) return endedRule(change, ctx);
+  if (paymentUnconfirmed(change, ctx)) flagOnce(change, 'PAYMENT_TO_CONFIRM', ctx.now);
 }
 
 // Una línea no vendida cuya reserva vigente tiene la venta fallida.
@@ -227,12 +240,20 @@ function saleFailed(props: OrderProps, snapshots: readonly ReservationSnapshot[]
   );
 }
 
-function confirmingRules(change: Change, ctx: RuleContext): void {
+// Una línea no vendida terminó, su venta falló o el plazo de la cola ya pasó sin venta.
+function saleNotApplied(change: Change, ctx: RuleContext): boolean {
   const { props } = change;
-  if (allSold(props)) return toPaid(change, ctx.now);
-  if (firstUnsoldIn(props, ENDED) || saleFailed(props, ctx.snapshots)) {
-    toExpired(change, ctx, 'SALE_NOT_APPLIED', 'SALE_NOT_APPLIED');
-  }
+  return (
+    firstUnsoldIn(props, ENDED) !== undefined ||
+    saleFailed(props, ctx.snapshots) ||
+    reservingOverdue(props, ctx.readAt, ctx.reservingTimeoutSeconds)
+  );
+}
+
+// Un pedido con el pago anotado no vence: sigue CONFIRMING con sus pares y abre el caso una vez.
+function confirmingRules(change: Change, ctx: RuleContext): void {
+  if (allSold(change.props)) return toPaid(change, ctx.now);
+  if (saleNotApplied(change, ctx)) flagOnce(change, 'SALE_NOT_APPLIED', ctx.now);
 }
 
 // CANCELLED y REJECTED: una venta que llega después del cierre abre un caso, sin cambiar de estado.

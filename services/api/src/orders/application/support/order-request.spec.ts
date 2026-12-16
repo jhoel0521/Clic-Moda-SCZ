@@ -107,6 +107,15 @@ describe('requestHashOf', () => {
   });
 });
 
+describe('requestHashOf, cuenta', () => {
+  it('dos comandos iguales salvo accountId dan la misma huella', () => {
+    const account = '5c1f8a3e-0000-4000-8000-000000000001';
+
+    expect(requestHashOf(command({ accountId: account }))).toBe(requestHashOf(command()));
+    expect(requestHashOf(command({ accountId: null }))).toBe(requestHashOf(command()));
+  });
+});
+
 describe('requestHashOf, contenido distinto', () => {
   it('cambia con la variante, el teléfono, la modalidad, el ref y quien recibe', () => {
     const base = requestHashOf(command());

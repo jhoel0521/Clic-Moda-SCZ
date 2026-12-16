@@ -20,6 +20,10 @@ export type OrderSource = (typeof ORDER_SOURCES)[number];
 export const DELIVERY_MODES = ['DELIVERY', 'PICKUP'] as const;
 export type DeliveryMode = (typeof DELIVERY_MODES)[number];
 
+// El paso de entrega de un pedido, aparte de su estado: solo sale de PENDING con el pedido PAID.
+export const DELIVERY_STATUSES = ['PENDING', 'PREPARED', 'DELIVERED'] as const;
+export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
+
 // Estado de la reserva de una línea, visto desde el pedido (D6 «Líneas»).
 export const LINE_STATUSES = [
   'REQUESTED',

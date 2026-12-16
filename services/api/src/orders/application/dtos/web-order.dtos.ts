@@ -8,6 +8,8 @@ export interface PlaceWebOrderCommand {
   readonly deliveryMode: string;
   readonly ref: string | null;
   readonly idempotencyKey: string | null;
+  // La cuenta con sesión que hace el pedido (D11); sin sesión, nulo o ausente.
+  readonly accountId?: string | null;
 }
 
 // El pedido web ya como lo ve la clienta, y si fue una repetición de la clave (D3, D5).

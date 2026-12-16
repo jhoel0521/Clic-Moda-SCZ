@@ -1,16 +1,21 @@
 import type { OrderLineResult, OrderResult } from '../dtos/order.dtos.js';
 import type { LineDescription } from '../ports/line-descriptions.port.js';
-import { toPublicOrder, earliestActiveExpiry } from './public-order.js';
+import type { AccountOrderRow } from '../../domain/account-orders.reader.port.js';
+import { toPublicOrder, earliestActiveExpiry, publicOrderFrom } from './public-order.js';
 import { publicPhoto } from './public-photo.js';
 
-const ALLOWED_ORDER = ['id', 'code', 'status', 'deliveryMode', 'totalCents', 'expiresAt'];
+const ALLOWED_ORDER = ['id', 'code', 'status', 'deliveryMode', 'deliveryStatus'];
+const ALLOWED_TIMES = ['totalCents', 'expiresAt'];
 const ALLOWED_LINE = ['lineNo', 'productName', 'slug', 'size', 'color', 'sku', 'units'];
 const ALLOWED_KEYS = new Set([
-  ...[...ALLOWED_ORDER, 'createdAt', 'lines', ...ALLOWED_LINE],
+  ...[...ALLOWED_ORDER, ...ALLOWED_TIMES, 'createdAt', 'lines', ...ALLOWED_LINE],
   ...['priceCents', 'status', 'photo', 'alt', 'thumb', 'card'],
 ]);
 const FORBIDDEN = ['phone', 'name', 'customerId', 'number', 'ref', 'recipientName'];
-const FORBIDDEN_MORE = ['attentionReason', 'createdBy', 'paidAt', 'rejectReason', 'expireReason'];
+const FORBIDDEN_MORE = [
+  ...['attentionReason', 'createdBy', 'paidAt', 'rejectReason', 'expireReason'],
+  ...['deliveryAddress', 'preparedAt', 'preparedBy', 'deliveredAt', 'deliveredBy'],
+];
 
 const at = (time: string): Date => new Date(`2026-12-08T${time}:00.000Z`);
 
@@ -18,7 +23,7 @@ function lineOf(lineNo: number, expiresAt: Date | null): OrderLineResult {
   return {
     ...{ lineNo, variantId: `variant-${lineNo}`, sku: `SKU-${lineNo}`, units: 1 },
     ...{ priceCents: 28000, status: 'ACTIVE', frozenUntil: null, expiresAt },
-    reservationStatus: expiresAt ? 'ACTIVE' : null,
+    ...{ reservationStatus: expiresAt ? 'ACTIVE' : null, saleFailed: false, salePending: false },
   };
 }
 
@@ -36,6 +41,8 @@ function orderOf(
       expireReason: null,
       attentionReason: 'PAYMENT_TO_CONFIRM',
     },
+    ...{ deliveryStatus: 'PENDING', preparedAt: null, preparedBy: null },
+    ...{ deliveredAt: null, deliveredBy: null },
     ...{ createdAt: at('19:10'), updatedAt: at('19:12'), lines },
   };
 }
@@ -65,10 +72,26 @@ function whitelistCases(): void {
     expect(keys.filter((key) => !ALLOWED_KEYS.has(key))).toEqual([]);
     expect(keys.filter((key) => [...FORBIDDEN, ...FORBIDDEN_MORE].includes(key))).toEqual([]);
     expect(Object.keys(toPublicOrder(orderOf(lines), descriptions)).sort()).toEqual(
-      [...ALLOWED_ORDER, 'createdAt', 'lines'].sort()
+      [...ALLOWED_ORDER, ...ALLOWED_TIMES, 'createdAt', 'lines'].sort()
     );
   });
 
+  it('WC «Delivery step in the public view»: el paso sale y sus horas, personas y dirección no', () => {
+    const done = {
+      ...{ deliveryStatus: 'DELIVERED' as const, preparedAt: at('20:00'), preparedBy: 'staff-1' },
+      ...{ deliveredAt: at('21:00'), deliveredBy: 'staff-2' },
+    };
+    const order = { ...orderOf([lineOf(1, null)], 'PAID'), ...done };
+
+    const view = toPublicOrder(order, new Map());
+
+    expect(view.deliveryStatus).toBe('DELIVERED');
+    expect(keysOf(view).filter((key) => FORBIDDEN_MORE.includes(key))).toEqual([]);
+    expect(JSON.stringify(view)).not.toMatch(/staff-1|staff-2/);
+  });
+}
+
+function lineNameCases(): void {
   it('una línea sin descripción sale con su SKU como nombre', () => {
     const view = toPublicOrder(orderOf([lineOf(1, null)]), new Map());
 
@@ -109,8 +132,30 @@ function expiryCases(): void {
   });
 }
 
+function rowCases(): void {
+  it('publicOrderFrom: las mismas claves que toPublicOrder y el total como suma de las líneas', () => {
+    const lines = [1, 2].map((n) => ({
+      ...{ lineNo: n, variantId: `variant-${n}`, sku: `SKU-${n}`, units: n },
+      ...{ priceCents: 10000, status: 'ACTIVE' as const },
+    }));
+    const row: AccountOrderRow = {
+      ...{ id: 'order-1', number: 12, status: 'RESERVED', deliveryMode: 'PICKUP' },
+      ...{ deliveryStatus: 'PENDING', createdAt: at('19:10'), expiresAt: at('19:40'), lines },
+    };
+
+    const view = publicOrderFrom(row, new Map([['variant-1', descriptionOf(1, true)]]));
+
+    expect(view).toMatchObject({ id: 'order-1', code: 'A-0012', totalCents: 30000 });
+    expect(view.expiresAt).toEqual(at('19:40'));
+    expect(keysOf(view).filter((key) => !ALLOWED_KEYS.has(key))).toEqual([]);
+    expect(view.lines.map((line) => line.productName)).toEqual(['Sandalia Mia', 'SKU-2']);
+  });
+}
+
 describe('Vista pública del pedido', () => {
   whitelistCases();
+  lineNameCases();
   photoCases();
   expiryCases();
+  rowCases();
 });

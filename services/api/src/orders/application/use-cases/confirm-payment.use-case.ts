@@ -5,6 +5,7 @@ import type { UseCase } from '../../../shared/application/use-case.js';
 import type { ConfirmStep, Order } from '../../domain/entities/order.entity.js';
 import {
   OrderNotFoundError,
+  OrderStatusChangedError,
   OrderTransitionConflictError,
 } from '../../domain/errors/order.errors.js';
 import { ORDERS_REPOSITORY, type OrdersRepository } from '../../domain/orders.repository.port.js';
@@ -17,6 +18,7 @@ import {
 } from '../ports/order-reservations.port.js';
 import { ORDER_SETTINGS, type OrderSettings } from '../ports/order-settings.js';
 import { SETTLE_WAITER, type SettleWaiterPort } from '../ports/settle-waiter.port.js';
+import { FieldValidationError } from '../../../shared/domain/errors/domain.error.js';
 import { isOrderId } from './reconcile-order.use-case.js';
 
 // La lectura del paso 1: las reservas del titular y la hora tomada justo antes de leerlas.
@@ -27,6 +29,15 @@ interface HolderRead {
 
 const newReservationId = (): string => randomUUID();
 const settled = (status: OrderStatus): boolean => status !== 'RESERVING' && status !== 'CONFIRMING';
+
+// Sin estado esperado nada cambia; con `RESERVED` se comprueba tras conciliar; otro valor es 422.
+function parseExpectedStatus(value: string | null | undefined): OrderStatus | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (value === 'RESERVED') return value;
+  throw new FieldValidationError([
+    { field: 'expectedStatus', message: 'El estado esperado solo puede ser RESERVED' },
+  ]);
+}
 
 // «Confirmar pago», paso a paso (D6): lee, concilia y anota el pago, congela sin ninguna transacción
 // del pedido abierta, guarda otra vez sin volver a leer y espera a que el pedido se asiente (D7).
@@ -44,12 +55,14 @@ export class ConfirmPaymentUseCase implements UseCase<ConfirmPaymentCommand, Ord
   async execute(command: ConfirmPaymentCommand): Promise<OrderResult> {
     // Un id que no es uuid no llega a las reservas ni al repositorio (D11).
     if (!isOrderId(command.orderId)) throw new OrderNotFoundError();
+    const expectedStatus = parseExpectedStatus(command.expectedStatus);
     const read = await this.read(command.orderId);
-    let step = await this.claim(command, read);
+    let step = await this.claim(command, read, expectedStatus);
     if (step.kind === 'FREEZE') {
       const frozen = await this.freeze(command.orderId, step.reservationIds);
       step = await this.complete(command, read, frozen, step.reservationIds);
     }
+    if (step.kind === 'STATUS_CHANGED') throw new OrderStatusChangedError(step.status);
     if (step.kind === 'CONFLICT') throw new OrderTransitionConflictError();
     return this.settle(command);
   }
@@ -63,13 +76,18 @@ export class ConfirmPaymentUseCase implements UseCase<ConfirmPaymentCommand, Ord
 
   // Paso 2: concilia con la lectura y después aplica la fila de «Confirmar pago». Lo conciliado y el
   // pago anotado se guardan también si la fila es un conflicto.
-  private async claim(command: ConfirmPaymentCommand, read: HolderRead): Promise<ConfirmStep> {
+  private async claim(
+    command: ConfirmPaymentCommand,
+    read: HolderRead,
+    expectedStatus?: OrderStatus
+  ): Promise<ConfirmStep> {
     const { reservingTimeoutSeconds } = this.settings;
     const { snapshots, readAt } = read;
     const now = this.clock.now();
     const confirm = (order: Order): ConfirmStep => {
       order.reconcile(snapshots, readAt, now, reservingTimeoutSeconds);
-      return order.confirmPayment(command.confirmedBy, snapshots, now, newReservationId);
+      const { confirmedBy } = command;
+      return order.confirmPayment(confirmedBy, snapshots, now, newReservationId, expectedStatus);
     };
     const { result } = await this.orders.modify(command.orderId, confirm, now);
     return result;

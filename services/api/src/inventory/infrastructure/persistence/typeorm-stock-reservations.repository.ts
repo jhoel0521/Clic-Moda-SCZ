@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
+import { rowsOf } from '../../../shared/infrastructure/database/rows-of.js';
 import type {
   DueReservation,
   HolderReservationRow,
@@ -28,25 +29,52 @@ interface HolderRow {
   expires_at: Date | null;
   frozen_until: Date | null;
   sale_failed: boolean;
+  sale_pending: boolean;
 }
 
 const LOCK_REQUESTED = `
   SELECT id, status, expires_at, frozen_until FROM stock_reservations
   WHERE id = ANY($1::uuid[]) AND holder_ref = $2 ORDER BY id FOR UPDATE`;
 
-// Solo las ACTIVE pasan a FROZEN: una FROZEN vigente conserva su plazo y su estado de vencimiento (D3).
+// Solo las ACTIVE pasan a FROZEN, sin plazo: una FROZEN no cambia (D1).
 const FREEZE_ACTIVE = `
   UPDATE stock_reservations
-  SET status = 'FROZEN', frozen_until = $2, expire_attempts = 0, expire_retry_at = NULL, updated_at = $3
+  SET status = 'FROZEN', frozen_until = NULL, expire_attempts = 0, expire_retry_at = NULL, updated_at = $2
   WHERE id = ANY($1::uuid[]) AND status = 'ACTIVE'`;
 
-// Vencidas sin EXPIRE pendiente y sin espera por delante, por hora de vencimiento (D4, paso 1).
+// «En cobro» (D3): cada UPDATE toma el candado de la fila, así que compite con el barrido en el mismo
+// orden: si el EXPIRE ya cerró la reserva, `status = 'ACTIVE'` ya no se cumple (se vuelve a evaluar tras
+// esperar el candado) y no revive; si el UPDATE va primero, el EXPIRE ve el vencimiento nuevo (NOT_DUE).
+const HOLD_FOR_COLLECTION = `
+  UPDATE stock_reservations
+  SET held_since = COALESCE(held_since, $2::timestamptz),
+      expires_at = GREATEST(expires_at, COALESCE(held_since, $2::timestamptz) + make_interval(secs => $3)),
+      updated_at = $2
+  WHERE holder_ref = $1 AND status = 'ACTIVE' AND expires_at > $2
+  RETURNING id`;
+
+const RELEASE_COLLECTION_HOLD = `
+  UPDATE stock_reservations
+  SET expires_at = LEAST(expires_at, $2::timestamptz + make_interval(secs => $3)), updated_at = $2
+  WHERE holder_ref = $1 AND status = 'ACTIVE' AND expires_at > $2 AND held_since IS NOT NULL
+  RETURNING id`;
+
+const EXTEND_FOR_ATTACHMENT = `
+  UPDATE stock_reservations
+  SET expires_at = LEAST(
+        expires_at + make_interval(secs => $3),
+        COALESCE(held_since + make_interval(secs => $4), 'infinity'::timestamptz)),
+      attachment_extended_at = $2, updated_at = $2
+  WHERE holder_ref = $1 AND status = 'ACTIVE' AND expires_at > $2 AND attachment_extended_at IS NULL
+    AND (held_since IS NULL OR expires_at < held_since + make_interval(secs => $4))
+  RETURNING id`;
+
+// Las ACTIVE vencidas sin EXPIRE pendiente y sin espera por delante, por hora de vencimiento (D4,
+// paso 1). Una FROZEN no vence nunca.
 const DUE = `
-  SELECT id, variant_id, units,
-         CASE status WHEN 'ACTIVE' THEN expires_at ELSE frozen_until END AS due_at,
-         expire_attempts AS generation
+  SELECT id, variant_id, units, expires_at AS due_at, expire_attempts AS generation
   FROM stock_reservations r
-  WHERE ((status = 'ACTIVE' AND expires_at <= $1) OR (status = 'FROZEN' AND frozen_until <= $1))
+  WHERE status = 'ACTIVE' AND expires_at <= $1
     AND (expire_retry_at IS NULL OR expire_retry_at <= $1)
     AND NOT EXISTS (SELECT 1 FROM stock_commands c
                     WHERE c.reservation_id = r.id AND c.type = 'EXPIRE' AND c.status = 'PENDING')
@@ -60,24 +88,29 @@ interface DueRow {
   generation: number;
 }
 
-// Retenidas (D4 «Vigilancia»): vivas vencidas hace 60 s o más, o con un RELEASE agotado.
+// Retenidas (D4 «Vigilancia»): las ACTIVE vencidas hace 60 s o más, o las vivas con un RELEASE
+// agotado. Una FROZEN no cuenta por su hora.
 const OVERDUE = `
   SELECT count(*)::int AS n FROM stock_reservations r
-  WHERE r.status IN ('ACTIVE','FROZEN')
-    AND ((CASE r.status WHEN 'ACTIVE' THEN r.expires_at ELSE r.frozen_until END) <= $1
-         OR EXISTS (SELECT 1 FROM stock_commands c
-                    WHERE c.reservation_id = r.id AND c.type = 'RELEASE' AND c.status = 'REJECTED'
-                      AND c.reject_reason = 'PROCESSING_FAILED'))`;
+  WHERE (r.status = 'ACTIVE' AND r.expires_at <= $1)
+     OR (r.status IN ('ACTIVE','FROZEN')
+         AND EXISTS (SELECT 1 FROM stock_commands c
+                     WHERE c.reservation_id = r.id AND c.type = 'RELEASE' AND c.status = 'REJECTED'
+                       AND c.reject_reason = 'PROCESSING_FAILED'))`;
 
+// `sale_pending`: existe un SELL PENDING de la reserva, o sea, su venta sigue en camino (D4).
 const BY_HOLDER = `
-  SELECT id, line_no, status, reject_reason, expires_at, frozen_until, sale_failed
-  FROM stock_reservations WHERE holder_ref = $1 ORDER BY line_no, created_at`;
+  SELECT r.id, r.line_no, r.status, r.reject_reason, r.expires_at, r.frozen_until, r.sale_failed,
+         EXISTS (SELECT 1 FROM stock_commands c
+                 WHERE c.reservation_id = r.id AND c.type = 'SELL' AND c.status = 'PENDING') AS sale_pending
+  FROM stock_reservations r WHERE r.holder_ref = $1 ORDER BY r.line_no, r.created_at`;
 
-// ACTIVE sin vencer o FROZEN dentro de su plazo: lo único que se puede congelar.
+// ACTIVE que no venció, o cualquier FROZEN: lo único que se puede congelar (D1).
 const freezable = (row: LockedRow, now: Date): boolean => {
-  const due = row.status === 'ACTIVE' ? row.expires_at : row.frozen_until;
-  const live = row.status === 'ACTIVE' || row.status === 'FROZEN';
-  return live && due !== null && due.getTime() > now.getTime();
+  if (row.status === 'FROZEN') return true;
+  return (
+    row.status === 'ACTIVE' && row.expires_at !== null && row.expires_at.getTime() > now.getTime()
+  );
 };
 
 @Injectable()
@@ -85,20 +118,38 @@ export class TypeOrmStockReservationsRepository implements StockReservationsRepo
   constructor(private readonly dataSource: DataSource) {}
 
   // Todas o ninguna (D3): si alguna falta, es de otro titular o no se puede congelar, no cambia nada.
-  async freezeAll(
-    holderRef: string,
-    reservationIds: string[],
-    now: Date,
-    holdSeconds: number
-  ): Promise<boolean> {
+  async freezeAll(holderRef: string, reservationIds: string[], now: Date): Promise<boolean> {
     const ids = [...new Set(reservationIds)];
     if (ids.length === 0) return true;
     return this.dataSource.transaction(async (manager) => {
       const rows = await this.lockRequested(manager, holderRef, ids);
       if (!this.allFreezable(rows, ids, now)) return false;
-      await this.freezeActive(manager, ids, new Date(now.getTime() + holdSeconds * 1000), now);
+      await manager.query(FREEZE_ACTIVE, [ids, now]);
       return true;
     });
+  }
+
+  holdForCollection(holderRef: string, now: Date, capSeconds: number): Promise<number> {
+    return this.write(HOLD_FOR_COLLECTION, [holderRef, now, capSeconds]);
+  }
+
+  releaseCollectionHold(holderRef: string, now: Date, ttlSeconds: number): Promise<number> {
+    return this.write(RELEASE_COLLECTION_HOLD, [holderRef, now, ttlSeconds]);
+  }
+
+  extendForAttachment(
+    holderRef: string,
+    now: Date,
+    extension: { seconds: number; capSeconds: number }
+  ): Promise<number> {
+    return this.write(EXTEND_FOR_ATTACHMENT, [
+      ...[holderRef, now, extension.seconds, extension.capSeconds],
+    ]);
+  }
+
+  // TypeORM devuelve `[filas, cantidad]` en un UPDATE ... RETURNING de PostgreSQL.
+  private async write(sql: string, params: unknown[]): Promise<number> {
+    return rowsOf(await this.dataSource.query(sql, params)).length;
   }
 
   async findByHolder(holderRef: string): Promise<HolderReservationRow[]> {
@@ -111,6 +162,7 @@ export class TypeOrmStockReservationsRepository implements StockReservationsRepo
       expiresAt: row.expires_at,
       frozenUntil: row.frozen_until,
       saleFailed: row.sale_failed,
+      salePending: row.sale_pending,
     }));
   }
 
@@ -149,14 +201,5 @@ export class TypeOrmStockReservationsRepository implements StockReservationsRepo
 
   private allFreezable(rows: LockedRow[], ids: string[], now: Date): boolean {
     return rows.length === ids.length && rows.every((row) => freezable(row, now));
-  }
-
-  private async freezeActive(
-    manager: EntityManager,
-    ids: string[],
-    frozenUntil: Date,
-    now: Date
-  ): Promise<void> {
-    await manager.query(FREEZE_ACTIVE, [ids, frozenUntil, now]);
   }
 }

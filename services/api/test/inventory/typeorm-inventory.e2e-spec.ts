@@ -90,6 +90,13 @@ function reservationQueueContracts(ctx: Ctx): void {
              WHERE variant_id = $1 AND status = 'PENDING' ORDER BY seq`,
           [id.value]
         ),
+      rejectCommand: (key: string, reason: string, at: Date) =>
+        rejectCommandRow(ctx, key, [reason, at]),
+      stateOf: async (key: string) => {
+        const sql = `SELECT status, reject_reason AS "rejectReason", attempts FROM stock_commands
+                       WHERE idempotency_key = $1`;
+        return (await ctx.db().query(sql, [key]))[0] ?? null;
+      },
     };
   });
 }

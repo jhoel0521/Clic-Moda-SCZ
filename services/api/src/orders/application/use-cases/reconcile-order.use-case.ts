@@ -79,7 +79,22 @@ export class ReconcileOrderUseCase implements UseCase<
       (o: Order) => o.reconcile(snapshots, readAt, now, reservingTimeoutSeconds),
       now
     );
+    await this.holdAndRelease(order, snapshots, readAt);
     return { order: toOrderResult(order, snapshots), readError: null, ignored: result.ignored };
+  }
+
+  // Con el pedido ya guardado: congela las reservas de un RESERVED con el pago anotado (D3) y pide la
+  // liberación de las que un pedido cerrado sigue reteniendo (D8). Un error del puerto sale de aquí.
+  private async holdAndRelease(
+    order: Order,
+    snapshots: readonly ReservationSnapshot[],
+    readAt: Date
+  ): Promise<void> {
+    const { reservingTimeoutSeconds } = this.settings;
+    const ids = order.reservationsToHold(snapshots);
+    if (ids.length > 0) await this.reservations.freezeAll(order.id, ids, this.clock.now());
+    const refs = order.reservationsToRelease(snapshots, readAt, reservingTimeoutSeconds);
+    if (refs.length > 0) await this.reservations.releaseAll(order.id, refs, this.clock.now());
   }
 
   // Si la lectura falla, solo la regla del plazo de RESERVING, y devuelve el error.

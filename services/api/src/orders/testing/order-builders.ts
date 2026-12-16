@@ -44,6 +44,12 @@ function lineOf(spec: LineSpec, index: number): OrderLine {
   });
 }
 
+// El pedido todavía sin paso de entrega: por preparar, sin horas, personas ni dirección.
+const NO_DELIVERY_YET = {
+  ...{ deliveryStatus: 'PENDING' as const, preparedAt: null, preparedBy: null },
+  ...{ deliveredAt: null, deliveredBy: null, deliveryAddress: null },
+};
+
 function baseProps(status: OrderStatus, lines: OrderLine[]): OrderProps {
   return {
     id: ORDER_ID,
@@ -62,11 +68,11 @@ function baseProps(status: OrderStatus, lines: OrderLine[]): OrderProps {
     rejectReason: null,
     expireReason: null,
     attentionReason: null,
+    ...NO_DELIVERY_YET,
     cartCode: null,
     createdBy: STAFF_ID,
     lines,
-    createdAt: BASE_TIME,
-    updatedAt: BASE_TIME,
+    ...{ createdAt: BASE_TIME, updatedAt: BASE_TIME },
   };
 }
 
@@ -96,6 +102,7 @@ export function snap(
     expiresAt: null,
     frozenUntil: null,
     saleFailed: false,
+    salePending: false,
     ...extra,
   };
 }

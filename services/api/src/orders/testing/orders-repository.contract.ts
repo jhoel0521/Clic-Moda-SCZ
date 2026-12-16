@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Order } from '../domain/entities/order.entity.js';
 import { Cart } from '../domain/entities/cart.entity.js';
 import {
+  AccountPairLimitExceededError,
   CartCodeConsumedError,
   CartCodeExpiredError,
   CartCodeNotFoundError,
@@ -11,8 +12,9 @@ import {
   WebHoldLimitReachedError,
 } from '../domain/errors/order.errors.js';
 import type { CartsRepository } from '../domain/carts.repository.port.js';
-import type { OrdersRepository } from '../domain/orders.repository.port.js';
+import type { CreateGuard, OrdersRepository } from '../domain/orders.repository.port.js';
 import { CartCode } from '../domain/value-objects/cart-code.vo.js';
+import { DeliveryAddress } from '../domain/value-objects/delivery-address.vo.js';
 import type { OrderSource } from '../domain/value-objects/order-values.js';
 import { at, snap, STAFF_ID } from './order-builders.js';
 
@@ -29,6 +31,9 @@ export interface OrdersWorld {
   carts: CartsRepository;
   newCustomer(): Promise<string>;
   newVariant(): Promise<string>;
+  // Una cuenta de clienta con un id que la base acepta, y la cuenta con que quedó un pedido (o nulo).
+  newAccount(): Promise<string>;
+  accountOf(orderId: string): Promise<string | null>;
   eventsOf(orderId: string): Promise<StoredEvent[]>;
 }
 type Factory = () => Promise<OrdersWorld> | OrdersWorld;
@@ -45,6 +50,7 @@ export interface PlaceSpec {
   units?: number;
   source?: OrderSource;
   cartCode?: CartCode | null;
+  account?: CreateGuard['account'];
 }
 
 // Un pedido nuevo `RESERVING` de una línea, con ids que la base acepta.
@@ -69,6 +75,7 @@ interface CreateSpec {
   pairLimit?: number | null;
   webHoldLimit?: number | null;
   cartCode?: CartCode | null;
+  account?: CreateGuard['account'];
 }
 
 // `create` con la clave y el contenido dados (el contenido da la huella).
@@ -76,7 +83,7 @@ function createWith(world: OrdersWorld, order: Order, spec: CreateSpec = {}) {
   const key = spec.key ?? newKey();
   const idempotency = { key, requestHash: hashOf(spec.content ?? key) };
   const guard = {
-    ...{ idempotency, pairLimit: spec.pairLimit ?? null },
+    ...{ idempotency, pairLimit: spec.pairLimit ?? null, account: spec.account ?? null },
     ...{ webHoldLimit: spec.webHoldLimit ?? null, cartCode: spec.cartCode ?? null },
   };
   return world.orders.create(order, guard, NOW);
@@ -217,7 +224,7 @@ export async function seeded(
   spec: PlaceSpec
 ): Promise<Order> {
   const order = await placed(world, spec);
-  await createWith(world, order);
+  await createWith(world, order, { account: spec.account });
   const move = MOVES[status];
   const reservationId = reservationOf(order);
   if (move) await world.orders.modify(order.id, (o) => move(o, reservationId), NOW);
@@ -500,6 +507,126 @@ function webHoldCases(make: Factory): void {
   webHoldReplayCases(make);
 }
 
+// Una cuenta con su tope de 2 pares.
+const accountOf = (id: string) => ({ id, pairLimit: 2 });
+
+// Crea un pedido WEB de `units` pares de una clienta, con la cuenta y su tope; da el pedido y la promesa.
+async function accountCreate(world: OrdersWorld, account: string, units: number, key?: string) {
+  const order = await placed(world, {
+    ...{ customerId: await world.newCustomer(), units, source: 'WEB' },
+  });
+  return { order, result: createWith(world, order, { account: accountOf(account), key }) };
+}
+
+function accountRejectCases(make: Factory): void {
+  it('WC «Third pair of one account»: 2 pares apartados con un teléfono y 1 más con otro se rechaza', async () => {
+    const world = await make();
+    const account = await world.newAccount();
+    await (
+      await accountCreate(world, account, 2)
+    ).result;
+    const third = await accountCreate(world, account, 1);
+
+    await expect(third.result).rejects.toBeInstanceOf(AccountPairLimitExceededError);
+    expect(await exists(world, third.order)).toBe(false);
+  });
+
+  it('un tercer par de una cuenta se rechaza y otra cuenta no lo nota', async () => {
+    const world = await make();
+    const [account, other] = [await world.newAccount(), await world.newAccount()];
+    await (
+      await accountCreate(world, account, 2)
+    ).result;
+    const mine = await accountCreate(world, account, 1);
+    // Se atiende el rechazo en el acto: mientras se crea el otro pedido no queda sin dueño.
+    const mineSettled = expect(mine.result).rejects.toBeInstanceOf(AccountPairLimitExceededError);
+    const theirs = await accountCreate(world, other, 2);
+
+    await mineSettled;
+    expect((await theirs.result).order.id).toBe(theirs.order.id);
+  });
+}
+
+function accountCountCases(make: Factory): void {
+  it('un pedido PAID de la cuenta no cuenta', async () => {
+    const world = await make();
+    const account = await world.newAccount();
+    await seeded(world, 'PAID', {
+      customerId: await world.newCustomer(),
+      units: 2,
+      source: 'WEB',
+      account: accountOf(account),
+    });
+    const { order, result } = await accountCreate(world, account, 2);
+
+    expect((await result).order.id).toBe(order.id);
+  });
+}
+
+function accountOtherCases(make: Factory): void {
+  it('un pedido sin cuenta no cuenta para ninguna cuenta', async () => {
+    const world = await make();
+    const account = await world.newAccount();
+    await seeded(world, 'RESERVED', {
+      customerId: await world.newCustomer(),
+      units: 2,
+      source: 'WEB',
+    });
+    const { order, result } = await accountCreate(world, account, 2);
+
+    expect((await result).order.id).toBe(order.id);
+  });
+}
+
+function accountRaceCases(make: Factory): void {
+  it('tres a la vez de una cuenta con tope 2 crean dos', async () => {
+    const world = await make();
+    const account = await world.newAccount();
+    const tries = await Promise.all([1, 2, 3].map(() => accountCreate(world, account, 1)));
+    const settled = await Promise.allSettled(tries.map((attempt) => attempt.result));
+
+    expect(settled.filter((entry) => entry.status === 'fulfilled')).toHaveLength(2);
+    const rejected = settled.filter((entry) => entry.status === 'rejected');
+    expect(rejected.map((entry) => entry.reason)).toEqual([
+      expect.any(AccountPairLimitExceededError),
+    ]);
+  });
+}
+
+function accountReplayCases(make: Factory): void {
+  it('WC «Retry while the account is full»: la misma clave devuelve el pedido original sin lanzar', async () => {
+    const world = await make();
+    const account = await world.newAccount();
+    const first = await accountCreate(world, account, 2, 'clave-cuenta-llena');
+    await first.result;
+    const again = await accountCreate(world, account, 2, 'clave-cuenta-llena');
+
+    const replay = await again.result;
+    expect([replay.replayed, replay.order.id]).toEqual([true, first.order.id]);
+    expect(await world.accountOf(first.order.id)).toBe(account);
+  });
+
+  it('el pedido creado guarda su cuenta y uno sin cuenta guarda null', async () => {
+    const world = await make();
+    const account = await world.newAccount();
+    const withAccount = await accountCreate(world, account, 1);
+    const plain = await placed(world, { customerId: await world.newCustomer() });
+    await createWith(world, plain);
+
+    expect((await withAccount.result).order.id).toBe(withAccount.order.id);
+    expect(await world.accountOf(withAccount.order.id)).toBe(account);
+    expect(await world.accountOf(plain.id)).toBeNull();
+  });
+}
+
+function accountCases(make: Factory): void {
+  accountRejectCases(make);
+  accountCountCases(make);
+  accountOtherCases(make);
+  accountRaceCases(make);
+  accountReplayCases(make);
+}
+
 function cartCases(make: Factory): void {
   replayCartCases(make);
   consumeCases(make);
@@ -507,10 +634,11 @@ function cartCases(make: Factory): void {
   codeAndCapCases(make);
 }
 
-// Contrato de las guardas de `create` (D8): el tope de pares, el tope global de la web y el código.
+// Contrato de las guardas de `create` (D8): el tope de pares, el de la cuenta, el tope global de la web y el código.
 export function ordersGuardContract(label: string, make: Factory): void {
   describe(`OrdersRepository, guardas de creación (${label})`, () => {
     capCases(make);
+    accountCases(make);
     webHoldCases(make);
     cartCases(make);
   });
@@ -660,7 +788,7 @@ function readOneCases(make: Factory): void {
 const OPEN: SeedStatus[] = ['RESERVING', 'RESERVED', 'CONFIRMING'];
 const CLOSED: SeedStatus[] = ['PAID', 'EXPIRED', 'CANCELLED', 'REJECTED'];
 
-function reconciliationCases(make: Factory): void {
+function reconciliationCasesA(make: Factory): void {
   it('findForReconciliation trae solo los abiertos, por id desde afterId y hasta el límite', async () => {
     const world = await make();
     const customerId = await world.newCustomer();
@@ -675,6 +803,28 @@ function reconciliationCases(make: Factory): void {
     expect(await world.orders.findForReconciliation(null, 2)).toEqual(open.slice(0, 2));
     expect(await world.orders.findForReconciliation(open[2] as string, 100)).toEqual([]);
   });
+}
+
+function reconciliationCasesB(make: Factory): void {
+  it('findForReconciliation trae también los cerrados con una línea ACTIVE, no los demás', async () => {
+    const world = await make();
+    const customerId = await world.newCustomer();
+    for (const status of [...CLOSED, 'RESERVED'] as SeedStatus[]) {
+      await seeded(world, status, { customerId });
+    }
+    const held = await seeded(world, 'RESERVED', { customerId });
+    const read = [snap(reservationOf(held), 1, 'ACTIVE')];
+    await world.orders.modify(held.id, (o) => o.cancel(read, NOW), NOW);
+    const ids = await world.orders.findForReconciliation(null, 100);
+
+    expect(ids).toContain(held.id);
+    expect(ids).toHaveLength(2);
+  });
+}
+
+function reconciliationCases(make: Factory): void {
+  reconciliationCasesA(make);
+  reconciliationCasesB(make);
 }
 
 function raceCases(make: Factory): void {
@@ -703,10 +853,153 @@ function readCases(make: Factory): void {
   raceCases(make);
 }
 
+const ADDRESS = DeliveryAddress.parse('Calle Sucre 123, Equipetrol') as DeliveryAddress;
+const OTHER_ID = '44444444-4444-4444-8444-444444444444';
+
+const NO_DELIVERY = {
+  ...{ deliveryStatus: 'PENDING', preparedAt: null, preparedBy: null },
+  ...{ deliveredAt: null, deliveredBy: null, deliveryAddress: null },
+};
+
+// Los seis campos de entrega de un pedido leído.
+const deliveryOf = (order: Order) => ({
+  ...{ deliveryStatus: order.deliveryStatus, preparedAt: order.preparedAt },
+  ...{ preparedBy: order.preparedBy, deliveredAt: order.deliveredAt },
+  ...{ deliveredBy: order.deliveredBy, deliveryAddress: order.deliveryAddress },
+});
+
+// Un pedido `PAID` de recojo por preparar ya creado.
+async function paidOrder(world: OrdersWorld): Promise<Order> {
+  return seeded(world, 'PAID', { customerId: await world.newCustomer() });
+}
+
+function deliveryReadCases(make: Factory): void {
+  it('DL «New order»: un pedido nuevo se lee por preparar y sin datos de entrega', async () => {
+    const world = await make();
+    const order = await created(world);
+    const found = (await world.orders.findById(order.id)) as Order;
+
+    expect(deliveryOf(found)).toEqual(NO_DELIVERY);
+  });
+
+  it('un pedido PAID creado también empieza por preparar', async () => {
+    const world = await make();
+    const order = await paidOrder(world);
+    const found = (await world.orders.findById(order.id)) as Order;
+
+    expect([found.status, deliveryOf(found)]).toEqual(['PAID', NO_DELIVERY]);
+  });
+}
+
+// Un PAID a domicilio con dirección ya preparado por `STAFF_ID` a las 2 h.
+async function preparedHome(world: OrdersWorld): Promise<Order> {
+  const order = await paidOrder(world);
+  await world.orders.modify(order.id, (o) => o.setDelivery('DELIVERY', ADDRESS, at(60)), at(60));
+  await world.orders.modify(order.id, (o) => o.markPrepared(STAFF_ID, at(120)), at(120));
+  return order;
+}
+
+function deliveryStepCases(make: Factory): void {
+  it('un PAID a domicilio con dirección, marcado preparado, se lee igual', async () => {
+    const world = await make();
+    const order = await preparedHome(world);
+    const found = (await world.orders.findById(order.id)) as Order;
+
+    expect(deliveryOf(found)).toEqual({
+      ...NO_DELIVERY,
+      ...{ deliveryStatus: 'PREPARED', preparedAt: at(120), preparedBy: STAFF_ID },
+      deliveryAddress: ADDRESS.value,
+    });
+  });
+
+  it('y marcado entregado, se lee igual con las dos personas', async () => {
+    const world = await make();
+    const order = await preparedHome(world);
+    await world.orders.modify(order.id, (o) => o.markDelivered(OTHER_ID, at(180)), at(180));
+    const found = (await world.orders.findById(order.id)) as Order;
+
+    expect(deliveryOf(found)).toMatchObject({
+      ...{ deliveryStatus: 'DELIVERED', deliveredAt: at(180), deliveredBy: OTHER_ID },
+      preparedBy: STAFF_ID,
+    });
+  });
+}
+
+function deliverySaveCases(make: Factory): void {
+  it('modify de PICKUP a DELIVERY con dirección se lee igual, también antes del pago', async () => {
+    const world = await make();
+    const order = await seeded(world, 'RESERVED', { customerId: await world.newCustomer() });
+    await world.orders.modify(order.id, (o) => o.setDelivery('DELIVERY', ADDRESS, NOW), NOW);
+    const found = (await world.orders.findById(order.id)) as Order;
+
+    expect([found.status, found.deliveryMode, found.deliveryAddress]).toEqual([
+      ...['RESERVED', 'DELIVERY', ADDRESS.value],
+    ]);
+  });
+
+  it('modify a PICKUP borra la dirección guardada', async () => {
+    const world = await make();
+    const order = await paidOrder(world);
+    await world.orders.modify(order.id, (o) => o.setDelivery('DELIVERY', ADDRESS, NOW), NOW);
+    await world.orders.modify(order.id, (o) => o.setDelivery('PICKUP', ADDRESS, NOW), NOW);
+    const found = (await world.orders.findById(order.id)) as Order;
+
+    expect([found.deliveryMode, found.deliveryAddress]).toEqual(['PICKUP', null]);
+  });
+}
+
+function deliveryRaceCases(make: Factory): void {
+  it('DL «Delivered twice at the same time»: una sola persona queda como quien entregó', async () => {
+    const world = await make();
+    const order = await paidOrder(world);
+    await world.orders.modify(order.id, (o) => o.markPrepared(STAFF_ID, at(60)), at(60));
+    const deliver = (by: string) =>
+      world.orders.modify(order.id, (o) => o.markDelivered(by, at(120)), at(120));
+    const done = await Promise.all([deliver(STAFF_ID), deliver(OTHER_ID)]);
+
+    expect(done.map((d) => d.result).sort()).toEqual(['DONE', 'SAME']);
+    const found = (await world.orders.findById(order.id)) as Order;
+    const winner = done.find((d) => d.result === 'DONE');
+    expect([found.deliveryStatus, found.deliveredBy]).toEqual([
+      'DELIVERED',
+      winner?.order.deliveredBy,
+    ]);
+  });
+}
+
+function deliveryPickupRaceCases(make: Factory): void {
+  it('preparar y pasar a recojo a la vez nunca deja un paso imposible', async () => {
+    const world = await make();
+    const order = await paidOrder(world);
+    await world.orders.modify(order.id, (o) => o.setDelivery('DELIVERY', ADDRESS, NOW), NOW);
+    const prepare = world.orders.modify(order.id, (o) => o.markPrepared(STAFF_ID, at(60)), at(60));
+    const pickup = world.orders.modify(
+      order.id,
+      (o) => o.setDelivery('PICKUP', null, at(60)),
+      at(60)
+    );
+    await Promise.all([prepare, pickup]);
+    const found = (await world.orders.findById(order.id)) as Order;
+
+    expect([found.deliveryStatus, found.deliveryMode, found.deliveryAddress]).toEqual([
+      ...['PREPARED', 'PICKUP', null],
+    ]);
+  });
+}
+
+function deliveryCases(make: Factory): void {
+  deliveryReadCases(make);
+  deliveryStepCases(make);
+  deliverySaveCases(make);
+  deliveryRaceCases(make);
+  deliveryPickupRaceCases(make);
+}
+
 // Contrato de `modify` y de las lecturas de `OrdersRepository` (D6 «Acciones directas»).
 export function ordersModifyContract(label: string, make: Factory): void {
   describe(`OrdersRepository, modify y lecturas (${label})`, () => {
     modifyCases(make);
     readCases(make);
+    deliveryCases(make);
   });
 }

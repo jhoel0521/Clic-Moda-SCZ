@@ -308,6 +308,47 @@ function webHoldCases(): void {
   });
 }
 
+const ACCOUNT_ID = '5c1f8a3e-0000-4000-8000-000000000001';
+
+// Lo que el repositorio recibe como `account` en cada creación, en el orden de las llamadas.
+const accountsSeen = (create: { mock: { calls: unknown[][] } }) =>
+  create.mock.calls.map(([, guard]) => (guard as { account: unknown }).account);
+
+function accountGuardCases(): void {
+  it('con cuenta, un pedido WEB lleva su id y el tope por clienta; sin cuenta, null', async () => {
+    const world = setup();
+    const create = vi.spyOn(world.orders, 'create');
+    await world.useCase.execute(web(world, 1, { accountId: ACCOUNT_ID }));
+    await world.useCase.execute(web(world, 1, { customer: { phone: '+59170000002', name: null } }));
+    await world.useCase.execute(
+      web(world, 1, { accountId: null, customer: { phone: '+59170000003', name: null } })
+    );
+
+    expect(accountsSeen(create)).toEqual([{ id: ACCOUNT_ID, pairLimit: 2 }, null, null]);
+  });
+
+  it('con origen STAFF o AGENT el tope de cuenta es null aunque llegue accountId', async () => {
+    const world = setup();
+    const create = vi.spyOn(world.orders, 'create');
+    await world.useCase.execute(command(world, { accountId: ACCOUNT_ID }));
+    await world.useCase.execute(
+      agent(world, 1, { accountId: ACCOUNT_ID, customer: { phone: '+59170000002', name: null } })
+    );
+
+    expect(accountsSeen(create)).toEqual([null, null]);
+  });
+}
+
+function accountLimitCases(): void {
+  it('el tope de la cuenta sigue a maxPairsPerCustomer', async () => {
+    const world = setup({ ...SETTINGS, maxPairsPerCustomer: 4 });
+    const create = vi.spyOn(world.orders, 'create');
+    await world.useCase.execute(web(world, 1, { accountId: ACCOUNT_ID }));
+
+    expect(accountsSeen(create)).toEqual([{ id: ACCOUNT_ID, pairLimit: 4 }]);
+  });
+}
+
 function guardCases(): void {
   it('el origen STAFF llega al repositorio sin tope', async () => {
     const world = setup();
@@ -575,6 +616,8 @@ describe('PlaceOrderUseCase, crear con líneas', () => {
   staffCases();
   webCapCases();
   guardCases();
+  accountGuardCases();
+  accountLimitCases();
   webHoldCases();
   waitCases();
   simultaneousCases();

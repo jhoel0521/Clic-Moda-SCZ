@@ -25,15 +25,21 @@ function toCancelled(change: Change, snapshots: readonly ReservationSnapshot[], 
   else change.props = { ...change.props, attentionReason: null };
 }
 
+// D4: un CONFIRMING se cancela solo si su venta no se aplicó y sus ventas ya están bloqueadas.
+const cancellable = (props: OrderProps, salesBlocked: boolean): boolean =>
+  CANCELLABLE.includes(props.status) ||
+  (props.status === 'CONFIRMING' && props.attentionReason === 'SALE_NOT_APPLIED' && salesBlocked);
+
 // Filas de «Cancelar», sobre el estado que queda tras conciliar. No lanza: el caso de uso decide.
 export function cancelChange(
   props: OrderProps,
   snapshots: readonly ReservationSnapshot[],
-  now: Date
+  now: Date,
+  salesBlocked = false
 ): CancelResult {
   const change: Change = { props, events: [] };
   if (props.status === 'CANCELLED') return { ...change, result: 'DONE' };
-  if (!CANCELLABLE.includes(props.status)) return { ...change, result: 'CONFLICT' };
+  if (!cancellable(props, salesBlocked)) return { ...change, result: 'CONFLICT' };
   toCancelled(change, snapshots, now);
   return { ...change, result: 'DONE' };
 }

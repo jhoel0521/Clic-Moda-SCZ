@@ -77,6 +77,18 @@ reservationCommandsRepositoryContract('fake en memoria', () => {
     movements: new InMemoryStockCommandsRepository(store),
     newVariant,
     pendingOf: async (variantId) => pendingIn(store, variantId),
+    rejectCommand: async (key, reason, at) => {
+      const all = [...store.reservationCommands.values()];
+      all.find((command) => command.idempotencyKey.value === key)?.reject(reason, at);
+    },
+    stateOf: async (key) => {
+      const found = [...store.reservationCommands.values()].find(
+        (command) => command.idempotencyKey.value === key
+      );
+      if (!found) return null;
+      const { status, rejectReason, attempts } = found.snapshot;
+      return { status, rejectReason, attempts };
+    },
   };
 });
 

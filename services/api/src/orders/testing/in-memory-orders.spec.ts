@@ -25,6 +25,8 @@ function ordersWorld(): OrdersWorld {
     carts: new InMemoryCartsRepository(store),
     newCustomer: async () => randomUUID(),
     newVariant: async () => randomUUID(),
+    newAccount: async () => randomUUID(),
+    accountOf: async (orderId) => store.accounts.get(orderId) ?? null,
     eventsOf: async (orderId) =>
       store.published
         .filter((event) => event.aggregateId === orderId)

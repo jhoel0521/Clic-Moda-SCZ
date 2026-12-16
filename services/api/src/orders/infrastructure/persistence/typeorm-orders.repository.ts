@@ -7,6 +7,7 @@ import {
 import { EventOutbox } from '../../../shared/infrastructure/events/event-outbox.js';
 import type { Order } from '../../domain/entities/order.entity.js';
 import {
+  AccountPairLimitExceededError,
   CartCodeConsumedError,
   CartCodeExpiredError,
   CartCodeNotFoundError,
@@ -31,9 +32,9 @@ const INSERT_ORDER = `
   INSERT INTO orders (id, customer_id, source, status, status_since, delivery_mode, ref,
     recipient_name, attempt, payment_claimed_at, payment_claimed_by, paid_at, reject_reason,
     expire_reason, attention_reason, cart_code, created_by, idempotency_key, request_hash,
-    created_at, updated_at)
+    created_at, updated_at, account_id)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
-    $20, $21)
+    $20, $21, $22)
   RETURNING number`;
 
 const INSERT_LINE = `
@@ -49,7 +50,9 @@ const LOCK_ORDER = `${SELECT_ORDER} FOR UPDATE`;
 const UPDATE_ORDER = `
   UPDATE orders SET status = $2, status_since = $3, attempt = $4, payment_claimed_at = $5,
     payment_claimed_by = $6, paid_at = $7, reject_reason = $8, expire_reason = $9,
-    attention_reason = $10, updated_at = $11
+    attention_reason = $10, updated_at = $11, delivery_mode = $12, delivery_status = $13,
+    prepared_at = $14, prepared_by = $15, delivered_at = $16, delivered_by = $17,
+    delivery_address = $18
   WHERE id = $1`;
 
 const UPDATE_LINE = `
@@ -58,10 +61,16 @@ const UPDATE_LINE = `
 
 const FIND_BY_RESERVATION = 'SELECT order_id FROM order_lines WHERE reservation_id = $1';
 
-// Por la clave primaria, sin índice propio (D12).
+// Por la clave primaria, sin índice propio (D12). Los abiertos y, por D8, los cerrados con una línea
+// ACTIVE: la reserva de esa línea sigue viva y hay que liberarla.
 const FOR_RECONCILIATION = `
-  SELECT id FROM orders WHERE status IN ('RESERVING','RESERVED','CONFIRMING')
-    AND ($1::uuid IS NULL OR id > $1) ORDER BY id LIMIT $2`;
+  SELECT o.id FROM orders o
+  WHERE ($1::uuid IS NULL OR o.id > $1)
+    AND (o.status IN ('RESERVING','RESERVED','CONFIRMING')
+         OR (o.status IN ('CANCELLED','EXPIRED','REJECTED')
+             AND EXISTS (SELECT 1 FROM order_lines l
+                         WHERE l.order_id = o.id AND l.reservation_status = 'ACTIVE')))
+  ORDER BY o.id LIMIT $2`;
 
 // Pasos de `create` (D8). Los candados son de transacción: se sueltan al confirmar o deshacer.
 const LOCK = 'SELECT pg_advisory_xact_lock($1, hashtext($2))';
@@ -69,6 +78,9 @@ const SELECT_BY_KEY = `SELECT ${ORDER_COLUMNS} FROM orders WHERE idempotency_key
 const HELD_UNITS = `
   SELECT COALESCE(SUM(l.units), 0)::int AS units FROM order_lines l JOIN orders o ON o.id = l.order_id
   WHERE o.customer_id = $1 AND o.status IN ('RESERVING','RESERVED','CONFIRMING')`;
+const ACCOUNT_HELD_UNITS = `
+  SELECT COALESCE(SUM(l.units), 0)::int AS units FROM order_lines l JOIN orders o ON o.id = l.order_id
+  WHERE o.account_id = $1 AND o.status IN ('RESERVING','RESERVED','CONFIRMING')`;
 const WEB_HELD_UNITS = `
   SELECT COALESCE(SUM(l.units), 0)::int AS units FROM order_lines l JOIN orders o ON o.id = l.order_id
   WHERE o.source = 'WEB' AND o.status IN ('RESERVING','RESERVED')`;
@@ -88,6 +100,8 @@ function updateParams(order: Order): unknown[] {
   return [
     ...[p.id, p.status, p.statusSince, p.attempt, p.paymentClaimedAt, p.paymentClaimedBy],
     ...[p.paidAt, p.rejectReason, p.expireReason, p.attentionReason, p.updatedAt],
+    ...[p.deliveryMode, p.deliveryStatus, p.preparedAt, p.preparedBy],
+    ...[p.deliveredAt, p.deliveredBy, p.deliveryAddress],
   ];
 }
 
@@ -107,6 +121,7 @@ function orderParams(order: Order, guard: CreateGuard): unknown[] {
     ...[p.recipientName, p.attempt, p.paymentClaimedAt, p.paymentClaimedBy, p.paidAt],
     ...[p.rejectReason, p.expireReason, p.attentionReason, p.cartCode?.value ?? null, p.createdBy],
     ...[guard.idempotency.key, guard.idempotency.requestHash, p.createdAt, p.updatedAt],
+    guard.account?.id ?? null,
   ];
 }
 
@@ -118,7 +133,7 @@ export class TypeOrmOrdersRepository implements OrdersRepository {
     private readonly outbox: EventOutbox
   ) {}
 
-  // Todo en una transacción, en el orden de D8: la clave, el tope, el tope global de la web, el código y el guardado. El índice
+  // Todo en una transacción, en el orden de D8: la clave, el tope, el de la cuenta, el tope global de la web, el código y el guardado. El índice
   // único de la clave es solo una red: si dispara, la transacción se deshace y el error sale tal cual.
   async create(order: Order, guard: CreateGuard, now: Date): Promise<Created> {
     return this.dataSource.transaction(async (manager): Promise<Created> => {
@@ -127,6 +142,7 @@ export class TypeOrmOrdersRepository implements OrdersRepository {
       const known = await this.findByKey(manager, key, requestHash);
       if (known) return { order: known, replayed: true };
       if (guard.pairLimit !== null) await this.checkPairLimit(manager, order, guard.pairLimit);
+      if (guard.account) await this.checkAccountPairLimit(manager, order, guard.account);
       if (guard.webHoldLimit !== null) await this.checkWebHold(manager, order, guard.webHoldLimit);
       if (guard.cartCode) await this.consumeCode(manager, guard.cartCode, order.id, now);
       await this.insertOrder(manager, order, guard);
@@ -191,6 +207,20 @@ export class TypeOrmOrdersRepository implements OrdersRepository {
     const rows: { units: number }[] = await manager.query(HELD_UNITS, [order.customerId]);
     const wanted = order.lines.reduce((total, line) => total + line.units, 0);
     if (rows[0].units + wanted > limit) throw new PairLimitExceededError();
+  }
+
+  // Tope de la cuenta (D11): con el candado de la cuenta, sus pares en pedidos abiertos más los del nuevo.
+  // Usa el espacio de claves de la clienta: un id de cuenta nunca es el de una clienta. Siempre se toma
+  // después del candado de la clienta, así dos creaciones no se esperan en círculo.
+  private async checkAccountPairLimit(
+    manager: EntityManager,
+    order: Order,
+    account: { id: string; pairLimit: number }
+  ) {
+    await manager.query(LOCK, [NS_ORDER_CUSTOMER, account.id]);
+    const rows: { units: number }[] = await manager.query(ACCOUNT_HELD_UNITS, [account.id]);
+    const wanted = order.lines.reduce((total, line) => total + line.units, 0);
+    if (rows[0].units + wanted > account.pairLimit) throw new AccountPairLimitExceededError();
   }
 
   // Tope global de la web (D4): sin candado, es un tope blando. Cuenta los pares de pedidos WEB en

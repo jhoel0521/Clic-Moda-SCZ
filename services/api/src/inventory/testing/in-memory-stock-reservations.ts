@@ -12,19 +12,45 @@ export class InMemoryStockReservations implements StockReservationsRepository {
   constructor(private readonly store: InMemoryStockStore = new InMemoryStockStore()) {}
 
   // Todas o ninguna (D3): se congela sobre copias y solo se guardan si todas se pudieron congelar.
-  async freezeAll(
-    holderRef: string,
-    reservationIds: string[],
-    now: Date,
-    holdSeconds: number
-  ): Promise<boolean> {
+  async freezeAll(holderRef: string, reservationIds: string[], now: Date): Promise<boolean> {
     const requested = [...new Set(reservationIds)].map((id) => this.ofHolder(id, holderRef));
     if (requested.some((reservation) => !reservation?.canFreeze(now))) return false;
     for (const reservation of requested as StockReservation[]) {
-      reservation.freeze(now, holdSeconds);
+      reservation.freeze(now);
       this.store.reservations.set(reservation.id.value, reservation);
     }
     return true;
+  }
+
+  async holdForCollection(holderRef: string, now: Date, capSeconds: number): Promise<number> {
+    return this.change(holderRef, (r) => r.holdForCollection(now, capSeconds));
+  }
+
+  async releaseCollectionHold(holderRef: string, now: Date, ttlSeconds: number): Promise<number> {
+    return this.change(holderRef, (r) => r.releaseCollectionHold(now, ttlSeconds));
+  }
+
+  async extendForAttachment(
+    holderRef: string,
+    now: Date,
+    extension: { seconds: number; capSeconds: number }
+  ): Promise<number> {
+    return this.change(holderRef, (r) =>
+      r.extendForAttachment(now, extension.seconds, extension.capSeconds)
+    );
+  }
+
+  // Aplica el cambio a una copia de cada reserva del titular y guarda las que cambiaron.
+  private change(holderRef: string, apply: (reservation: StockReservation) => boolean): number {
+    let changed = 0;
+    for (const found of [...this.store.reservations.values()]) {
+      if (found.holderRef?.value !== holderRef) continue;
+      const copy = StockReservation.restore({ ...found.snapshot });
+      if (!apply(copy)) continue;
+      this.store.reservations.set(copy.id.value, copy);
+      changed++;
+    }
+    return changed;
   }
 
   async findByHolder(holderRef: string): Promise<HolderReservationRow[]> {
@@ -41,6 +67,7 @@ export class InMemoryStockReservations implements StockReservationsRepository {
         expiresAt: reservation.expiresAt,
         frozenUntil: reservation.frozenUntil,
         saleFailed: reservation.saleFailed,
+        salePending: this.salePending(reservation),
       }));
   }
 
@@ -66,13 +93,24 @@ export class InMemoryStockReservations implements StockReservationsRepository {
     this.store.reservations.set(reservationId, StockReservation.restore(props));
   }
 
-  // Retenidas (D4 «Vigilancia»): vivas vencidas hace 60 s o más, o con un RELEASE agotado.
+  // Retenidas (D4 «Vigilancia»): las ACTIVE vencidas hace 60 s o más, o las vivas con un RELEASE
+  // agotado. Una FROZEN no vence, así que no cuenta por su hora.
   async overdueCount(now: Date): Promise<number> {
     const limit = new Date(now.getTime() - 60_000);
     return [...this.store.reservations.values()].filter(
       (reservation) =>
         reservation.isLive && (reservation.isDue(limit) || this.releaseExhausted(reservation))
     ).length;
+  }
+
+  // Existe un SELL PENDING de la reserva: su venta sigue en camino.
+  private salePending(reservation: StockReservation): boolean {
+    return [...this.store.reservationCommands.values()].some(
+      (command) =>
+        command.type === 'SELL' &&
+        command.status === 'PENDING' &&
+        command.reservationId.equals(reservation.id)
+    );
   }
 
   private releaseExhausted(reservation: StockReservation): boolean {

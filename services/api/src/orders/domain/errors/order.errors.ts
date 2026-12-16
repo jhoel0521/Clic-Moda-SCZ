@@ -33,6 +33,14 @@ export class WebHoldLimitReachedError extends ConflictError {
   }
 }
 
+export class AccountPairLimitExceededError extends ConflictError {
+  readonly code: string = 'ACCOUNT_PAIR_LIMIT_EXCEEDED';
+
+  constructor() {
+    super('La cuenta ya tiene el máximo de pares apartados');
+  }
+}
+
 export class CartCodeConsumedError extends ConflictError {
   readonly code: string = 'CART_CODE_CONSUMED';
 
@@ -57,11 +65,36 @@ export class CartCodeNotFoundError extends ConflictError {
   }
 }
 
+// «Confirmar pago» con un estado esperado que el pedido, ya conciliado, ya no tiene: dice el que tiene.
+export class OrderStatusChangedError extends ConflictError {
+  readonly code: string = 'ORDER_STATUS_CHANGED';
+
+  constructor(status: string) {
+    super('El pedido cambió de estado y ya no se puede confirmar', { status });
+  }
+}
+
 export class OrderTransitionConflictError extends ConflictError {
   readonly code: string = 'ORDER_TRANSITION_CONFLICT';
 
   constructor() {
     super('El pedido no admite esa acción en su estado actual');
+  }
+}
+
+export class DeliveryAddressMissingError extends ConflictError {
+  readonly code: string = 'DELIVERY_ADDRESS_MISSING';
+
+  constructor() {
+    super('Falta la dirección de entrega: escríbela antes de marcar el pedido preparado');
+  }
+}
+
+export class OrderSaleInProgressError extends ConflictError {
+  readonly code: string = 'SALE_IN_PROGRESS';
+
+  constructor() {
+    super('La venta de este pedido se sigue intentando; espera a que termine');
   }
 }
 

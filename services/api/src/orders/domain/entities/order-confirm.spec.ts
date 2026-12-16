@@ -176,7 +176,7 @@ function startAttemptCases(): void {
   });
 }
 
-// Pedido de 2 líneas CONFIRMING cuya línea 1 se vendió y la venta de la línea 2 falló.
+// Pedido de 2 líneas CONFIRMING cuya línea 1 se vendió y la venta de la línea 2 falló: sigue CONFIRMING.
 function partiallySold(): Order {
   const order = orderIn('CONFIRMING', ['ACTIVE', 'ACTIVE'], { paid: true });
   reconcile(order, [snap('res-1', 1, 'SOLD'), snap('res-2', 2, 'FROZEN', { saleFailed: true })]);
@@ -184,26 +184,19 @@ function partiallySold(): Order {
 }
 
 function partialSaleCases(): void {
-  it('OL «Partial sale then late payment» (dominio): el intento nuevo solo aparta la línea 2', () => {
+  it('OL «Partial sale then late payment» (dominio): confirmar otra vez devuelve DONE sin intento nuevo', () => {
     const order = partiallySold();
-    confirm(order, [snap('res-1', 1, 'SOLD'), snap('res-2', 2, 'RELEASED')], at(310));
-    const second = [
-      snap('res-1', 1, 'SOLD'),
-      snap('res-2', 2, 'RELEASED'),
-      snap('new-2', 2, 'ACTIVE'),
-    ];
-    reconcile(order, second, at(320));
-    expect([order.status, order.attentionReason]).toEqual(['RESERVED', 'PAYMENT_TO_CONFIRM']);
+    const read = [snap('res-1', 1, 'SOLD'), snap('res-2', 2, 'FROZEN', { saleFailed: true })];
 
-    expect(confirm(order, second, at(330))).toEqual({ kind: 'FREEZE', reservationIds: ['new-2'] });
-    complete(order, true, ['new-2'], at(330));
-    reconcile(order, [snap('res-1', 1, 'SOLD'), snap('new-2', 2, 'SOLD')], at(340));
-
-    expect(order.status).toBe('PAID');
+    expect(confirm(order, read, at(310))).toEqual({ kind: 'DONE' });
+    expect([order.status, order.attentionReason, order.attempt]).toEqual([
+      'CONFIRMING',
+      'SALE_NOT_APPLIED',
+      1,
+    ]);
     const events = pulled(order);
-    const placed = events.filter((event) => event.type === 'order.placed');
-    const confirmed = events.filter((event) => event.type === 'order.payment_confirmed');
-    expect([ids(placed[0], 'lines'), ids(confirmed[0], 'lines')]).toEqual([['new-2'], ['new-2']]);
+    expect(events.map((event) => event.type)).toEqual(['order.attention_required']);
+    expect(events.some((event) => 'release' in event)).toBe(false);
   });
 }
 
@@ -298,4 +291,35 @@ describe('Order: forma de los eventos, statusSince y updatedAt', () => {
   shapeCases();
   statusSinceCases();
   updatedAtCases();
+});
+
+function expectedStatusCases(): void {
+  it('OL «Expected status matches»: con RESERVED esperado y RESERVED sigue como siempre', () => {
+    const order = orderIn('RESERVED', ['ACTIVE']);
+
+    const step = order.confirmPayment(BY, [], NOW, newIds, 'RESERVED');
+
+    expect(step).toEqual({ kind: 'FREEZE', reservationIds: [expect.any(String)] });
+    expect([order.paymentClaimedBy, order.paymentClaimedAt]).toEqual([BY, NOW]);
+  });
+
+  it.each(['EXPIRED', 'CANCELLED', 'CONFIRMING', 'PAID'] as const)(
+    'OL «Expected status no longer holds» (%s): STATUS_CHANGED sin pago anotado ni caso abierto',
+    (status) => {
+      const order = orderIn(status, ['ACTIVE']);
+
+      const step = order.confirmPayment(BY, [], NOW, newIds, 'RESERVED');
+
+      expect(step).toEqual({ kind: 'STATUS_CHANGED', status });
+      expect([order.paymentClaimedBy, order.attentionReason, pulled(order)]).toEqual([
+        null,
+        null,
+        [],
+      ]);
+    }
+  );
+}
+
+describe('Order.confirmPayment con estado esperado', () => {
+  expectedStatusCases();
 });
