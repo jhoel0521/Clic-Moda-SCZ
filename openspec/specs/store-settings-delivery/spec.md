@@ -34,7 +34,7 @@ La tienda MUST renderizar en el HTML inicial el nombre, la paleta y las etiqueta
 - **THEN** el primer cuadro ya usa esa paleta y el HTML contiene las etiquetas de titulo y descripcion
 
 ### Requirement: Defaults are used when settings are unavailable
-El sistema SHALL usar los ultimos valores validos y, si no hay, la semilla ("Clic Moda SC" y la paleta predeterminada) cuando la API no responda, sin mostrar un error al visitante.
+El sistema SHALL usar los ultimos valores validos y, si no hay, la semilla ("Vera Shoes" y la paleta predeterminada) cuando la API no responda, sin mostrar un error al visitante.
 
 #### Scenario: API down
 - **WHEN** la API falla despues de haber servido un valor valido
