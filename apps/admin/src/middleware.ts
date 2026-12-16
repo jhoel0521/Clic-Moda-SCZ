@@ -1,4 +1,6 @@
+import type { APIContext, MiddlewareNext } from 'astro';
 import { defineMiddleware } from 'astro:middleware';
+import { noindexEnabled, withNoindex } from './lib/noindex';
 import { readSession, SESSION_COOKIE } from './lib/session';
 
 const PUBLIC_PATHS = ['/login', '/api/login', '/favicon.svg'];
@@ -6,7 +8,7 @@ const isPublic = (path: string): boolean => PUBLIC_PATHS.includes(path) || path.
 
 // Exige sesión en todo el panel. Las pantallas redirigen al inicio de sesión (con el destino) y las
 // rutas /api/* responden 401 en JSON.
-export const onRequest = defineMiddleware(async (context, next) => {
+async function guard(context: APIContext, next: MiddlewareNext): Promise<Response> {
   const { pathname, search } = context.url;
   const session = readSession(context.cookies.get(SESSION_COOKIE)?.value);
   context.locals.session = session;
@@ -15,4 +17,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
     return Response.json({ message: 'Se requiere iniciar sesión' }, { status: 401 });
   }
   return context.redirect(`/login?next=${encodeURIComponent(pathname + search)}`);
+}
+
+// Demo pública: que los buscadores no la muestren (SITE_NOINDEX=1), también en la pantalla de acceso.
+export const onRequest = defineMiddleware(async (context, next) => {
+  const response = await guard(context, next);
+  return noindexEnabled() ? withNoindex(response) : response;
 });
