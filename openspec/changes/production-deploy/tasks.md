@@ -199,7 +199,8 @@ Pedida el 2026-12-16, después de fusionar la rama de las etapas 1 a 4. No depen
   - Verifica: los resultados con números van en el informe de la tarea; al terminar se borra solo lo creado.
 
 - [ ] 7.7 [infra] Desplegar en Coolify.
-  - Pendiente: lo hace quien administra el servidor, después de fusionar la rama; no es parte de este árbol. Verifica en la demo real: la tienda y el panel con HTTPS, `X-Robots-Tag` en ambas, la IP real tras el Traefik del servidor (`WEB_ORDER_LIMIT` bajo mientras se prueba) y la contraseña del Gerente en las variables del recurso.
+  - Avance (2026-12-16): desplegada desde `c9e17c6` (construcción y arranque: 4 min 10 s). Comprobado desde internet: certificados válidos en tienda y panel, HTTP redirige a HTTPS (302), 9 productos, `X-Robots-Tag: noindex, nofollow` en las dos, formulario del carrito 303 desde un navegador real, entrada al panel con datos falsos 401 (no 403), puertos 10010, 10011, 10012 y 5432 cerrados, sin cambios en los demás proyectos del servidor, claves `SERVICE_PASSWORD_*` generadas al guardar y el `command` de varias líneas funcionando.
+  - Pendiente: falta un pedido completo, la IP real desde dos redes (con `WEB_ORDER_LIMIT` bajo mientras se prueba), cargar las fotos y entrar con el Gerente. Sigue abierta hasta tenerlos. Verifica en la demo real: la tienda y el panel con HTTPS, `X-Robots-Tag` en ambas, la IP real tras el Traefik del servidor (`WEB_ORDER_LIMIT` bajo mientras se prueba) y la contraseña del Gerente en las variables del recurso.
 
 ## Workflow follow-up
 

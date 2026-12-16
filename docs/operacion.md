@@ -297,6 +297,8 @@ pnpm db:seed:photos -- .demo-fotos
 
 No reemplaza fotos que ya existen (agrega `--force` para hacerlo; `--dry` solo muestra el plan).
 
+**Rama y despliegue.** La aplicación sigue la rama `feat/demo-coolify` con despliegue manual. Al fusionar esa rama en `main`, cambia la rama a `main` en Coolify antes de volver a desplegar; si no, el servidor se queda en la rama vieja.
+
 **Actualizar.** Sube los cambios a la rama y pulsa «Redeploy» en Coolify (o activa el webhook del repositorio). Se reconstruyen las imágenes y los datos se conservan. Si cambias `SHOP_DOMAIN` o `ADMIN_DOMAIN`, cambia también «Domains» y vuelve a desplegar: el dominio queda dentro de la imagen.
 
 **Borrar la demo.** En Coolify, «Delete» del recurso con la casilla de borrar volúmenes marcada (así se van la base y las fotos); después, si el proyecto `clic-moda-demo` queda vacío, bórralo.
