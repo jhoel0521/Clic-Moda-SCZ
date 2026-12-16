@@ -536,7 +536,7 @@ Valen mientras el dueño no las cambie.
 | Compra de dominio y servidor, y DNS apuntado | Socios; el DNS, el desarrollador | `production-deploy` | La tienda no se abre al público |
 | Cuenta de Google para la pantalla de permiso | Dueño | `production-deploy` | Entrar con Google queda apagado |
 | Inventario real con fotos | Socios | Abrir la tienda al público | La tienda no se abre al público |
-| Nombre, logo y color definitivos | Socios | Abrir la tienda al público | Marca de semilla «Clic Moda SC» |
+| Nombre, logo y colores definitivos | El dueño los definió el 2026-12-16 (Vera Shoes; change `vera-shoes-brand`) | Abrir la tienda al público | Hecho |
 | Cuenta de DeepSeek con saldo y clave | Desarrollador | `sales-agent` | Las pruebas usan el modelo guionado |
 | Textos del negocio: envíos, pagos, cambios, tallas, horarios y dirección | Socios | `sales-agent` | Se usan los textos genéricos |
 | Chats reales de venta exportados (mínimo 20) | Socios | La evaluación del agente | Se mide con los casos escritos por otra persona |
