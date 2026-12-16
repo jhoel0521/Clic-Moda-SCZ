@@ -3,7 +3,7 @@ import { absoluteUrl, buildSeo, linkImage, siteOrigin, type SeoInput } from './s
 
 const ID = '9f3a21b4-0c1d-4e5f-8a6b-7c8d9e0f1a2b';
 const base: SeoInput = {
-  siteName: 'Clic Moda SC',
+  siteName: 'Vera Shoes',
   title: 'Bota Andes',
   description: 'Bota de cuero con horma ancha, tallas 38 a 42.',
   path: '/p/bota-andes',
@@ -47,7 +47,7 @@ describe('buildSeo: página con imagen propia', () => {
   });
 
   it('el título incluye el nombre de la tienda', () => {
-    expect(seo.title).toBe('Bota Andes · Clic Moda SC');
+    expect(seo.title).toBe('Bota Andes · Vera Shoes');
   });
 });
 
@@ -57,7 +57,7 @@ describe('buildSeo: título de compartir', () => {
 
     expect(find(seo.meta, 'og:title')).toBe('Bota Andes · Bs 349,90');
     expect(find(seo.meta, 'twitter:title')).toBe('Bota Andes · Bs 349,90');
-    expect(seo.title).toBe('Bota Andes · Clic Moda SC');
+    expect(seo.title).toBe('Bota Andes · Vera Shoes');
   });
 
   it('sin shareTitle, los dos son el título', () => {
@@ -83,11 +83,11 @@ describe('buildSeo: respaldo de imagen', () => {
   });
 
   it('el título no repite el nombre cuando son iguales', () => {
-    expect(buildSeo({ ...base, title: 'Clic Moda SC' }).title).toBe('Clic Moda SC');
+    expect(buildSeo({ ...base, title: 'Vera Shoes' }).title).toBe('Vera Shoes');
   });
 
   it('tampoco lo repite si el título ya lo incluye', () => {
-    const title = 'Clic Moda SC · Calzado de moda';
+    const title = 'Vera Shoes · Calzado de moda';
 
     expect(buildSeo({ ...base, title }).title).toBe(title);
   });

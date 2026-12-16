@@ -34,7 +34,7 @@ const REQUEST_TIMEOUT_MS = 3_000;
 
 // Respaldo si la API nunca respondió: la marca provisional y sin datos de contacto (no se muestra WhatsApp).
 export const FALLBACK_SETTINGS: StoreSettings = {
-  brandName: 'Clic Moda SC',
+  brandName: 'Vera Shoes',
   tagline: 'Calzado de moda en Santa Cruz',
   color: {
     primary: '#c7305a',
@@ -45,7 +45,7 @@ export const FALLBACK_SETTINGS: StoreSettings = {
   },
   logo: null,
   seo: {
-    title: 'Clic Moda SC · Calzado de moda en Santa Cruz',
+    title: 'Vera Shoes · Calzado de moda en Santa Cruz',
     description:
       'Zapatos de moda en Santa Cruz de la Sierra. Mira el catálogo, elige tu talla y cierra tu compra por WhatsApp.',
     shareImage: null,
