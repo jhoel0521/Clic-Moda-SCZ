@@ -264,14 +264,14 @@ Una demo pública con productos de ejemplo, en un servidor de Coolify compartido
 
 **Crear la aplicación.** En Coolify: proyecto `clic-moda-demo` → recurso del repositorio con el tipo **Docker Compose**, rama de la demo, carpeta base `/` y archivo `/docker-compose.coolify.yml`. En «Domains» de cada servicio pon la dirección con `https://`: `shop` → la tienda y `admin` → el panel (el puerto sale de `expose`; no hace falta escribirlo). Sin copias: los datos de la demo viven en volúmenes del servidor y no se respaldan.
 
-**Direcciones.** Tienda `https://verashoes-demo.72.60.143.106.sslip.io`, panel `https://verashoes-demo-panel.72.60.143.106.sslip.io`.
+**Direcciones.** Tienda `https://<tienda-demo>` y panel `https://<panel-demo>`: los dominios que se asignen a la demo (el dueño del servidor los conoce).
 
 **Variables que se escriben** (pestaña «Environment Variables»):
 
 | Variable | Valor |
 | --- | --- |
-| `SHOP_DOMAIN` | `verashoes-demo.72.60.143.106.sslip.io` (solo el dominio, sin `https://`; el mismo de «Domains») |
-| `ADMIN_DOMAIN` | `verashoes-demo-panel.72.60.143.106.sslip.io` (igual) |
+| `SHOP_DOMAIN` | `<tienda-demo>` (solo el dominio, sin `https://`; el mismo de «Domains») |
+| `ADMIN_DOMAIN` | `<panel-demo>` (igual) |
 | `INITIAL_MANAGER_EMAIL` | `gerente@verashoes.local` |
 | `SEED_WHATSAPP` | opcional: el WhatsApp que muestra la tienda, de 10 a 15 dígitos con código de país (`59171234567`). Solo cuenta al crearse la configuración inicial; después se cambia en el panel. Vacío: queda el número de ejemplo del código |
 
@@ -290,7 +290,7 @@ Una demo pública con productos de ejemplo, en un servidor de Coolify compartido
 **Cargar las fotos.** Las fotos de `.demo-fotos/` no están en el repositorio y la API no se abre a internet: se suben por el panel, que ya reenvía las imágenes y las fotos de producto. Desde un equipo con Node y la carpeta de fotos (nombres `<slug>-<n>.jpg`):
 
 ```bash
-PANEL_URL=https://verashoes-demo-panel.72.60.143.106.sslip.io \
+PANEL_URL=https://<panel-demo> \
 PHOTOS_EMAIL=gerente@verashoes.local PHOTOS_PASSWORD='<contraseña del Gerente>' \
 pnpm db:seed:photos -- .demo-fotos
 ```
