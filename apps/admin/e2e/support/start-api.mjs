@@ -26,6 +26,12 @@ const env = {
   INITIAL_MANAGER_PASSWORD: PASSWORD,
   MEDIA_STORAGE: 'disk',
   MEDIA_DISK_DIR: '.media-flows',
+  // El agente guionado y el canal simulado: el tablero de casos se prueba sin servicios externos.
+  AGENT_MODEL: 'scripted',
+  CHANNEL_ADAPTER: 'simulator',
+  // Las pruebas crean varias cuentas desde la misma IP.
+  CUSTOMER_AUTH_LIMIT: '1000',
+  CUSTOMER_LOGIN_LIMIT: '1000',
 };
 
 function run(command, args, options = {}) {

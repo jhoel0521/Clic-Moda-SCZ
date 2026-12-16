@@ -27,6 +27,20 @@ async function placeOrder(): Promise<Placed> {
   return { id: order.id, name, code: order.code };
 }
 
+interface Hold {
+  orders: number;
+  pairs: number;
+  limit: number;
+}
+
+// Lo que ya hay apartado desde la web: otros recorridos dejan pedidos, así que se compara antes y después.
+async function holdNow(): Promise<Hold> {
+  const api = await asRole('atencion');
+  const body = await (await api.get('/api/orders')).json();
+  await api.dispose();
+  return body.webHold ?? { orders: 0, pairs: 0, limit: 0 };
+}
+
 async function act(id: string, action: 'confirm-payment' | 'cancel'): Promise<void> {
   const api = await asRole('atencion');
   const response = await api.post(`/api/orders/${id}/${action}`);
@@ -44,12 +58,16 @@ async function openAs(browser: Browser, role: Role, path = '/pedidos'): Promise<
 const detail = (page: Page) => page.getByRole('dialog', { name: 'Detalle del pedido' });
 
 test('un pedido web aparece en «Esperando pago» y el volumen cuenta su par', async ({ browser }) => {
+  const before = await holdNow();
   const order = await placeOrder();
   const page = await openAs(browser, 'atencion');
 
   await expect(page.getByRole('tab', { name: 'Esperando pago', selected: true })).toBeVisible();
   await expect(page.getByRole('button', { name: new RegExp(order.code) })).toBeVisible();
-  await expect(page.getByText(/Apartados sin pago desde la web: 1 de \d+ pares, en 1 pedido$/)).toBeVisible();
+  const orders = before.orders + 1;
+  const hold = page.getByText(/^Apartados sin pago desde la web: /);
+  await expect(hold).toContainText(`${before.pairs + 1} de `);
+  await expect(hold).toContainText(`en ${orders} ${orders === 1 ? 'pedido' : 'pedidos'}`);
   await act(order.id, 'cancel');
   await page.context().close();
 });
@@ -79,7 +97,9 @@ test('Atención ve «Confirmar pago» y «Cancelar pedido» en un pedido apartad
   await page.context().close();
 });
 
-test('Despacho ve solo «Pagados», con «Abrir chat» y sin acciones', async ({ browser }) => {
+test('Despacho ve solo «Pagados», con «Abrir chat» y sin «Confirmar pago» ni «Cancelar pedido»', async ({
+  browser,
+}) => {
   const order = await placeOrder();
   await act(order.id, 'confirm-payment');
   const page = await openAs(browser, 'despacho');

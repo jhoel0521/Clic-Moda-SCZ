@@ -52,11 +52,45 @@ export async function receiveStock(api: APIRequestContext, variantId: string, un
 const FLOWS_API = 'http://localhost:10018';
 
 // Crea un pedido web directo en la API de flujos (el proxy del panel no reenvía `public/orders`) y devuelve su id.
-export async function createWebOrder(sku: string, phone: string): Promise<{ id: string; code: string }> {
+export async function createWebOrder(
+  sku: string,
+  phone: string,
+  deliveryMode: 'PICKUP' | 'DELIVERY' = 'PICKUP'
+): Promise<{ id: string; code: string }> {
   const api = await playwrightRequest.newContext({ baseURL: FLOWS_API });
-  const body = { customer: { phone, name: 'Ana Flujo' }, lines: [{ sku, units: 1 }], deliveryMode: 'PICKUP' };
+  const body = { customer: { phone, name: 'Ana Flujo' }, lines: [{ sku, units: 1 }], deliveryMode };
   const response = await api.post('/public/orders', { data: body, headers: { 'Idempotency-Key': randomUUID() } });
   const order = await response.json();
   await api.dispose();
   return order;
+}
+
+// Correo y WhatsApp nuevos en cada llamada: los tres proyectos comparten base y ambos son únicos.
+export const uniqueCustomer = (): { email: string; phone: string } => ({
+  email: `cuenta-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e4)
+    .toString()
+    .padStart(4, '0')}@flows.local`,
+  phone: uniquePhone(),
+});
+
+export interface CreatedCustomer {
+  email: string;
+  phone: string;
+  name: string;
+}
+
+// Crea la cuenta directo en la API de flujos (el proxy del panel no reenvía `customer/*`) y le pone nombre y WhatsApp.
+export async function createCustomerAccount(input: CreatedCustomer): Promise<{ id: string }> {
+  const api = await playwrightRequest.newContext({ baseURL: FLOWS_API });
+  const signup = await api.post('/customer/auth/signup', { data: { email: input.email, password: PASSWORD } });
+  expect(signup.status()).toBe(201);
+  const cookie = /clic_customer_sid=[^;]+/.exec(signup.headers()['set-cookie'] ?? '')?.[0] ?? '';
+  const profile = await api.patch('/customer/me', {
+    data: { name: input.name, phone: input.phone },
+    headers: { cookie },
+  });
+  expect(profile.status()).toBe(200);
+  const account = await profile.json();
+  await api.dispose();
+  return account;
 }
