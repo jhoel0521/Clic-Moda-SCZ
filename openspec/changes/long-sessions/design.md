@@ -9,6 +9,8 @@ Motivo y alcance: `proposal.md`. Lo que hay hoy y condiciona el diseño:
 - **Los roles se leen en la API en cada petición**, pero el menú y los botones salen de la copia `user` de la cookie. Hoy envejece 15 minutos como máximo.
 - **El panel hace llamadas a la vez.** Cada pantalla con chats consulta cada 3 segundos, y una persona puede tener varias pestañas.
 - **`@nestjs/authentication` admite una sola configuración de sesiones** (`session`), y la usan las clientas, con su cookie y sus 30 días.
+- **La sesión de la clienta ya vive en la base** (`customer_sessions`) y «Cerrar sesión» ya la borra ahí. Le sobra un tope fijo: 30 días desde que entra, la use o no. La tienda copia la cookie al entrar y nunca la renueva.
+- **Una cuenta sin uso se borra a los 365 días** (`RETENTION_IDLE_ACCOUNT_DAYS`), contados desde `customer_accounts.last_sign_in_at`, que solo cambia al abrir una sesión.
 - **La contraseña del personal** solo se cambia con el comando `reset-password`; no cierra nada.
 - **Supuesto:** cada persona usa su propio celular o computadora. El dueño aún no lo confirmó. Si comparten uno, el diseño sirve igual, pero deben usar «Salir» al terminar.
 
@@ -19,13 +21,25 @@ Motivo y alcance: `proposal.md`. Lo que hay hoy y condiciona el diseño:
 - Una sola sesión por entrada, que vive en la base y se puede cerrar al instante.
 - Que ni las llamadas a la vez ni un corte de la API saquen a nadie.
 - No cambiar lo que usan los scripts (`accessToken`, cookie del panel).
+- Que las clientas con la sesión abierta sigan dentro al publicar.
 
 **Non-Goals:**
 
+- Unir las sesiones del equipo y de las clientas: siguen separadas, con su tabla, su cookie y sus rutas.
 - Guardar el modelo del equipo, la IP o el lugar de cada sesión.
 - Más de una instancia con almacenamiento distinto: la base sigue siendo una sola.
 
 ## Decisions
+
+| | Panel (equipo) | Tienda (clientas) |
+|---|---|---|
+| Dónde vive la sesión | `staff_sessions`, nueva | `customer_sessions`, ya existe |
+| Se cierra sin uso a los | 90 días | 365 días |
+| Se renueva | con cada uso, como mucho una vez por hora | igual |
+| Cookie del navegador | 400 días, renovada en cada pantalla | 400 días, renovada en las páginas con sesión |
+| Salir de todos los equipos | en el diálogo de «Salir» | en «Mis datos» |
+
+El panel abre pedidos, teléfonos y cobros de todas las clientas, así que su plazo es más corto. El de la tienda es igual al de borrar una cuenta sin uso. D1 a D10 son del panel; D11 a D14, de la tienda.
 
 ### D1. Sesión guardada en la base, no token que se renueva
 
@@ -148,10 +162,65 @@ El diálogo usa `ui/dialog.tsx` y `Button`, con los mismos tokens. «Salir» era
 
 `docs/operacion.md` cambia «cambiar `AUTH_JWT_KEY` cierra todas las sesiones» por `TRUNCATE staff_sessions`, agrega qué hacer si se pierde un celular y corrige la sección 14, que hoy dice que la contraseña se cambia desde el panel: esa pantalla no existe, se usa `reset-password`.
 
+### D11. La sesión de la clienta pierde su tope fijo
+
+En `customer-authentication.options.ts`: `idleTtl: '365d'`, `touchInterval: '1h'` y `absoluteTtl: '36500d'`. El paquete siempre pide un tope, y 100 años es casi el máximo que acepta; en la práctica solo cuenta el plazo sin uso.
+
+Dos ajustes en `TypeOrmCustomerSessionStore`:
+
+- `createSession` borra hoy las sesiones con `expires_at` pasado. Con ese tope no borraría nunca, así que también borra las que llevan más de 365 días sin uso. El plazo es una constante que comparten las opciones y el almacén.
+- `touchSession` anota el uso también en la cuenta (D12).
+
+`1795600000002-ExtendCustomerSessions` pone `expires_at = created_at + 36500 días` solo a las sesiones que aún no vencieron. `down` las devuelve a 30 días desde que se abrieron.
+
+**Alternativa.** Mover `expires_at` con cada uso: el paquete lo trata como fijo y lo copia al cambiar la contraseña; habría dos plazos que mantener iguales.
+
+### D12. El último uso de la cuenta
+
+`touchSession` actualiza la sesión y `customer_accounts.last_sign_in_at` en una sola sentencia, y solo hacia adelante:
+
+```sql
+WITH touched AS (
+  UPDATE customer_sessions SET last_active_at = $2
+  WHERE id = $1 AND last_active_at < $2 RETURNING user_id
+)
+UPDATE customer_accounts a SET last_sign_in_at = $2
+FROM touched t WHERE a.id::text = t.user_id AND a.last_sign_in_at < $2
+```
+
+Toca primero la sesión y después la cuenta, el mismo orden que el borrado de una cuenta, para que no se bloqueen entre sí. El paquete ya atiende la petición si esta escritura falla.
+
+La columna conserva su nombre; cambia su nota en `docs/database.dbml`. Renombrarla obligaría a tocar el borrado por plazo y sus pruebas sin cambiar nada para nadie.
+
+**Alternativa.** Que el borrado mire las sesiones abiertas: la regla quedaría repartida en dos tablas, y una sesión cerrada ayer no contaría como uso.
+
+### D13. La cookie de la tienda
+
+La API decide cuándo vence la sesión; la cookie solo tiene que durar más. `shopCookiesFrom` da 400 días a `cuenta` (0 sigue borrándola); `cuenta_google` conserva la duración de la API.
+
+El middleware la renueva **antes** de llamar a la página, en `/cuenta/*`, `/carrito`, `/pedido/*` y `/p/<slug>`. Así, si la página la borra o la cambia, gana la página. Esas respuestas ya son privadas cuando hay sesión. La portada y `/catalogo` no la renuevan: su respuesta debe ser igual para todas.
+
+### D14. Cerrar sesión en todos los equipos
+
+- **API:** `POST /customer/auth/logout/all`, con sesión obligatoria. `SignOutCustomerEverywhereUseCase` llama a `closeAll` y después a `closeCurrent`, que limpia la cookie. No hacen falta puertos nuevos.
+- **Tienda:** un formulario en «Mis datos» envía `todos=si` a `/cuenta/salir`, que ya acepta solo `POST` y rechaza envíos de otros sitios. Funciona sin JavaScript.
+
+| La API responde | Cookies | Destino |
+|---|---|---|
+| 204 | se borran las tres | `/` |
+| 401 | se borra `cuenta` | `/cuenta/entrar?volver=/cuenta/datos`, «Tu sesión venció. Entra otra vez» |
+| otro, o no responde | se conservan | `/cuenta/datos?aviso=salir-todos-error` |
+
+El aviso se muestra aunque la API siga caída y la página diga «No pudimos abrir tu cuenta». No pregunta antes: está en «Mis datos», lejos de los demás botones, y volver a entrar lo deshace. «Cerrar sesión» sigue siendo un toque.
+
+Una clienta que entra con Google puede volver a entrar sin escribir nada mientras su navegador tenga abierta la cuenta de Google. Es de Google, no de la tienda.
+
 ## Risks / Trade-offs
 
 - **[Celular perdido o prestado con la sesión abierta]** → «Salir de todos mis equipos» desde otro equipo; si no puede entrar, `reset-password`. El bloqueo de pantalla del celular sigue siendo la primera defensa.
 - **[Equipo compartido]** → Quien lo toma actúa con la cuenta de otra persona. «Salir» está en todas las pantallas. Si el dueño confirma que comparten equipos, se evalúa una sesión corta para ese caso, en otro change.
+- **[Clienta que entra en un teléfono prestado y no cierra sesión]** → Quien lo use ve sus pedidos y sus datos por mucho más que los 30 días de hoy. `/privacidad` dice que toque «Cerrar sesión», y puede cerrarla desde su propio teléfono.
+- **[Cuentas que tardan más en borrarse]** → Es lo buscado: se borran 365 días después del último uso, no de la última contraseña.
 - **[Robo de la cookie]** → Es `httpOnly`, `Secure` y `SameSite=Lax`, y la clave no aparece en registros. A cambio de la comodidad, una copia robada sirve hasta que alguien cierre la sesión.
 - **[Una llamada más por pantalla]** → Va por la red interna y lee por llave primaria. Con 3 personas no se nota.
 - **[Un celular con el panel abierto y la pantalla encendida cuenta como uso]** → Aceptado: es lo que se pidió.
@@ -159,8 +228,8 @@ El diálogo usa `ui/dialog.tsx` y `Button`, con los mismos tokens. «Salir» era
 
 ## Migration Plan
 
-1. La migración corre antes de arrancar la API, como siempre. Entre una y otra, entrar puede fallar unos segundos.
-2. Al abrir el panel, cada persona entra una vez más.
-3. Se comprueba: entrar, esperar 20 minutos, abrir otra pantalla, salir.
+1. Las dos migraciones corren antes de arrancar la API, como siempre. Entre una cosa y otra, entrar al panel puede fallar unos segundos.
+2. Al abrir el panel, cada persona entra una vez más. Las clientas no notan nada: su cookie se alarga en la primera visita a una página con sesión.
+3. Se comprueba en el panel: entrar, esperar 20 minutos, abrir otra pantalla, salir. En la tienda: una sesión abierta antes de publicar sigue dentro.
 
-**Vuelta atrás:** deshacer la migración y volver a las imágenes anteriores. Esa versión exige `AUTH_JWT_KEY`: no borrarla de `deploy/.env` hasta dar por buena la nueva. Cada persona entra de nuevo.
+**Vuelta atrás:** deshacer las dos migraciones y volver a las imágenes anteriores. Esa versión exige `AUTH_JWT_KEY`: no borrarla de `deploy/.env` hasta dar por buena la nueva. Cada persona del equipo entra de nuevo; a las clientas les vuelve el plazo de 30 días.
