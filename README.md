@@ -38,7 +38,7 @@ scripts/        # Orquestador, mapa de puertos y contrato de proyectos
 
 ## Primeros pasos
 
-Requiere Node 26, pnpm 12 y Docker para la base de datos. Copia `services/api/.env.example` a `services/api/.env` y completa `DB_PASSWORD` y `AUTH_JWT_KEY` (el archivo explica cómo generarla).
+Requiere Node 26, pnpm 12 y Docker para la base de datos. Copia `services/api/.env.example` a `services/api/.env` y completa `DB_PASSWORD` con una clave larga.
 
 ```bash
 pnpm install:all       # instala cada proyecto por separado

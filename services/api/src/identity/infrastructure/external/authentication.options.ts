@@ -1,28 +1,17 @@
 import type { AuthenticationModuleOptions } from '@nestjs/authentication';
-import { STAFF_SESSION_MAX_SECONDS } from '../../application/use-cases/authenticate-staff.use-case.js';
 
 export interface AuthenticationSettings {
-  jwtKey: string;
-  issuer: string;
-  audience: string;
   scryptLogN: number;
 }
 
-// Tokens de acceso de 15 minutos (JWT sin estado) y refresh que NUNCA supera el techo de 8 horas del
-// personal: ni la vida de un token ni la de toda su familia. Los almacenes que no se usan no se
-// configuran; el único con estado es el de refresh tokens (TypeOrmRefreshTokenStore).
+// Las sesiones del personal son claves de `StaffSessionAuth` guardadas en `staff_sessions`: no hay
+// tokens firmados ni de renovación, así que no se configuran los de acceso ni los de renovación (el
+// paquete tampoco pide entonces el almacén de renovación). Solo el hash de contraseñas (scrypt) y la
+// negativa a guardar nada en memoria.
 export function buildStaffAuthenticationOptions(
   settings: AuthenticationSettings
 ): AuthenticationModuleOptions {
-  const ceilingMs = STAFF_SESSION_MAX_SECONDS * 1000;
   return {
-    accessToken: {
-      key: settings.jwtKey,
-      issuer: settings.issuer,
-      audience: settings.audience,
-      ttl: '15m',
-    },
-    refreshToken: { ttl: ceilingMs, absoluteTtl: ceilingMs },
     password: { logN: settings.scryptLogN },
     allowInMemoryStorage: false,
   };

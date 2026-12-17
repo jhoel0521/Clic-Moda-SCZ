@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { applyPlan, groupBySlug, loginPanel, parseName, plan } from './seed-photos.mjs';
+import { applyPlan, groupBySlug, loginPanel, logout, parseName, plan } from './seed-photos.mjs';
 
 describe('parseName', () => {
   it('lee slug y orden y reconoce el tipo de imagen', () => {
@@ -130,5 +130,46 @@ describe('por el panel', () => {
       assert.equal(sent.Origin, 'https://panel.test');
       assert.equal(sent.Authorization, undefined);
     }
+  });
+});
+
+describe('logout', () => {
+  const recorder = (status) => {
+    const calls = [];
+    const fetcher = (url, init) => {
+      calls.push({ url, method: init.method, headers: init.headers, body: init.body });
+      return Promise.resolve(new Response(status === 204 ? null : 'no', { status }));
+    };
+    return { calls, fetcher };
+  };
+
+  it('por el panel: POST /api/logout con la cookie y el Origin', async () => {
+    const { calls, fetcher } = recorder(200);
+    const headers = { Cookie: 'c=1', Origin: 'https://panel.test' };
+
+    await logout({ api: 'https://panel.test/api', fetcher, headers });
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://panel.test/api/logout');
+    assert.equal(calls[0].method, 'POST');
+    assert.equal(calls[0].headers.Cookie, 'c=1');
+    assert.equal(calls[0].headers.Origin, 'https://panel.test');
+    assert.equal(calls[0].body, JSON.stringify({ everywhere: false }));
+  });
+
+  it('directo: POST /auth/logout con el token de la API', async () => {
+    const { calls, fetcher } = recorder(204);
+
+    await logout({ api: 'http://api', fetcher, token: 't' });
+
+    assert.equal(calls[0].url, 'http://api/auth/logout');
+    assert.equal(calls[0].method, 'POST');
+    assert.equal(calls[0].headers.Authorization, 'Bearer t');
+  });
+
+  it('si la API responde con error, lanza para que el script avise', async () => {
+    const { fetcher } = recorder(502);
+
+    await assert.rejects(logout({ api: 'http://api', fetcher, token: 't' }), /HTTP 502/);
   });
 });

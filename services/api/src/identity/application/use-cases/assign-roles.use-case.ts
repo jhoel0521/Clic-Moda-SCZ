@@ -8,6 +8,10 @@ import {
   type RoleEventsRepository,
 } from '../../domain/role-events.repository.port.js';
 import { assertManagerContinuity } from '../../domain/role-assignment.policy.js';
+import {
+  STAFF_SESSIONS_REPOSITORY,
+  type StaffSessionsRepository,
+} from '../../domain/staff-sessions.repository.port.js';
 import { USERS_REPOSITORY, type UsersRepository } from '../../domain/users.repository.port.js';
 import { Role } from '../../domain/value-objects/role.vo.js';
 import { UserId } from '../../domain/value-objects/user-id.vo.js';
@@ -16,12 +20,14 @@ import { AssignRolesCommand, type AssignRolesResult } from '../dtos/assign-roles
 const values = (roles: readonly Role[]): string[] => roles.map((role) => role.value);
 
 // Reemplaza el conjunto de roles de un usuario, respetando que siempre quede un Gerente y dejando
-// registro del cambio (atómico con el cambio).
+// registro del cambio (atómico con el cambio). Si la persona no tenía ningún rol, cierra sus sesiones
+// ANTES del cambio: así un dispositivo de antes no vuelve a entrar sin contraseña al devolverle roles.
 @Injectable()
 export class AssignRolesUseCase implements UseCase<AssignRolesCommand, AssignRolesResult> {
   constructor(
     @Inject(USERS_REPOSITORY) private readonly users: UsersRepository,
-    @Inject(ROLE_EVENTS_REPOSITORY) private readonly events: RoleEventsRepository
+    @Inject(ROLE_EVENTS_REPOSITORY) private readonly events: RoleEventsRepository,
+    @Inject(STAFF_SESSIONS_REPOSITORY) private readonly sessions: StaffSessionsRepository
   ) {}
 
   async execute(command: AssignRolesCommand): Promise<AssignRolesResult> {
@@ -37,6 +43,7 @@ export class AssignRolesUseCase implements UseCase<AssignRolesCommand, AssignRol
     user.assignRoles(newRoles);
     const changed = values(previousRoles).join() !== values(user.roles).join();
     if (changed) {
+      if (previousRoles.length === 0) await this.sessions.closeAllOf(user.id);
       const event = createRoleEvent(
         { userId: user.id, previousRoles, newRoles: user.roles, operator: command.operator },
         new Date()

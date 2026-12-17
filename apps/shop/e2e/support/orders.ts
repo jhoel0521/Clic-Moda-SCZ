@@ -56,14 +56,32 @@ export async function setDeliveryMode(
   expect(response.ok(), 'cambio de modalidad').toBe(true);
 }
 
+export interface Credentials {
+  email: string;
+  password: string;
+}
+
+const PASSWORD = 'ClaveSegura-2026';
+
 // Crea una cuenta con un correo nuevo en el navegador de `page`; al terminar, la tienda reclama sus pedidos.
-export async function createAccount(page: Page): Promise<void> {
+// Devuelve el correo y la contraseña, para entrar con ellos desde otro navegador.
+export async function createAccount(page: Page): Promise<Credentials> {
   const email = `medida-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@shop-e2e.local`;
   await page.goto('/cuenta/crear');
   await page.getByLabel('Tu correo').fill(email);
-  await page.getByLabel('Tu contraseña').fill('ClaveSegura-2026');
+  await page.getByLabel('Tu contraseña').fill(PASSWORD);
   await page.getByRole('button', { name: 'Crear cuenta' }).click();
   await expect(page).not.toHaveURL(/\/cuenta\/crear/);
+  return { email, password: PASSWORD };
+}
+
+// Entra con una cuenta que ya existe, en el navegador de `page`.
+export async function signIn(page: Page, { email, password }: Credentials): Promise<void> {
+  await page.goto('/cuenta/entrar');
+  await page.getByLabel('Tu correo').fill(email);
+  await page.getByLabel('Tu contraseña').fill(password);
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await expect(page).not.toHaveURL(/\/cuenta\/entrar/);
 }
 
 // Completa el perfil de la cuenta recién creada: `/cuenta/pedidos` manda a `/cuenta/perfil` mientras no tenga

@@ -4,21 +4,32 @@ import { LastManagerError } from '../../domain/errors/last-manager.error.js';
 import { Email } from '../../domain/value-objects/email.vo.js';
 import { PersonName } from '../../domain/value-objects/person-name.vo.js';
 import { Role } from '../../domain/value-objects/role.vo.js';
+import { StaffSession } from '../../domain/entities/staff-session.entity.js';
+import { PasswordHash } from '../../domain/value-objects/password-hash.vo.js';
+import { InMemoryStaffSessionsRepository } from '../../testing/in-memory-staff-sessions.repository.js';
 import { InMemoryRoleEventsRepository } from '../../testing/in-memory-role-events.repository.js';
 import { InMemoryUsersRepository } from '../../testing/in-memory-users.repository.js';
 import { AssignRolesCommand } from '../dtos/assign-roles.dto.js';
 import { AssignRolesUseCase } from './assign-roles.use-case.js';
 
+const PASSWORD = PasswordHash.of('huella');
+
 async function setup() {
   const users = new InMemoryUsersRepository();
   const events = new InMemoryRoleEventsRepository(users);
+  const sessions = new InMemoryStaffSessionsRepository(users);
   const manager = User.create({ email: Email.of('jefe@tienda.com'), name: PersonName.of('Jefe') });
   manager.assignRoles([Role.GERENTE]);
-  const ana = User.create({ email: Email.of('ana@tienda.com'), name: PersonName.of('Ana') });
+  const ana = User.create({
+    email: Email.of('ana@tienda.com'),
+    name: PersonName.of('Ana'),
+    passwordHash: PASSWORD,
+  });
   ana.assignRoles([Role.ATENCION]);
   await users.save(manager);
   await users.save(ana);
-  return { users, events, manager, ana, useCase: new AssignRolesUseCase(users, events) };
+  const useCase = new AssignRolesUseCase(users, events, sessions);
+  return { users, events, sessions, manager, ana, useCase };
 }
 
 const assign = (userId: string, roles: string[], operator = 'jhoel') =>
@@ -101,5 +112,39 @@ describe('AssignRolesUseCase: entradas inválidas', () => {
     const command = Array.isArray(value) ? assign(ana.id.value, value) : assign(value, ['GERENTE']);
 
     await expect(useCase.execute(command)).rejects.toBeInstanceOf(ValidationError);
+  });
+});
+
+async function openSession(sessions: InMemoryStaffSessionsRepository, ana: User): Promise<void> {
+  const session = StaffSession.open({ id: 'cel', keyHash: 'h', userId: ana.id, now: new Date() });
+  await sessions.open(session, PASSWORD);
+}
+
+describe('AssignRolesUseCase: sesiones abiertas', () => {
+  it('SA «Roles removed and given back»: de sin roles a uno, cierra las sesiones', async () => {
+    const { useCase, sessions, ana } = await setup();
+    await useCase.execute(assign(ana.id.value, []));
+    await openSession(sessions, ana);
+    await useCase.execute(assign(ana.id.value, ['DESPACHO']));
+
+    expect(await sessions.find('cel')).toBeNull();
+  });
+
+  it('SA «One role changed for another»: de un rol a otro, no cierra nada', async () => {
+    const { useCase, sessions, ana } = await setup();
+    await openSession(sessions, ana);
+    await useCase.execute(assign(ana.id.value, ['DESPACHO']));
+
+    expect((await sessions.find('cel'))?.id).toBe('cel');
+  });
+
+  it('si cerrar las sesiones falla, los roles no cambian', async () => {
+    const { useCase, sessions, users, events, ana } = await setup();
+    await useCase.execute(assign(ana.id.value, []));
+    sessions.closeAllOf = () => Promise.reject(new Error('base caída'));
+
+    await expect(useCase.execute(assign(ana.id.value, ['DESPACHO']))).rejects.toThrow('base caída');
+    expect((await users.findById(ana.id))?.roles).toEqual([]);
+    expect(await events.listByUser(ana.id)).toHaveLength(1);
   });
 });

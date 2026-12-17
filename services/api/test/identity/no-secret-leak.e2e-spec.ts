@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { type INestApplication, Logger, type LoggerService } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -97,6 +98,33 @@ describe('Sin filtraciones en los logs', () => {
     ]) {
       expect(logs).not.toContain(secret);
     }
+  });
+});
+
+describe('SA «Stored session»', () => {
+  const db = (): DataSource => app.get(DataSource);
+
+  async function tablesContaining(text: string): Promise<string[]> {
+    const tables: { tablename: string }[] = await db().query(
+      `SELECT tablename FROM pg_tables WHERE schemaname = 'public'`
+    );
+    const found: string[] = [];
+    for (const { tablename } of tables) {
+      const rows = await db().query(`SELECT 1 FROM "${tablename}" x WHERE x::text LIKE $1`, [
+        `%${text}%`,
+      ]);
+      if (rows.length > 0) found.push(tablename);
+    }
+    return found;
+  }
+
+  it('la clave no está en ninguna tabla de la base: solo su huella SHA-256', async () => {
+    const key = (await post({ email: 'ana@tienda.com', password: STAFF_PASSWORD })).body
+      .accessToken as string;
+    const [row] = await db().query('SELECT key_hash FROM staff_sessions ORDER BY created_at DESC');
+
+    expect(await tablesContaining(key)).toEqual([]);
+    expect(row.key_hash).toBe(createHash('sha256').update(key).digest('base64url'));
   });
 });
 

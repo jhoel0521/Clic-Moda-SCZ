@@ -34,6 +34,7 @@
 | Borrador | Respuesta del agente que espera aprobación de una persona antes de salir (modo copiloto); se aprueba, se corrige o se rechaza con motivo | Sugerencia, Propuesta, Respuesta pendiente |
 | Clientas | Pantalla del panel para buscar a una clienta por nombre o WhatsApp y ver sus pedidos y su chat | Clientes, Contactos, CRM |
 | Agente | El asistente que responde los chats de WhatsApp con los textos del negocio; en el panel, la pantalla donde el Gerente edita esos textos y el interruptor «Agente automático» | Bot, IA, Asistente virtual, Robot |
+| Dispositivo | Celular o computadora con una sesión abierta; «Salir de este dispositivo» cierra una, «Salir de todos mis dispositivos» cierra todas | Equipo (en el panel «equipo» es el personal), Aparato, Sesión (como objeto que se toca) |
 
 ## Product principles (3–5, in priority order)
 1. {{Speed for experts over guidance for newcomers}}

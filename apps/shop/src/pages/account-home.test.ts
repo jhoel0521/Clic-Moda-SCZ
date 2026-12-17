@@ -59,6 +59,118 @@ function signOutCases(): void {
   });
 }
 
+const EVERYWHERE = 'POST /customer/auth/logout/all';
+const ALL_COOKIES = {
+  ...COOKIES,
+  carrito: '[]',
+  ultimo_pedido: '3f6c0a52-0000-4000-8000-000000000012',
+};
+const signOutAll = (options: Visit = {}) =>
+  open(Salir, '/cuenta/salir', { method: 'POST', form: { todos: 'si' }, ...options });
+
+function everywhereCases(): void {
+  it('SAP Signed out of two phones: 204 borra las tres cookies y lleva a entrar con el aviso', async () => {
+    const seen = await signOutAll({ cookies: ALL_COOKIES });
+    expect(callsTo(seen.api, 'POST', '/customer/auth/logout/all')).toHaveLength(1);
+    expect(callsTo(seen.api, 'POST', '/customer/auth/logout')).toHaveLength(0);
+    for (const name of ['cuenta', 'carrito', 'ultimo_pedido']) {
+      expect(deleted(seen.cookie(name)?.flags)).toBe(true);
+    }
+    expect(seen.response.status).toBe(303);
+    expect(seen.location).toBe('/cuenta/entrar?aviso=salir-todos-ok');
+  });
+
+  it('SAP Session already ended while signing out everywhere: 401 borra solo `cuenta`', async () => {
+    const accountReplies = { [EVERYWHERE]: { status: 401 } };
+    const seen = await signOutAll({
+      cookies: ALL_COOKIES,
+      world: { account: account(), accountReplies },
+    });
+    expect(deleted(seen.cookie('cuenta')?.flags)).toBe(true);
+    expect(seen.cookie('carrito')).toBeUndefined();
+    expect(seen.cookie('ultimo_pedido')).toBeUndefined();
+    expect(seen.location).toBe('/cuenta/entrar?volver=/cuenta/datos&aviso=sesion-ya-cerrada');
+  });
+}
+
+function everywhereNoCookieCases(): void {
+  it('con `todos=si` y sin cookie `cuenta` no llama a la API y cuenta como 401', async () => {
+    const seen = await signOutAll({ cookies: {} });
+    expect(seen.api.filter((call) => call.pathname.startsWith('/customer/'))).toEqual([]);
+    expect(seen.location).toBe('/cuenta/entrar?volver=/cuenta/datos&aviso=sesion-ya-cerrada');
+  });
+}
+
+function everywhereFailureCases(): void {
+  it('SAP API down while signing out everywhere: vuelve a Mis datos con el aviso y conserva las cookies', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const accountReplies = { [EVERYWHERE]: { status: 0 } };
+    const seen = await signOutAll({
+      cookies: ALL_COOKIES,
+      world: { account: account(), accountReplies },
+    });
+    expect(seen.location).toBe('/cuenta/datos?aviso=salir-todos-error');
+    expect(
+      seen.cookies.filter((cookie) => /^(cuenta|carrito|ultimo_pedido)=/.test(cookie))
+    ).toEqual([]);
+  });
+}
+
+function everywhereOtherCases(): void {
+  it('un 500 de la API cuenta como error: conserva las cookies', async () => {
+    const accountReplies = { [EVERYWHERE]: { status: 500 } };
+    const seen = await signOutAll({
+      cookies: ALL_COOKIES,
+      world: { account: account(), accountReplies },
+    });
+    expect(seen.location).toBe('/cuenta/datos?aviso=salir-todos-error');
+    expect(seen.cookie('cuenta')).toBeUndefined();
+  });
+
+  it('con otro valor de `todos` sigue el camino de siempre', async () => {
+    const seen = await signOutAll({ form: { todos: 'no' }, cookies: ALL_COOKIES });
+    expect(callsTo(seen.api, 'POST', '/customer/auth/logout')).toHaveLength(1);
+    expect(callsTo(seen.api, 'POST', EVERYWHERE.slice(5))).toHaveLength(0);
+    expect(seen.location).toBe('/');
+  });
+}
+
+function everywhereCardCases(): void {
+  it('Mis datos trae la tarjeta al final, también para una cuenta de Google', async () => {
+    const world = { account: account({ hasPassword: false, hasGoogle: true }) };
+    const html = await (await open(Datos, '/cuenta/datos', { world })).text();
+    expect(html).toMatch(/<form[^>]*method="post"[^>]*action="\/cuenta\/salir"/);
+    expect(html).toContain('name="todos" value="si"');
+    const text = visibleText(html);
+    expect(text).toContain('¿Perdiste un teléfono?');
+    expect(text).toContain('Cerrar sesión en todos mis dispositivos');
+  });
+}
+
+function everywhereNoticeCases(): void {
+  it('solo muestra el aviso `salir-todos-error`, con role="alert"', async () => {
+    const html = await (await open(Datos, '/cuenta/datos?aviso=salir-todos-error')).text();
+    expect(html).toMatch(
+      /role="alert"[^>]*>\s*No pudimos cerrar tus sesiones\. Intenta de nuevo\./
+    );
+    for (const code of ['salir-todos-ok', 'sesion-ya-cerrada', 'sesion-vencida', 'x']) {
+      const other = await (await open(Datos, `/cuenta/datos?aviso=${code}`)).text();
+      expect(visibleText(other), code).not.toContain('Intenta de nuevo');
+      expect(visibleText(other), code).not.toContain('Cerraste la sesión');
+    }
+  });
+
+  it('también lo muestra cuando la API no deja abrir la cuenta', async () => {
+    const accountReplies = { 'GET /customer/me': { status: 0 } };
+    const seen = await open(Datos, '/cuenta/datos?aviso=salir-todos-error', {
+      world: { account: account(), accountReplies },
+    });
+    const text = visibleText(await seen.text());
+    expect(text).toContain('No pudimos abrir tu cuenta');
+    expect(text).toContain('No pudimos cerrar tus sesiones. Intenta de nuevo.');
+  });
+}
+
 function sharedCases(): void {
   it('SC Shared phone: salir no toca el carrito guardado y al entrar otra vez vuelve', async () => {
     const saved = [{ slug: 'sandalia-mia', sku: 'MIA-37-BEI', units: 1 }];
@@ -170,6 +282,12 @@ function failureCases(): void {
 describe('inicio de la cuenta, mis datos y salir', () => {
   homeCases();
   signOutCases();
+  everywhereCases();
+  everywhereNoCookieCases();
+  everywhereFailureCases();
+  everywhereOtherCases();
+  everywhereCardCases();
+  everywhereNoticeCases();
   sharedCases();
   getCases();
   dataCases();

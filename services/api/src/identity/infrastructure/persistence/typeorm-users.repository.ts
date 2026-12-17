@@ -57,6 +57,20 @@ export class TypeOrmUsersRepository implements UsersRepository {
     }
   }
 
+  // Dos sentencias en una transacción y en este orden (D6): primero la contraseña y después las
+  // sesiones, así una entrada hecha con la contraseña vieja, que espera a esta, no deja ninguna suelta.
+  // No usa `persist`: reescribiría los roles con una copia que puede ser vieja.
+  async replacePassword(user: User): Promise<void> {
+    await this.dataSource.transaction(async (manager) => {
+      await manager.query('UPDATE users SET password_hash = $2, updated_at = $3 WHERE id = $1', [
+        user.id.value,
+        user.passwordHash?.value ?? null,
+        new Date(),
+      ]);
+      await manager.query('DELETE FROM staff_sessions WHERE user_id = $1', [user.id.value]);
+    });
+  }
+
   // Crea o actualiza el usuario y reemplaza su conjunto de roles DENTRO de la transacción dada. Es
   // público para que otros repositorios (p. ej. el de eventos de roles) la compartan.
   async persist(manager: EntityManager, user: User): Promise<void> {

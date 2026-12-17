@@ -22,9 +22,6 @@ x-api-env: &api-env
   DB_USER: load
   DB_PASSWORD: ${LOAD_DB_PASSWORD:-load-only-db-password}
   DB_NAME: load
-  AUTH_JWT_KEY: ${LOAD_JWT_KEY:-load-only-jwt-key-not-for-real-use-0123456789}
-  AUTH_JWT_ISSUER: clic-moda-api
-  AUTH_JWT_AUDIENCE: clic-moda
   # scrypt de 2^17 pide ~128 MB por clave: no cabe en 250 MB. Aquí solo se inicia sesión una vez por corrida.
   AUTH_SCRYPT_LOG_N: '14'
   INITIAL_MANAGER_EMAIL: manager@load.local

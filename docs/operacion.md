@@ -73,7 +73,7 @@ Completa cada valor (el archivo explica cada uno, sin comillas ni espacios). Cad
 openssl rand -base64 48 | tr '+/' '-_' | tr -d '='
 ```
 
-Genera `DB_PASSWORD`, `AUTH_JWT_KEY`, `INITIAL_MANAGER_PASSWORD` y, si hay copia externa, `BACKUP_PASSPHRASE`. Deja `CADDY_LOCAL_CERTS` vacía y `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` vacías hasta el paso 15.
+Genera `DB_PASSWORD`, `INITIAL_MANAGER_PASSWORD` y, si hay copia externa, `BACKUP_PASSPHRASE`. Deja `CADDY_LOCAL_CERTS` vacía y `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` vacías hasta el paso 15.
 
 **Borrado por plazo.** `RETENTION_PURGE` viene en `simulate`: la API solo cuenta lo que borraría. Encenderlo (`on`) **borra datos de forma definitiva**: lo decide el dueño después de leer una simulación (`COMPOSE exec api node dist/privacy/infrastructure/cli/retention.js` sin opciones simula) y con el visto bueno del Gerente. `off` lo apaga.
 
@@ -156,7 +156,7 @@ Borra el `.tar.enc` bajado a los `BACKUP_KEEP_DAYS` días como cualquier otra co
 
 ## 11. Actualizar
 
-Antes de actualizar, haz una copia: una migración nueva no se deshace sola y, si sale mal, la única vuelta atrás es restaurar esta copia.
+Antes de actualizar, haz una copia: una migración nueva no se deshace sola. Si sale mal, la vuelta atrás está al final de este paso; la copia es el último recurso.
 
 ```bash
 sudo deploy/backup.sh
@@ -165,7 +165,26 @@ sudo deploy/install.sh
 deploy/check.sh --tienda https://<dominio> --panel https://panel.<dominio>
 ```
 
-`install.sh` reconstruye y aplica las migraciones nuevas; las imágenes del volumen `media` no se tocan. **Vuelta atrás:** `git checkout <versión anterior>` y `sudo deploy/install.sh`. Si una migración nueva ya corrió y la versión anterior no la soporta, restaura la copia del día (paso 10).
+`install.sh` reconstruye y aplica las migraciones nuevas; las imágenes del volumen `media` no se tocan.
+
+**Vuelta atrás.** Si la versión anterior no trae alguna de las migraciones que ya corrieron, no puede trabajar con sus tablas, y ningún script las deshace. Antes de volver el código hay que deshacer, con la versión nueva, **cada migración que la anterior no trae**. `migration:revert` deshace una por vez, empezando por la última.
+
+| Se vuelve a una versión que… | Cuántas | Cuáles |
+| --- | --- | --- |
+| ya tenía `live-order` | 2 | `1795600000002`, `1795600000001` |
+| no tenía `live-order` (si los dos se publicaron juntos) | 4 | además `1795500000002` y `1795500000001` |
+
+En el segundo caso se pierden los enlaces cortos de pedidos ya enviados; los enlaces largos siguen sirviendo. Dejar esas dos migraciones puestas no es opción: `orders.link_code` es obligatoria y el código anterior no la llena, así que nadie podría pedir.
+
+```bash
+COMPOSE stop shop admin api
+# una vez por cada migración de la tabla
+COMPOSE run --rm api node node_modules/typeorm/cli.js migration:revert -d dist/shared/infrastructure/database/data-source.js
+git checkout <versión anterior>
+sudo deploy/install.sh
+```
+
+La versión anterior exige la clave `AUTH_JWT_KEY` en `deploy/.env` (en Coolify, `SERVICE_PASSWORD_64_JWTKEY`): no la borres hasta dar por buena la versión nueva. Si ya no está, agrégala con el comando del paso 5 antes de volver. Cada persona del equipo entra de nuevo, y a las clientas les vuelve el plazo de 30 días. Si algo más falla, restaura la copia del día (paso 10).
 
 Para subir la versión de una imagen de terceros (Caddy, Postgres, Alpine): cambia la etiqueta en `docker-compose.prod.yml` o `deploy/herramientas/Dockerfile`, corre `sudo deploy/install.sh` y `deploy/check.sh`. `install.sh --sin-construir` salta la construcción, para imágenes construidas en otra máquina y pasadas con `docker save | ssh … docker load`: hay que pasar las cuatro propias, `clic-moda-shop:prod`, `clic-moda-admin:prod`, `clic-moda-api:prod` y `clic-moda-herramientas:prod`. Si falta alguna, el script se detiene diciendo cuál.
 
@@ -185,13 +204,19 @@ COMPOSE ps
 
 Edita `deploy/.env` y corre `sudo deploy/install.sh --sin-construir` (recrea los contenedores cuyos valores cambiaron). Casos aparte:
 
-- `AUTH_JWT_KEY`: todas las sesiones se cierran.
+- Cerrar todas las sesiones del personal: `COMPOSE exec postgres psql -U "$DB_USER" -d "$DB_NAME" -c 'TRUNCATE staff_sessions'`. Cada persona entra de nuevo; las clientas no se tocan.
 - `DB_PASSWORD`: la base conserva la clave vieja. Antes de cambiarla en `deploy/.env`, corre `COMPOSE exec postgres psql -U "$DB_USER" -d "$DB_NAME" -c "ALTER USER <usuario> PASSWORD '<clave nueva>'"` con la clave nueva.
 - `BACKUP_PASSPHRASE`: las copias externas viejas siguen necesitando la clave vieja hasta que caduquen.
 
 ## 14. Entrada al panel
 
-Usa una contraseña larga para el Gerente: el límite de intentos de entrar va por correo y cualquiera, desde internet, puede bloquear un rato la entrada. Después del primer ingreso cambia la contraseña desde el panel y reemplaza `INITIAL_MANAGER_PASSWORD` en `deploy/.env` por una clave nueva (ya no se usa mientras exista un Gerente).
+Usa una contraseña larga para el Gerente: el límite de intentos de entrar va por correo y cualquiera, desde internet, puede bloquear un rato la entrada. Después del primer ingreso cambia la contraseña y reemplaza `INITIAL_MANAGER_PASSWORD` en `deploy/.env` por una clave nueva (ya no se usa mientras exista un Gerente). La contraseña del personal se cambia con el comando `reset-password`, no desde el panel, y cierra todas las sesiones de esa persona:
+
+```bash
+COMPOSE exec api node dist/identity/infrastructure/cli/reset-password.js --email <correo> --password '<contraseña nueva>'
+```
+
+**Si se pierde un celular.** La sesión del panel dura hasta 90 días sin uso, así que quien lo encuentre podría usarla. Desde otro dispositivo, entra al panel, toca «Salir» y elige «Salir de todos mis dispositivos». Si no puedes entrar, corre `reset-password` con el correo de la cuenta: cierra todas sus sesiones. Si la cuenta se comparte, avisa a quienes la usan: también quedan fuera. Las clientas hacen lo mismo en «Mis datos», con «Cerrar sesión en todos mis dispositivos».
 
 ## 15. Entrar con Google
 
@@ -275,7 +300,7 @@ Una demo pública con productos de ejemplo, en un servidor de Coolify compartido
 | `INITIAL_MANAGER_EMAIL` | `gerente@verashoes.local` |
 | `SEED_WHATSAPP` | opcional: el WhatsApp que muestra la tienda, de 10 a 15 dígitos con código de país (`59171234567`). Solo cuenta al crearse la configuración inicial; después se cambia en el panel. Vacío: queda el número de ejemplo del código |
 
-**Variables que genera Coolify** (nadie las escribe; persisten entre despliegues y se ven en la misma pestaña, y también se pueden editar ahí): `SERVICE_PASSWORD_DBPASSWORD` (clave de la base), `SERVICE_PASSWORD_64_JWTKEY` (64 caracteres, firma de sesiones) y `SERVICE_PASSWORD_MANAGERPASSWORD` (la contraseña del Gerente). Coolify las crea al guardar el recurso por primera vez.
+**Variables que genera Coolify** (nadie las escribe; persisten entre despliegues y se ven en la misma pestaña, y también se pueden editar ahí): `SERVICE_PASSWORD_DBPASSWORD` (clave de la base) y `SERVICE_PASSWORD_MANAGERPASSWORD` (la contraseña del Gerente). Coolify las crea al guardar el recurso por primera vez.
 
 **Entrar al panel.** Correo `INITIAL_MANAGER_EMAIL`; la contraseña es el valor de `SERVICE_PASSWORD_MANAGERPASSWORD` en Coolify. Solo se usa al crear al primer Gerente: cambiarla en Coolify después no la cambia en el sistema. Para cambiarla, en la terminal del contenedor `api`: `node dist/identity/infrastructure/cli/reset-password.js --email … --password …`.
 

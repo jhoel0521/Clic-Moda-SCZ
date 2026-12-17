@@ -112,6 +112,13 @@ describe('SA «Staff token on customer routes»', () => {
     LOOP_TIMEOUT_MS
   );
 
+  // CA «Customer lost her phone»
+  it('`POST /customer/auth/logout/all` es una ruta de clienta que exige sesión', () => {
+    const route = of('customer').find((r) => label(r) === 'POST /customer/auth/logout/all');
+
+    expect(route).toMatchObject({ optional: false, publicAndCustomer: false });
+  });
+
   it('las rutas de sesión opcional son `POST /customer/auth/logout` y `POST /public/orders`', () => {
     const optional = of('customer')
       .filter((route) => route.optional)

@@ -40,11 +40,15 @@ Si la API no responde en 3 segundos o falla por un motivo distinto de una sesió
 - **THEN** la pantalla se abre, la cookie sigue y al volver la API todo funciona sin entrar otra vez
 
 ### Requirement: Signing out asks first
-«Salir» SHALL abrir un diálogo que avisa que habrá que escribir la contraseña para volver, con tres opciones: «Salir de este dispositivo», «Salir de todos mis dispositivos» y «Volver». El foco MUST empezar en «Volver», y cerrar el diálogo MUST NOT cerrar la sesión.
+«Salir» SHALL abrir un diálogo que avisa que habrá que escribir la contraseña para volver y que salir de todos también saca a quien use esa misma cuenta, con tres opciones: «Salir de este dispositivo», «Salir de todos mis dispositivos» y «Volver». El foco MUST empezar en «Volver», y cerrar el diálogo MUST NOT cerrar la sesión.
 
 #### Scenario: Touched by mistake
 - **WHEN** una persona toca «Salir» y después «Volver» o la tecla Escape
 - **THEN** sigue en la misma pantalla con la sesión abierta
+
+#### Scenario: Shared account
+- **WHEN** dos personas usan la misma cuenta, cada una en su celular, y una toca «Salir»
+- **THEN** el diálogo muestra «Salir de todos también saca a quien use esta misma cuenta.» y, si elige «Salir de este dispositivo», la otra sigue dentro
 
 #### Scenario: Leaving this device
 - **WHEN** elige «Salir de este dispositivo»

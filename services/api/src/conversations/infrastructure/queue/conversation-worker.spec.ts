@@ -8,7 +8,6 @@ import { ConversationWorker } from './conversation-worker.js';
 function build(mode: 'on' | 'off', process: () => Promise<boolean>) {
   const env = envSchema.parse({
     DB_PASSWORD: 'x',
-    AUTH_JWT_KEY: 'k'.repeat(32),
     CONVERSATION_WORKER: mode,
     CONVERSATION_POLL_MS: '20',
   });

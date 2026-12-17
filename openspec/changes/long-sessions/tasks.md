@@ -102,7 +102,7 @@
 - [ ] 4.3 Salir (D9).
   - Modifica `src/pages/api/logout.ts`, `src/pages/api/routes.test.ts`, `src/pages/login.astro` (muestra el aviso) y `LogoutButton.tsx`. Crea `src/components/comunes/SignOutDialog.tsx` y `src/lib/login-notices.ts`, con sus pruebas.
   - Agrega «Dispositivo» al glosario de `/.ux/standard/users.md` (celular o computadora con una sesión abierta; no usar «equipo», que es el personal) y la versión 0.6.0 en `/.ux/standard/CHANGELOG.md`.
-  - Comprueba: `routes.test.ts` con los seis casos de la tabla de D9, entre ellos AS «Leaving this device without the API», y sin cookie; `SignOutDialog.test.tsx` con AS «Touched by mistake» (Volver y Escape), «Everywhere fails», «Everywhere with an ended session», el panel que no responde, botones apagados mientras envía y foco en «Volver»; `login-notices.test.ts` con un código desconocido.
+  - Comprueba: `routes.test.ts` con los seis casos de la tabla de D9, entre ellos AS «Leaving this device without the API», y sin cookie; `SignOutDialog.test.tsx` con AS «Touched by mistake» (Volver y Escape), «Shared account» (el aviso), «Everywhere fails», «Everywhere with an ended session», el panel que no responde, botones apagados mientras envía y foco en «Volver»; `login-notices.test.ts` con un código desconocido.
 
 - [ ] 4.4 Pruebas en navegador.
   - Crea `e2e/sesion.spec.ts` y súmala a los proyectos `escritorio` y `iphone` de `playwright.config.ts`.

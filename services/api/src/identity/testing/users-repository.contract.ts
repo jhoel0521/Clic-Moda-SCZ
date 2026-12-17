@@ -2,6 +2,7 @@ import { ConflictError } from '../../shared/domain/errors/domain.error.js';
 import { User } from '../domain/entities/user.entity.js';
 import type { UsersRepository } from '../domain/users.repository.port.js';
 import { Email } from '../domain/value-objects/email.vo.js';
+import { PasswordHash } from '../domain/value-objects/password-hash.vo.js';
 import { PersonName } from '../domain/value-objects/person-name.vo.js';
 import { Role } from '../domain/value-objects/role.vo.js';
 import { UserId } from '../domain/value-objects/user-id.vo.js';
@@ -119,6 +120,41 @@ function countCases(make: Factory): void {
   });
 }
 
+const snapshot = (user: User) => ({
+  id: user.id,
+  email: user.email,
+  name: user.name,
+  emailVerified: user.emailVerified,
+  passwordHash: user.passwordHash,
+});
+
+function replacePasswordCases(make: Factory): void {
+  it('replacePassword cambia la contraseña y los roles quedan igual', async () => {
+    const [repo, ana] = [await make(), person('ana@correo.com', 'Ana Pérez')];
+    ana.assignRoles([Role.DESPACHO, Role.ATENCION]);
+    await repo.save(ana);
+    ana.changePasswordHash(PasswordHash.of('la-nueva'));
+    await repo.replacePassword(ana);
+
+    const found = await repo.findById(ana.id);
+    expect(found?.passwordHash?.value).toBe('la-nueva');
+    expect(found?.roles.map((role) => role.value).sort()).toEqual(['ATENCION', 'DESPACHO']);
+  });
+
+  it('replacePassword con una copia vieja no reescribe los roles de ahora', async () => {
+    const [repo, ana] = [await make(), person('ana@correo.com', 'Ana Pérez')];
+    ana.assignRoles([Role.ATENCION]);
+    await repo.save(ana);
+    const stale = User.rehydrate({ ...snapshot(ana), roles: [Role.ATENCION] });
+    ana.assignRoles([Role.GERENTE]);
+    await repo.save(ana);
+    stale.changePasswordHash(PasswordHash.of('la-nueva'));
+    await repo.replacePassword(stale);
+
+    expect((await repo.findById(ana.id))?.roles.map((role) => role.value)).toEqual(['GERENTE']);
+  });
+}
+
 // Prueba de contrato del puerto UsersRepository: la misma suite se ejecuta contra el fake en memoria
 // y contra la implementación real, de modo que el fake no puede divergir. `make` debe devolver un
 // repositorio VACÍO en cada llamada.
@@ -129,5 +165,6 @@ export function usersRepositoryContract(label: string, make: Factory): void {
     uniquenessCases(make);
     searchCases(make);
     countCases(make);
+    replacePasswordCases(make);
   });
 }

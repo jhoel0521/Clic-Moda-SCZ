@@ -6,7 +6,7 @@ Corrección de los hallazgos de `consolidated_review_report.md`, con fecha 2026-
 
 Respondió «Si. es logico. actualizar la spec con los allasgos» a corregir el plan. Antes se le dijo:
 
-1. Que se supone una cuenta y un celular por persona en el panel, salvo que diga lo contrario. No lo corrigió.
+1. Que se supone una cuenta y un celular por persona en el panel, salvo que diga lo contrario. Después respondió que es posible que compartan la cuenta, o que una persona la tenga en su celular y en su computadora. El diseño ya lo permite; se agregó el aviso en el diálogo y se corrigió el supuesto.
 2. Que «Salir» del panel sigue preguntando antes.
 
 ## Conteo

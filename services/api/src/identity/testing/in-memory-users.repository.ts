@@ -9,6 +9,7 @@ import type { UserId } from '../domain/value-objects/user-id.vo.js';
 // que se comporta igual que la implementación real con Postgres.
 export class InMemoryUsersRepository implements UsersRepository {
   private readonly store = new Map<string, User>();
+  private readonly passwordListeners: ((userId: UserId) => Promise<void>)[] = [];
 
   async findById(id: UserId): Promise<User | null> {
     return this.copy(this.store.get(id.value));
@@ -35,6 +36,29 @@ export class InMemoryUsersRepository implements UsersRepository {
     const clash = this.all().find((own) => own.email.equals(user.email) && !own.id.equals(user.id));
     if (clash) throw new ConflictError(`El correo ${user.email.value} ya está registrado`);
     this.store.set(user.id.value, this.copy(user) as User);
+  }
+
+  // Solo la contraseña: los roles guardados no se tocan. Después avisa a quien guarda sesiones.
+  async replacePassword(user: User): Promise<void> {
+    const stored = this.store.get(user.id.value);
+    if (!stored) return;
+    this.store.set(
+      user.id.value,
+      User.rehydrate({
+        id: stored.id,
+        email: stored.email,
+        name: stored.name,
+        roles: stored.roles,
+        emailVerified: stored.emailVerified,
+        passwordHash: user.passwordHash,
+      })
+    );
+    for (const listener of this.passwordListeners) await listener(user.id);
+  }
+
+  // Lo usa el fake de sesiones para cerrar las de quien cambia su contraseña.
+  onPasswordReplaced(listener: (userId: UserId) => Promise<void>): void {
+    this.passwordListeners.push(listener);
   }
 
   private all(): User[] {

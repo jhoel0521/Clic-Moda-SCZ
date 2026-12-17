@@ -2,6 +2,10 @@
 
 The version of the standard increases with every change to `.ux/standard/`. Reports record the version they were made against.
 
+## [0.6.0] — 2026-12-17
+- Glosario de `users.md`: se suma «Dispositivo» (celular o computadora con una sesión abierta), con «equipo» como término que no se debe usar para esto: en el panel «equipo» es el personal. No cambia colores, marca ni tokens.
+- Requested by: equipo (change `long-sessions`, diálogo «¿Salir del panel?» y avisos de la entrada) · Reason: el panel y la tienda ahora hablan de «salir de este dispositivo» y «salir de todos mis dispositivos»; sin glosario cada pantalla podía decirlo distinto.
+
 ## [0.5.0] — 2026-12-16
 - **Marca definitiva:** paleta nueva del dueño, azul noche `#1F2A3C` (acción y texto), bronce `#8A5A2B` (enlace, foco, acento), bronce claro `#C9995F` (solo sobre azul noche) y beige `#E8E6DA` (seleccionado), con fondo marfil `#FAFAF7`. Reemplaza al rosa `#C7305A`/`#E63F6E`, a sus degradados y al violeta. `brand.md` explica cómo se distinguen acción, enlace, seleccionado, foco, aviso y peligro. La advertencia pasa a `#B45309`. Logo VS vectorizado (`brand/`: monograma, vertical y horizontal claro y oscuro, nombre, íconos, favicons), con reglas de uso en `brand.md` (versión por fondo, espacio libre, tamaño mínimo, qué no hacer; el título del banner es un dibujo). Letra de títulos: Gilda Display (paquete `@fontsource/gilda-display`), solo en la entrada y en el título de página desde 24 px. Fondos finales: `#FAF9F5` de trabajo, `#FFFFFF` tarjetas, tablas y campos, `#E8E6DA` solo franjas de marca; seleccionado `#E3E7EE`; borde `#7A8394`; texto atenuado `#566073`; éxito `#166534`; hover `#344662`. El foco lleva 2 px de separación. Se retiran el tacón, la lámina rosa y sus íconos (quedan en el historial).
 - `brand.md`: letra (Inter variable local, tokens `font-sans` y `font-title`), escala, familia de íconos (Lucide en línea), fotos y temas (solo claro).

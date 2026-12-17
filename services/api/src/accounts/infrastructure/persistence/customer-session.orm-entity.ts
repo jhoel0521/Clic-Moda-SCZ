@@ -19,6 +19,7 @@ export class CustomerSessionOrmEntity {
   @Column({ name: 'expires_at', type: 'timestamptz' })
   expiresAt!: Date;
 
+  @Index('IDX_customer_sessions_last_active')
   @Column({ name: 'last_active_at', type: 'timestamptz' })
   lastActiveAt!: Date;
 

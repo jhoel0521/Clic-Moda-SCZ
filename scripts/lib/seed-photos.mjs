@@ -70,6 +70,15 @@ export async function loginPanel({ panel, fetcher, email, password }) {
   return { api: `${origin}/api`, headers: { Cookie: cookie, Origin: origin } };
 }
 
+// Cierra la sesión que abrió la carga, para no dejar una abierta en cada corrida. Por el panel: POST /api/logout;
+// directo: POST /auth/logout. Si falla lanza el error; quien la llama decide qué hacer (el script solo avisa).
+export async function logout(ctx) {
+  const { api, fetcher } = ctx;
+  const path = ctx.headers ? '/logout' : '/auth/logout';
+  const response = await fetcher(`${api}${path}`, { method: 'POST', ...json(ctx, { everywhere: false }) });
+  if (!response.ok) throw new Error(`Cierre de sesión: HTTP ${response.status} ${await response.text()}`);
+}
+
 export async function listProducts(ctx) {
   const { api, fetcher } = ctx;
   const response = await fetcher(`${api}/catalog/products?pageSize=100`, { headers: authOf(ctx) });

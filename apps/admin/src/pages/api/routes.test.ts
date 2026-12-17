@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { SESSION_COOKIE } from '../../lib/session';
+import { encodeSession, SESSION_COOKIE } from '../../lib/session';
 import { POST as login } from './login';
+import { POST as logout } from './logout';
 import { POST as forward } from './[...path]';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -26,8 +27,8 @@ type Handler = (context: never) => Promise<Response>;
 
 it('Login — con credenciales válidas guarda el token en una cookie httpOnly y no lo devuelve', async () => {
   stubApi(200, {
-    accessToken: 'jwt-secreto',
-    expiresInSeconds: 900,
+    accessToken: 'staff_secreto',
+    expiresInSeconds: 7_776_000,
     user: { id: 'u', email: 'a@b.c', name: 'Ana', roles: ['GERENTE'] },
   });
   const { set, jar } = cookieJar();
@@ -37,9 +38,9 @@ it('Login — con credenciales válidas guarda el token en una cookie httpOnly y
   expect(set).toHaveBeenCalledWith(
     SESSION_COOKIE,
     expect.any(String),
-    expect.objectContaining({ httpOnly: true, sameSite: 'lax' })
+    expect.objectContaining({ httpOnly: true, sameSite: 'lax', maxAge: 34_560_000 })
   );
-  expect(JSON.stringify(await res.json())).not.toContain('jwt-secreto');
+  expect(JSON.stringify(await res.json())).not.toContain('staff_secreto');
 });
 
 it('Login — con credenciales inválidas responde el error y no crea cookie', async () => {
@@ -186,4 +187,81 @@ it('SIM Chat routes — la lista de chats se reenvía como JSON con el token', a
 
   const [, init] = fetchMock.mock.calls[0] as unknown as [string, { headers: Record<string, string> }];
   expect(init.headers.Authorization).toBe('Bearer jwt-de-sesion');
+});
+
+// Salir (D9): la API se simula con un estado, o sin respuesta (null); la cookie y la respuesta salen de la tabla.
+const user = { id: 'u', email: 'a@b.c', name: 'Ana', roles: ['GERENTE'] };
+const sessionCookie = encodeSession({ token: 'staff_abc', user, renewedAt: 1 } as never);
+
+async function leave(apiStatus: number | null, body?: unknown, withCookie = true) {
+  const fetchMock = vi.fn(async () => {
+    if (apiStatus === null) throw new DOMException('timeout', 'TimeoutError');
+    return new Response(null, { status: apiStatus });
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  const jar = { get: vi.fn(() => (withCookie ? { value: sessionCookie } : undefined)), delete: vi.fn() };
+  const request = new Request('http://panel.test/api/logout', {
+    method: 'POST',
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const res = await (logout as Handler)({ request, cookies: jar } as never);
+  const sent = fetchMock.mock.calls[0] as unknown as [string, { headers: Record<string, string> }] | undefined;
+  return { res, json: await res.json(), deleted: jar.delete.mock.calls.length === 1, sent };
+}
+
+const DEVICE = { everywhere: false };
+const ALL = { everywhere: true };
+
+it('Salir — este dispositivo con 204 o 401 borra la cookie y responde 200 sin aviso', async () => {
+  for (const status of [204, 401]) {
+    const out = await leave(status, DEVICE);
+
+    expect([out.res.status, out.json, out.deleted]).toEqual([200, { ok: true }, true]);
+  }
+});
+
+it('AS «Leaving this device without the API» — otra respuesta o ninguna en 3 s borra la cookie y avisa', async () => {
+  for (const status of [500, null]) {
+    const out = await leave(status, DEVICE);
+
+    expect([out.res.status, out.json, out.deleted]).toEqual([200, { ok: true, aviso: 'salio-sin-confirmar' }, true]);
+  }
+});
+
+it('AS «Everywhere succeeds» — con 204 borra la cookie y avisa que salió de todos', async () => {
+  const out = await leave(204, ALL);
+
+  expect([out.res.status, out.json, out.deleted]).toEqual([200, { ok: true, aviso: 'salio-de-todos' }, true]);
+  expect(out.sent?.[0]).toMatch(/\/auth\/logout\/all$/);
+  expect(out.sent?.[1].headers.Authorization).toBe('Bearer staff_abc');
+});
+
+it('AS «Everywhere with an ended session» — con 401 responde 200 con «sesion-ya-cerrada» y borra la cookie', async () => {
+  const out = await leave(401, ALL);
+
+  expect([out.res.status, out.json, out.deleted]).toEqual([200, { ok: true, aviso: 'sesion-ya-cerrada' }, true]);
+});
+
+it('AS «Everywhere fails» — con otra respuesta o ninguna responde 502 y conserva la cookie', async () => {
+  for (const status of [500, null]) {
+    const out = await leave(status, ALL);
+
+    expect([out.res.status, out.deleted]).toEqual([502, false]);
+    expect(out.json).toEqual({ message: 'No pudimos cerrar tus sesiones. Intenta de nuevo.' });
+  }
+});
+
+it('Salir — sin cookie no llama a la API: este dispositivo sale sin aviso y «todos» cuenta como un 401', async () => {
+  const device = await leave(204, DEVICE, false);
+  const all = await leave(204, ALL, false);
+
+  expect([device.sent, device.json]).toEqual([undefined, { ok: true }]);
+  expect([all.sent, all.json]).toEqual([undefined, { ok: true, aviso: 'sesion-ya-cerrada' }]);
+});
+
+it('Salir — sin cuerpo vale «este dispositivo» y llama a /auth/logout', async () => {
+  const out = await leave(204);
+
+  expect(out.sent?.[0]).toMatch(/\/auth\/logout$/);
+  expect(out.json).toEqual({ ok: true });
 });

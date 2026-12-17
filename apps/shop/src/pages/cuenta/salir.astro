@@ -1,8 +1,8 @@
 ---
-import { signOut } from '../../lib/account-api';
+import { signOut, signOutEverywhere } from '../../lib/account-api';
 import { contextOf, markPrivate } from '../../lib/account-page';
-import { CART_COOKIE } from '../../lib/cart';
-import { RECENT_COOKIE } from '../../lib/recent-orders';
+import { ACCOUNT_COOKIE, clearSignedInCookies } from '../../lib/account-cookies';
+import { withReturn } from '../../lib/return-to';
 
 markPrivate(Astro.response);
 
@@ -10,14 +10,49 @@ markPrivate(Astro.response);
 if (Astro.request.method !== 'POST') {
   return new Response(null, { status: 405, headers: { Allow: 'POST' } });
 }
+
+// El botón «Cerrar sesión» de siempre llega sin cuerpo: leerlo no debe dar un 500.
+async function everywhereRequested(): Promise<boolean> {
+  try {
+    return (await Astro.request.formData()).get('todos') === 'si';
+  } catch {
+    return false;
+  }
+}
+
+// El estado de la API; 401 si no hay cookie (no se llama) y 0 si no responde.
+async function everywhereStatus(): Promise<number> {
+  const ctx = contextOf(Astro);
+  if (!ctx.session) return 401;
+  try {
+    return (await signOutEverywhere(ctx)).status;
+  } catch {
+    console.error('salir: la API no cerró todas las sesiones');
+    return 0;
+  }
+}
+
+if (await everywhereRequested()) {
+  const status = await everywhereStatus();
+  if (status === 204) {
+    clearSignedInCookies(Astro.cookies);
+    return Astro.redirect('/cuenta/entrar?aviso=salir-todos-ok', 303);
+  }
+  if (status === 401) {
+    Astro.cookies.delete(ACCOUNT_COOKIE, { path: '/' });
+    const to = withReturn('/cuenta/entrar', '/cuenta/datos');
+    return Astro.redirect(`${to}&aviso=sesion-ya-cerrada`, 303);
+  }
+  return Astro.redirect('/cuenta/datos?aviso=salir-todos-error', 303);
+}
+
 try {
   await signOut(contextOf(Astro));
 } catch {
-  // Si la API no responde, la clienta igual sale de este navegador; la sesión vence sola a los 30 días.
+  // Si la API no responde, la clienta igual sale de este navegador; su sesión sigue abierta en la API hasta
+  // que la cierre desde otro dispositivo o pasen 365 días sin usarla.
   console.error('salir: la API no cerró la sesión');
 }
-for (const name of ['cuenta', CART_COOKIE, RECENT_COOKIE]) {
-  Astro.cookies.delete(name, { path: '/' });
-}
+clearSignedInCookies(Astro.cookies);
 return Astro.redirect('/', 303);
 ---

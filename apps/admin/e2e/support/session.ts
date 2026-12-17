@@ -94,3 +94,16 @@ export async function createCustomerAccount(input: CreatedCustomer): Promise<{ i
   await api.dispose();
   return account;
 }
+
+export type StorageState = Awaited<ReturnType<APIRequestContext['storageState']>>;
+
+// Entra por la ruta real del panel con una persona que NO está en `AUTH` y devuelve su cookie. Cada llamada es una
+// entrada nueva (una sesión más en la API): la API limita 5 por correo cada 15 minutos.
+export async function loginAs(email: string): Promise<StorageState> {
+  const api = await playwrightRequest.newContext({ baseURL: ADMIN });
+  const response = await api.post('/api/login', { data: { email, password: PASSWORD } });
+  expect(response.ok()).toBe(true);
+  const state = await api.storageState();
+  await api.dispose();
+  return state;
+}

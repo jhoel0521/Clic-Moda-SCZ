@@ -56,6 +56,11 @@ Una a la vez. Cada una sale terminada y en uso, y su propuesta se archiva en el 
 - El bot pasa al número antiguo a quien quiere llamar.
 - Se mantiene «solo la API oficial»: ni Evolution API ni OpenWA.
 
+### Sesión larga y avisos (2026-12-17)
+
+- La sesión larga está propuesta en `openspec/changes/long-sessions`: el panel y la tienda dejan la sesión abierta hasta 90 y 365 días sin uso, y se puede cerrar en todos los dispositivos. Falta construirla y archivarla.
+- El dueño quiere avisos por navegador (nuevo pedido, nuevo mensaje). Se proponen con la parte 3. Salir los apaga en ese dispositivo y no llevan nombre ni teléfono.
+
 ### Ideas para más adelante
 
 - Recibir llamadas por la API de WhatsApp. Meta pide un límite diario de al menos 2.000 destinatarios.

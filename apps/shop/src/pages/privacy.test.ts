@@ -100,6 +100,34 @@ function browserOrdersCases(): void {
   });
 }
 
+const plain = (html: string): string => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+
+function sessionCases(): void {
+  it('SAP Reading about the session: queda abierta hasta cerrarla o un año sin uso, y cómo cerrarla', async () => {
+    const text = plain(await render());
+    for (const part of [
+      'Tu sesión en este navegador',
+      'Tu sesión queda abierta en este navegador hasta que la cierres o pase un año sin que la uses.',
+      'En un teléfono prestado, toca «Cerrar sesión» al terminar.',
+      'Para cerrarla en todos lados, entra a «Mis datos» y toca «Cerrar sesión en todos mis dispositivos». En los demás navegadores quedan el carrito y los pedidos que recuerdan, y se olvidan solos en 30 días como mucho.',
+    ]) {
+      expect(text).toContain(part);
+    }
+  });
+
+  it('la sección va antes de «Los pedidos que recuerda tu navegador»', async () => {
+    const html = await render();
+    expect(html.indexOf('id="sesion"')).toBeGreaterThan(html.indexOf('id="plazos"'));
+    expect(html.indexOf('id="sesion"')).toBeLessThan(html.indexOf('id="navegador"'));
+  });
+
+  it('DR Page with the terms: «Si no usas tu cuenta en 365 días», ya no «Si no entras»', async () => {
+    const text = termsSection(await render());
+    expect(text).toContain('Si no usas tu cuenta en 365 días');
+    expect(text).not.toContain('Si no entras a tu cuenta');
+  });
+}
+
 function placementCases(): void {
   it('la sección va entre «Quién lo ve» y «Cómo pedir que borremos tu cuenta»', async () => {
     const html = await render();
@@ -142,6 +170,7 @@ describe('/privacidad', () => {
   pageCases();
   termsCases();
   browserOrdersCases();
+  sessionCases();
   placementCases();
   withoutTermsCases();
 });

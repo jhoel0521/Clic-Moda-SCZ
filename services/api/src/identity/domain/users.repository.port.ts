@@ -12,6 +12,9 @@ export interface UsersRepository {
   countWithRole(role: Role): Promise<number>;
   // Crea o actualiza (por id). Lanza ConflictError si el correo ya pertenece a otro usuario.
   save(user: User): Promise<void>;
+  // Guarda SOLO la contraseña de la persona (los roles no se tocan) y cierra todas sus sesiones, en una
+  // transacción.
+  replacePassword(user: User): Promise<void>;
 }
 
 export const USERS_REPOSITORY = Symbol('UsersRepository');

@@ -4,6 +4,12 @@ import type { ClockPort } from '../../../shared/application/clock.port.js';
 const MAX_USER_AGENT = 200;
 const GOOGLE_ISSUER = 'https://accounts.google.com';
 
+// Días sin uso tras los cuales la sesión de la clienta vence (D11). Lo comparten las opciones y el
+// almacén, que borra por este mismo plazo las sesiones que ya no sirven.
+export const CUSTOMER_SESSION_IDLE_DAYS = 365;
+// El paquete siempre pide un tope fijo: 100 años es casi lo máximo que acepta y nunca llega a contar.
+const CUSTOMER_SESSION_ABSOLUTE_DAYS = 36_500;
+
 // El nombre de la cookie de la sesión de clienta (D7).
 export const CUSTOMER_COOKIE_NAME = 'clic_customer_sid';
 
@@ -31,13 +37,15 @@ function providersOf(settings: CustomerAuthSettings) {
   };
 }
 
-// La sesión dura 30 días fijos desde que se abre, se use o no. Las cookies van sin `Secure` y sin
+// La sesión sigue abierta mientras se use y vence a los 365 días sin uso; el tope fijo es de 100 años
+// (D11). La hora de uso se guarda a lo más una vez por hora. Las cookies van sin `Secure` y sin
 // prefijo: la API solo la llama la tienda por la red interna y copia cada una a una propia.
 function sessionOf(now: () => number): NonNullable<AuthenticationModuleOptions['session']> {
   return {
     cookieName: CUSTOMER_COOKIE_NAME,
-    absoluteTtl: '30d',
-    idleTtl: '30d',
+    absoluteTtl: `${CUSTOMER_SESSION_ABSOLUTE_DAYS}d`,
+    idleTtl: `${CUSTOMER_SESSION_IDLE_DAYS}d`,
+    touchInterval: '1h',
     cookie: { secure: false, sameSite: 'lax', path: '/' },
     metadata: (request) => ({
       userAgent: String(request.headers['user-agent'] ?? '').slice(0, MAX_USER_AGENT),

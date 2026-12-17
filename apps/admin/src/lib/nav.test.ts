@@ -48,7 +48,7 @@ function manyCases() {
 const as = (role: Session['user']['roles'][number]): Session => ({
   token: 'jwt',
   user: { id: 'u1', email: 'a@b.c', name: 'Ana', roles: [role] },
-  expiresAt: Date.now() + 60_000,
+  renewedAt: Date.now(),
 });
 
 const phoneMenu = (role: Session['user']['roles'][number]) => splitNav(linksFor(as(role)));

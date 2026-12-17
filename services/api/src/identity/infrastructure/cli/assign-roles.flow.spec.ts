@@ -6,6 +6,7 @@ import { Email } from '../../domain/value-objects/email.vo.js';
 import { PersonName } from '../../domain/value-objects/person-name.vo.js';
 import { Role } from '../../domain/value-objects/role.vo.js';
 import { InMemoryRoleEventsRepository } from '../../testing/in-memory-role-events.repository.js';
+import { InMemoryStaffSessionsRepository } from '../../testing/in-memory-staff-sessions.repository.js';
 import { InMemoryUsersRepository } from '../../testing/in-memory-users.repository.js';
 import type { AssignRolesOptions } from './assign-roles.args.js';
 import { type FlowDeps, runAssignRoles, type RolesPrompter } from './assign-roles.flow.js';
@@ -51,7 +52,7 @@ async function setup(prompter: RolesPrompter | null) {
   await users.save(ana);
   const deps: FlowDeps = {
     search: new SearchUsersUseCase(users),
-    assign: new AssignRolesUseCase(users, events),
+    assign: new AssignRolesUseCase(users, events, new InMemoryStaffSessionsRepository(users)),
     prompter,
     operator: 'operador-so',
     makeCommand: (id, roles, operator) => new AssignRolesCommand(id, roles, operator),

@@ -3,9 +3,12 @@ import '../styles/global.css';
 import gildaUrl from '@fontsource/gilda-display/files/gilda-display-latin-400-normal.woff2?url';
 import BrandMark from '../components/comunes/BrandMark.astro';
 import LoginForm from '../components/comunes/LoginForm';
+import { Alert } from '../components/ui/alert';
+import { loginNotice } from '../lib/login-notices';
 
 if (Astro.locals.session) return Astro.redirect('/');
 const next = Astro.url.searchParams.get('next') ?? undefined;
+const notice = loginNotice(Astro.url.searchParams.get('aviso'));
 ---
 
 <!doctype html>
@@ -26,7 +29,8 @@ const next = Astro.url.searchParams.get('next') ?? undefined;
         <BrandMark variant="vertical" class="h-36 w-auto" />
         <h1 class="font-title text-3xl">Panel de administración</h1>
       </div>
-      <div class="rounded-3xl border border-line bg-surface p-6 shadow-card">
+      <div class="flex flex-col gap-5 rounded-3xl border border-line bg-surface p-6 shadow-card">
+        {notice && <Alert tone="info">{notice}</Alert>}
         <LoginForm client:load next={next} />
       </div>
     </main>

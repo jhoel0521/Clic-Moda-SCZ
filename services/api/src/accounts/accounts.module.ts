@@ -45,6 +45,7 @@ import { GetAccountUseCase } from './application/use-cases/get-account.use-case.
 import { UpdateProfileUseCase } from './application/use-cases/update-profile.use-case.js';
 import { ChangePasswordUseCase } from './application/use-cases/change-password.use-case.js';
 import { SignOutCustomerUseCase } from './application/use-cases/sign-out-customer.use-case.js';
+import { SignOutCustomerEverywhereUseCase } from './application/use-cases/sign-out-customer-everywhere.use-case.js';
 import { SignInWithGoogleUseCase } from './application/use-cases/sign-in-with-google.use-case.js';
 import { CreateResetLinkUseCase } from './application/use-cases/create-reset-link.use-case.js';
 import { UseResetLinkUseCase } from './application/use-cases/use-reset-link.use-case.js';
@@ -71,6 +72,7 @@ const USE_CASES = [
   UpdateProfileUseCase,
   ChangePasswordUseCase,
   SignOutCustomerUseCase,
+  SignOutCustomerEverywhereUseCase,
   SignInWithGoogleUseCase,
   CreateResetLinkUseCase,
   UseResetLinkUseCase,

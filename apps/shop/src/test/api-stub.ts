@@ -335,6 +335,7 @@ const ROUTES: Record<string, Handler> = {
   'POST /customer/auth/signup': signUp,
   'POST /customer/auth/login': signIn,
   'POST /customer/auth/logout': () => accountResponse(204, undefined, [SESSION_CLEARED]),
+  'POST /customer/auth/logout/all': () => accountResponse(204, undefined, [SESSION_CLEARED]),
   'GET /customer/auth/google/login': () =>
     accountResponse(200, { url: 'https://accounts.google.test/auth?state=s1' }, [GOOGLE_COOKIE]),
   'GET /customer/auth/google/callback': googleFinish,

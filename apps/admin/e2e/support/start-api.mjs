@@ -16,6 +16,9 @@ const MANAGER = 'gerente@flows.local';
 const STAFF = [
   ['despacho@flows.local', 'Despacho', 'DESPACHO'],
   ['atencion@flows.local', 'Atención', 'ATENCION'],
+  // Una persona por proyecto para sesion.spec.ts: cada entrada cuenta contra el límite de 5 por correo cada 15 minutos.
+  ['sesion-escritorio@flows.local', 'Sesión escritorio', 'ATENCION'],
+  ['sesion-iphone@flows.local', 'Sesión iphone', 'ATENCION'],
 ];
 // Las imágenes de los flujos van a disco (no a SeaweedFS): no mezclan archivos con los de desarrollo.
 const env = {

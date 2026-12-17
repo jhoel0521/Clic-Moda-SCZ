@@ -12,6 +12,8 @@ interface CallOptions {
   token?: string;
   body?: unknown;
   headers?: Record<string, string>;
+  // Si la API no responde en este tiempo, la llamada falla (AbortError/TimeoutError).
+  timeoutMs?: number;
 }
 
 // Llama a la API y devuelve estado y cuerpo ya interpretado (JSON si lo hay).
@@ -23,6 +25,7 @@ export async function callApi(path: string, options: CallOptions = {}): Promise<
     method: options.method ?? 'GET',
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    signal: options.timeoutMs === undefined ? undefined : AbortSignal.timeout(options.timeoutMs),
   });
   const text = await response.text();
   return { status: response.status, body: text ? safeJson(text) : null };

@@ -96,7 +96,6 @@ services:
       # Solo la tienda reenvía la IP de la clienta; el panel no manda X-Forwarded-For.
       TRUST_PROXY: 172.30.0.10
       SHOP_PUBLIC_URL: https://${SHOP_DOMAIN}
-      AUTH_JWT_KEY: ${AUTH_JWT_KEY:?Define AUTH_JWT_KEY en deploy/.env}
       INITIAL_MANAGER_EMAIL: ${INITIAL_MANAGER_EMAIL:?Define INITIAL_MANAGER_EMAIL en deploy/.env}
       INITIAL_MANAGER_PASSWORD: ${INITIAL_MANAGER_PASSWORD:?Define INITIAL_MANAGER_PASSWORD en deploy/.env}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}

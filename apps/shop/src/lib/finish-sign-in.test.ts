@@ -38,10 +38,15 @@ function fakeApi(over: Partial<SignInApi> = {}) {
 // Una jarra de cookies en memoria.
 function fakeJar(initial: Record<string, string> = {}) {
   const values = new Map(Object.entries(initial));
+  const options = new Map<string, unknown>();
   return {
     values,
+    options,
     get: (name: string) => (values.has(name) ? { value: values.get(name)! } : undefined),
-    set: (name: string, value: string) => void values.set(name, value),
+    set: (name: string, value: string, given?: unknown) => {
+      values.set(name, value);
+      options.set(name, given);
+    },
     delete: (name: string) => void values.delete(name),
   };
 }
@@ -83,6 +88,14 @@ function orderCases(): void {
       line('SAN-37-BEI'),
       line('BOT-38-NEG'),
     ]);
+  });
+}
+
+function sessionCookieCases(): void {
+  it('la cookie `cuenta` queda con 400 días aunque la API diga 30', async () => {
+    const jar = fakeJar();
+    await run({}, jar).done;
+    expect(jar.options.get('cuenta')).toMatchObject({ maxAge: 34_560_000 });
   });
 }
 
@@ -161,6 +174,7 @@ function destinationCases(): void {
 
 describe('finishSignIn', () => {
   orderCases();
+  sessionCookieCases();
   claimCases();
   failureCases();
   otherFailureCases();

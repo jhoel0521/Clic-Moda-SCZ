@@ -61,8 +61,8 @@ const heading = 'text-xl font-bold';
           entrega {terms.neverPaidDays} días después de que se cierra.
         </li>
         <li>
-          Si no entras a tu cuenta en {terms.idleAccountDays} días y no tienes un pedido en curso,
-          la borramos. Tus pedidos pagados quedan, sin la cuenta.
+          Si no usas tu cuenta en {terms.idleAccountDays} días y no tienes un pedido en curso, la
+          borramos. Tus pedidos pagados quedan, sin la cuenta.
         </li>
         <li>
           Si nunca compraste, borramos tus chats con la tienda y lo que mandaste por ellos{' '}
@@ -77,6 +77,23 @@ const heading = 'text-xl font-bold';
         datos antes.
       </p>
     )}
+  </section>
+  <section class={section} aria-labelledby="sesion">
+    <h2 id="sesion" class={heading}>
+      Tu sesión en este navegador
+    </h2>
+    <ul class="list-disc pl-6">
+      <li>
+        Tu sesión queda abierta en este navegador hasta que la cierres o pase un año sin que la
+        uses.
+      </li>
+      <li>En un teléfono prestado, toca «Cerrar sesión» al terminar.</li>
+      <li>
+        Para cerrarla en todos lados, entra a «Mis datos» y toca «Cerrar sesión en todos mis
+        dispositivos». En los demás navegadores quedan el carrito y los pedidos que recuerdan, y se
+        olvidan solos en 30 días como mucho.
+      </li>
+    </ul>
   </section>
   <section class={section} aria-labelledby="navegador">
     <h2 id="navegador" class={heading}>

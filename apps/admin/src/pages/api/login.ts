@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { callApi } from '../../lib/api-server';
-import { encodeSession, SESSION_COOKIE, type SessionUser } from '../../lib/session';
+import { saveSession, type SessionUser } from '../../lib/session';
 
 interface LoginBody {
   accessToken: string;
@@ -9,6 +9,7 @@ interface LoginBody {
 }
 
 // Inicia sesión contra la API y guarda el token en una cookie httpOnly (nunca llega al JavaScript).
+// `expiresInSeconds` es el plazo sin uso de la sesión: la cookie no lo usa, porque la API decide cuándo vence.
 export const POST: APIRoute = async ({ request, cookies }) => {
   const credentials = await request.json().catch(() => null);
   const result = await callApi('/auth/login', { method: 'POST', body: credentials });
@@ -18,14 +19,6 @@ export const POST: APIRoute = async ({ request, cookies }) => {
     });
   }
   const login = result.body as LoginBody;
-  const expiresAt = Date.now() + login.expiresInSeconds * 1000;
-  cookies.set(SESSION_COOKIE, encodeSession({ token: login.accessToken, user: login.user, expiresAt }), {
-    httpOnly: true,
-    sameSite: 'lax',
-    // Secure en producción; ADMIN_INSECURE_COOKIES=1 solo para probar el build por HTTP en local.
-    secure: import.meta.env.PROD && process.env.ADMIN_INSECURE_COOKIES !== '1',
-    path: '/',
-    maxAge: login.expiresInSeconds,
-  });
+  saveSession(cookies, { token: login.accessToken, user: login.user, renewedAt: Date.now() });
   return Response.json({ user: login.user });
 };

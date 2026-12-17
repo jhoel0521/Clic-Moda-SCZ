@@ -12,7 +12,7 @@ Motivo y alcance: `proposal.md`. Lo que hay hoy y condiciona el diseño:
 - **La sesión de la clienta ya vive en la base** (`customer_sessions`) y «Cerrar sesión» ya la borra ahí. Le sobra un tope fijo: 30 días desde que entra, la use o no. La tienda copia la cookie al entrar y nunca la renueva.
 - **Una cuenta sin uso se borra a los 365 días** (`RETENTION_IDLE_ACCOUNT_DAYS`), contados desde `customer_accounts.last_sign_in_at`, que solo cambia al abrir una sesión.
 - **La contraseña del personal** solo se cambia con el comando `reset-password`; no cierra nada.
-- **Supuesto:** cada persona usa su propia cuenta y su propio celular o computadora. Se le dijo al dueño el 2026-12-17 y no lo corrigió. Si comparten una cuenta, «Salir de todos mis dispositivos» los saca a todos.
+- **Una cuenta puede usarse en varios dispositivos y por varias personas.** El dueño lo confirmó el 2026-12-17: «Es posible que lleguen a compartir la cuenta. o o lo tenga en mi celular y en mi computadora». Hoy es además lo normal: el sistema solo sabe crear la cuenta del Gerente, y el alta de personal es de la parte 6. No hay límite de sesiones por cuenta. «Salir de todos mis dispositivos» y cambiar la contraseña sacan a todos los que la usan, y el diálogo lo avisa.
 
 Palabras que se usan abajo:
 
@@ -143,7 +143,7 @@ SELECT $1, $2, id, $4, $4 FROM users WHERE id = $3 AND password_hash = $5 FOR SH
 - Si el cambio va primero, el `INSERT` espera, vuelve a mirar la huella, no encuentra fila y `open` devuelve `false`: la persona recibe «Credenciales inválidas».
 - Si la entrada va primero, el cambio espera y después borra esa sesión.
 
-`open` inserta primero y borra las vencidas después, en la misma transacción. Así las dos operaciones toman `users` antes que `staff_sessions` y no se bloquean entre sí.
+`open` inserta primero y borra las vencidas después, en la misma transacción. Así las dos operaciones toman `users` antes que `staff_sessions` y no se bloquean entre sí. El borrado de vencidas salta las filas ocupadas (`FOR UPDATE SKIP LOCKED`), como en D11: son de cualquier persona, y esperarlas podría cruzarse con otro cambio de contraseña.
 
 Los dos órdenes se ensayaron en Postgres 18 el 2026-12-17: en ambos quedan 0 sesiones.
 
@@ -199,7 +199,7 @@ El 401 de «todos» responde 200 a propósito: ante un 401, `client-api.ts` mand
 
 **Textos.** El diálogo usa `ui/dialog.tsx` y `Button`, con los mismos tokens:
 
-- Título: «¿Salir del panel?». Cuerpo: «Para volver a entrar vas a necesitar tu contraseña.»
+- Título: «¿Salir del panel?». Cuerpo, dos líneas: «Para volver a entrar vas a necesitar tu contraseña.» y «Salir de todos también saca a quien use esta misma cuenta.»
 - Botones, en este orden: «Salir de este dispositivo», «Salir de todos mis dispositivos», «Volver» (`data-safe`, con el foco al abrir). Mientras envía, los dos primeros se apagan y el tocado dice «Saliendo…».
 - 502: «No pudimos cerrar tus sesiones. Intenta de nuevo.»
 - El panel mismo no responde: «No pudimos cerrar la sesión. Revisa tu conexión e intenta de nuevo.»
@@ -314,7 +314,8 @@ Una clienta que entra con Google puede volver a entrar sin escribir nada mientra
 ## Risks / Trade-offs
 
 - **[Celular perdido o prestado con la sesión abierta]** → «Salir de todos mis dispositivos» desde otro; si no puede entrar, `reset-password`. El bloqueo de pantalla del celular sigue siendo la primera defensa.
-- **[Cuenta o dispositivo compartido en el panel]** → Quien lo toma actúa con la cuenta de otra persona. «Salir» está en todas las pantallas. Si el dueño dice que comparten, se evalúa una sesión corta en la parte 6.
+- **[Cuenta compartida en el panel]** → Lo que hace cada persona queda a nombre de la misma cuenta, y «Salir de todos» saca a las demás; el diálogo lo avisa antes. Lo resuelve una cuenta por persona (parte 6).
+- **[Dispositivo compartido en el panel]** → Quien lo toma actúa con la cuenta abierta. «Salir» está en todas las pantallas.
 - **[Clienta que entra en un teléfono prestado y no cierra sesión]** → Quien lo use ve sus pedidos y sus datos por mucho más que los 30 días de hoy. `/privacidad` dice que toque «Cerrar sesión», y puede cerrarla desde su propio teléfono.
 - **[Cuentas que tardan más en borrarse]** → Es lo buscado: se borran 365 días después del último uso, no de la última contraseña.
 - **[Robo de la cookie]** → Es `httpOnly`, `Secure` y `SameSite=Lax`, y la clave no aparece en registros. A cambio de la comodidad, una copia robada sirve hasta que alguien cierre la sesión.

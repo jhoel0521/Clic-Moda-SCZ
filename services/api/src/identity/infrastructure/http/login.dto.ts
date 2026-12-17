@@ -12,7 +12,6 @@ export type LoginRequestDto = z.infer<typeof loginRequestSchema>;
 // DTO de respuesta HTTP. Nunca contiene contraseña ni hash.
 export interface LoginResponseDto {
   accessToken: string;
-  refreshToken: string | null;
   expiresInSeconds: number;
   user: { id: string; email: string; name: string; roles: string[] };
 }
@@ -20,7 +19,6 @@ export interface LoginResponseDto {
 // Mapper aplicación -> HTTP.
 export const toLoginResponse = (result: AuthenticateStaffResult): LoginResponseDto => ({
   accessToken: result.accessToken,
-  refreshToken: result.refreshToken,
   expiresInSeconds: result.expiresInSeconds,
   user: { ...result.user, roles: [...result.user.roles] },
 });

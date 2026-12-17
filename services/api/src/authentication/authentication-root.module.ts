@@ -16,9 +16,6 @@ import type { Env } from '../shared/infrastructure/config/env.schema.js';
       inject: [ConfigService, CLOCK],
       useFactory: (config: ConfigService<Env, true>, clock: ClockPort) => ({
         ...buildStaffAuthenticationOptions({
-          jwtKey: config.get('AUTH_JWT_KEY', { infer: true }),
-          issuer: config.get('AUTH_JWT_ISSUER', { infer: true }),
-          audience: config.get('AUTH_JWT_AUDIENCE', { infer: true }),
           scryptLogN: config.get('AUTH_SCRYPT_LOG_N', { infer: true }),
         }),
         ...buildCustomerAuthenticationOptions(
