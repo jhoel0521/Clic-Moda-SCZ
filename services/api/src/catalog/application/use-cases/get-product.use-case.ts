@@ -26,7 +26,9 @@ export class GetProductUseCase implements UseCase<GetProductQuery, ProductResult
     const alive = new Set((await this.media.findPublished(product.photos.ids)).map((m) => m.id));
     return toProductResult(
       product,
-      product.photos.ids.filter((id) => alive.has(id))
+      product.photos.refs
+        .filter((photo) => alive.has(photo.mediaId))
+        .map(({ mediaId, color }) => ({ mediaId, color }))
     );
   }
 }

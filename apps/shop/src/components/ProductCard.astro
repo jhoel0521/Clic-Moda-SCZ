@@ -20,7 +20,7 @@ interface Props {
 
 const { product, priority = false, as: Tag = 'li', shape = 'even' } = Astro.props;
 const { photo } = product;
-const view = cardView(product.variants);
+const view = cardView(product.variants, photo?.color ?? null);
 const path = productPath(product.slug);
 const href = view && !view.soldOut ? variantPath(product.slug, view.featured) : path;
 // Con varios colores la foto es la de uno solo: el resumen ("3 colores · Tallas 36 a 39") lo dice todo y no se

@@ -24,6 +24,18 @@ export interface ClaimOrderResult {
   readonly orderId: string;
 }
 
+// Consulta de «¿se puede agregar este pedido a mi cuenta?» (D11).
+export interface GetOrderAccountLinkQuery {
+  readonly accountId: string;
+  readonly orderId: string;
+}
+
+// `MINE`: ya es de la cuenta; `AVAILABLE`: es `WEB` y no tiene cuenta; `NONE`: cualquier otro caso, sin decir de
+// quién es (D11).
+export interface OrderAccountLinkResult {
+  readonly link: 'MINE' | 'AVAILABLE' | 'NONE';
+}
+
 // «Enlazar por número»: los pedidos `WEB` sin cuenta de un teléfono, tras validarlo en una cuenta (D5).
 export interface LinkWebOrdersByPhoneCommand {
   readonly accountId: string;

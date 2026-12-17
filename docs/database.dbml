@@ -257,6 +257,7 @@ Table product_photos {
   product_id uuid [not null]
   position smallint [not null, note: '0 = principal; CHECK entre 0 y 7']
   media_id uuid [not null, note: 'sin clave foránea hacia media_assets: borrar una imagen no falla; el lector omite las que ya no existen']
+  color varchar(30) [note: 'el texto de una variante del producto; nulo = vale para todos los colores; CHECK <> vacío (migración 1795500000002)']
   Indexes {
     (product_id, position) [pk]
     (product_id, media_id) [unique]
@@ -333,6 +334,7 @@ Table orders {
   delivered_at timestamptz [note: 'cuándo se marcó entregado; obligatorio con delivered_by en DELIVERED (CK_orders_delivery_delivered)']
   delivered_by uuid [note: 'la persona del personal que lo marcó entregado; sin clave foránea']
   delivery_address varchar(300) [note: 'dato personal, solo del personal; solo con delivery_mode DELIVERY (CK_orders_delivery_address); obligatoria si el paso no es PENDING y va a domicilio (CK_orders_delivery_ready_address)']
+  link_code varchar(10) [unique, not null, note: 'el código de enlace: 10 caracteres al azar (50 bits) de 0-9 y A-Z sin I, L, O ni U; va en la dirección /pedido/<código> y no se puede adivinar; no cambia nunca; UQ_orders_link_code y CK_orders_link_code']
   idempotency_key varchar(64) [unique, not null]
   request_hash char(64) [not null, note: 'sha256 del contenido; distingue un reintento de un conflicto']
   created_at timestamptz [not null, default: `now()`]

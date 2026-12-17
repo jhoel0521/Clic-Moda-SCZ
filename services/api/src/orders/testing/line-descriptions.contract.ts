@@ -8,6 +8,8 @@ export interface PhotoSpec {
   published: boolean;
   // La imagen se borró: la foto del producto queda sin su imagen.
   deleted?: boolean;
+  // El color de la foto (nulo o ausente = vale para todos los colores).
+  color?: string | null;
 }
 
 // Cómo es la variante que la prueba da de alta: por defecto, activa, de un producto activo y sin fotos.
@@ -90,7 +92,7 @@ const photo = (position: number, extra: Partial<PhotoSpec> = {}): PhotoSpec => (
 });
 
 function photoCases(make: Factory): void {
-  it('la primera foto se borró: sale la de la posición 1', async () => {
+  it('OD «First photo was deleted»: sale la de la posición 1', async () => {
     const world = await make();
     const photos = [photo(0, { deleted: true }), photo(1)];
     const id = await world.seed({ ...SANDALIA, photos });
@@ -110,8 +112,35 @@ function photoCases(make: Factory): void {
   });
 }
 
+// El nombre de la foto que sale para una variante «Beige» con esas fotos.
+async function altFor(make: Factory, photos: PhotoSpec[]): Promise<string | undefined> {
+  const world = await make();
+  const id = await world.seed({ ...SANDALIA, photos });
+  return (await world.port.describe([id])).get(id)?.photo?.alt;
+}
+
+function colorCases(make: Factory): void {
+  it('OD «Photo of the ordered color»: sale la Beige aunque no sea la principal', async () => {
+    const photos = [photo(0, { color: 'Negro' }), photo(1, { color: 'beige' })];
+
+    expect(await altFor(make, photos)).toBe('foto 1');
+  });
+
+  it('OD «Color without its own photo»: sale la primera sin color', async () => {
+    const photos = [photo(0, { color: 'Negro' }), photo(1), photo(2, { color: 'Rojo' })];
+
+    expect(await altFor(make, photos)).toBe('foto 1');
+  });
+
+  it('una foto del color pedido que no está publicada no cuenta', async () => {
+    const photos = [photo(0), photo(1, { color: 'Beige', published: false })];
+
+    expect(await altFor(make, photos)).toBe('foto 0');
+  });
+}
+
 function absentCases(make: Factory): void {
-  it('un producto sin fotos tiene la foto nula y el resto completo', async () => {
+  it('OD «Product without photos»: tiene la foto nula y el resto completo', async () => {
     const world = await make();
     const id = await world.seed({ ...SANDALIA, photos: [] });
     const found = (await world.port.describe([id])).get(id);
@@ -135,6 +164,7 @@ export function lineDescriptionsContract(label: string, make: Factory): void {
     unknownCases(make);
     batchCases(make);
     photoCases(make);
+    colorCases(make);
     absentCases(make);
   });
 }

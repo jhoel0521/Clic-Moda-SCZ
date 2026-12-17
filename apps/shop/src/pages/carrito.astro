@@ -14,6 +14,7 @@ import { hasWhatsapp, whatsappLink } from '../lib/whatsapp';
 import { checkoutRules } from '../lib/checkout-rules';
 import { confirmOrder, readDraft, type Draft } from '../lib/checkout-post';
 import { formatBs } from '../lib/format';
+import { RECENT_COOKIE, readRecent } from '../lib/recent-orders';
 
 const secure = Astro.url.protocol === 'https:';
 const rules = await checkoutRules();
@@ -39,7 +40,7 @@ if (Astro.request.method === 'POST') {
       rules,
       account: opened.ctx,
     });
-    if (result.kind === 'redirect') return Astro.redirect(`/pedido/${result.id}`, 303);
+    if (result.kind === 'redirect') return Astro.redirect(`/pedido/${result.linkCode}`, 303);
     draft = result.draft;
   }
 }
@@ -82,7 +83,8 @@ if (cart.ctx) {
 }
 const { contact } = await getSettings();
 const chatHref = hasWhatsapp(contact.whatsapp) ? whatsappLink(contact.whatsapp) : '/contacto';
-const lastOrder = Astro.cookies.get('ultimo_pedido')?.value;
+// El carrito vacío enlaza con el id (lo que guarda la cookie), no con el código de enlace.
+const lastOrder = readRecent(Astro.cookies.get(RECENT_COOKIE)?.value, Date.now())[0];
 const button = 'btn btn-primary';
 ---
 

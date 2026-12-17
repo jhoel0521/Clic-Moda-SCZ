@@ -1,5 +1,7 @@
+import { toOrderResult } from '../../application/dtos/order.dtos.js';
 import type { OrderStatus } from '../../domain/value-objects/order-values.js';
-import { createStatusCode } from './orders.dto.js';
+import { orderIn } from '../../testing/order-builders.js';
+import { createStatusCode, toOrderResponse } from './orders.dto.js';
 
 const staff = (status: OrderStatus, replayed: boolean) => ({
   order: { status, id: 'x', code: 'A-0001', lines: [] },
@@ -27,5 +29,18 @@ describe('createStatusCode', () => {
     expect(createStatusCode(staff('RESERVED', false))).toBe(201);
     expect(createStatusCode(web('RESERVED', false))).toBe(201);
     expect(createStatusCode(web('REJECTED', false))).toBe(201);
+  });
+});
+
+describe('toOrderResponse', () => {
+  it('LK Order read by the team: la respuesta del personal no trae el código de enlace', () => {
+    const order = orderIn('RESERVED', ['ACTIVE'], { source: 'WEB' });
+    const result = toOrderResult(order, []);
+    const contact = { customerPhone: '+59170000001', customerName: null, recipientName: null };
+    const response = toOrderResponse(result, { ...contact, deliveryAddress: null }, new Map());
+
+    expect(result.linkCode).toBe(order.linkCode.value);
+    expect(response).not.toHaveProperty('linkCode');
+    expect(JSON.stringify(response)).not.toContain(order.linkCode.value);
   });
 });

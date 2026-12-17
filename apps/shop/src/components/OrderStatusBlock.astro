@@ -2,6 +2,7 @@
 import {
   orderStatusText,
   holdUntil,
+  isFinalOrder,
   type DeliveryMode,
   type DeliveryStatus,
   type OrderStatus,
@@ -16,12 +17,14 @@ interface Props {
 
 const { status, expiresAt, deliveryStatus, deliveryMode } = Astro.props;
 const text = orderStatusText(status, deliveryStatus, deliveryMode);
+const final = isFinalOrder(status, deliveryStatus);
 ---
 
-<!-- El estado va en palabras (no solo en color); `data-status` le dice al refresco si debe seguir. -->
+<!-- El estado va en palabras (no solo en color); `data-final` le dice al guion si debe dejar de leer. -->
 <div
   data-live="status"
   data-status={status}
+  data-final={final ? 'true' : 'false'}
   role="status"
   aria-live="polite"
   aria-atomic="true"

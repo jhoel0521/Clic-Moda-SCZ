@@ -52,6 +52,7 @@ const PRODUCT = {
 const ORDER = {
   id: '3f6c0a52-0000-4000-8000-000000000012',
   code: 'A-0012',
+  linkCode: '7K3M9QX2AB',
   status: 'RESERVED',
   deliveryMode: 'PICKUP',
   totalCents: 28000,
@@ -299,6 +300,21 @@ async function checkAccountCrossSite(port, received) {
   console.log('ok  7. los formularios de /cuenta rechazan otro sitio con 403 y sin tocar la API');
 }
 
+// «Agregar a mi cuenta» desde otro sitio: 403, sin llegar a la API (order-page.test.ts no puede probarlo).
+async function checkOrderCrossSite(port, received) {
+  const before = received.length;
+  const reply = await send(port, {
+    method: 'POST',
+    path: `/pedido/${ORDER.linkCode}`,
+    headers: proxyHeaders({ 'Sec-Fetch-Site': 'cross-site', Cookie: 'cuenta=abc' }),
+    body: formBody({}),
+  });
+  if (reply.status !== 403)
+    fail(`«Agregar a mi cuenta» desde otro sitio respondió ${reply.status}`);
+  if (received.length !== before) fail('«Agregar a mi cuenta» desde otro sitio llegó a la API');
+  console.log('ok  8. «Agregar a mi cuenta» desde otro sitio responde 403 y no llega a la API');
+}
+
 async function runChecks(port, received) {
   await checkMiddleware(port);
   await checkBehindProxy(port, received);
@@ -307,6 +323,7 @@ async function runChecks(port, received) {
   await checkForeignReturn(port);
   await checkAccountPage(port, received);
   await checkAccountCrossSite(port, received);
+  await checkOrderCrossSite(port, received);
 }
 
 async function main() {

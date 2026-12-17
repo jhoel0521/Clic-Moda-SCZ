@@ -1,4 +1,5 @@
 import type { VariantOption } from './catalog';
+import { sameColor } from './color-photo';
 import { productPath } from './inquiry';
 
 // La tarjeta del catálogo es UN solo objetivo táctil: abre el detalle con la variante más barata ya elegida.
@@ -14,13 +15,18 @@ export interface CardView {
 
 const isBuyable = (variant: VariantOption): boolean => variant.availability !== 'out';
 
-const cheapest = (variants: VariantOption[]): VariantOption =>
-  variants.reduce((best, next) => (Number(next.price) < Number(best.price) ? next : best));
+// La más barata; el color de la foto solo desempata entre las del mismo precio (D14).
+const cheapest = (variants: VariantOption[], photoColor: string | null): VariantOption =>
+  variants.reduce((best, next) => {
+    const [a, b] = [Number(next.price), Number(best.price)];
+    if (a !== b) return a < b ? next : best;
+    return sameColor(next.color, photoColor) && !sameColor(best.color, photoColor) ? next : best;
+  });
 
 // La mejor variante: la más barata que se puede comprar; si todo está agotado, la primera.
-function bestOf(variants: VariantOption[]): VariantOption {
+function bestOf(variants: VariantOption[], photoColor: string | null): VariantOption {
   const buyable = variants.filter(isBuyable);
-  return buyable.length > 0 ? cheapest(buyable) : (variants[0] as VariantOption);
+  return buyable.length > 0 ? cheapest(buyable, photoColor) : (variants[0] as VariantOption);
 }
 
 const bySize = (a: string, b: string): number => {
@@ -48,9 +54,12 @@ function summaryOf(variants: readonly VariantOption[]): string {
   return parts.filter(Boolean).join(' · ');
 }
 
-export function cardView(variants: readonly VariantOption[]): CardView | null {
+export function cardView(
+  variants: readonly VariantOption[],
+  photoColor: string | null = null
+): CardView | null {
   if (variants.length === 0) return null;
-  const featured = bestOf([...variants]);
+  const featured = bestOf([...variants], photoColor);
   const soldOut = !isBuyable(featured);
   return { featured, soldOut, summary: soldOut ? '' : summaryOf(variants) };
 }

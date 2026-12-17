@@ -13,7 +13,9 @@ import { ListAccountOrdersUseCase } from './list-account-orders.use-case.js';
 const PHONE = '+59171234567';
 const FORBIDDEN = ['phone', 'name', 'customerId', 'number', 'ref', 'recipientName'];
 const FORBIDDEN_DELIVERY = ['deliveryAddress', 'preparedAt', 'preparedBy', 'deliveredAt'];
-const PUBLIC_KEYS = ['id', 'code', 'status', 'deliveryMode', 'deliveryStatus', 'totalCents'];
+const PUBLIC_KEYS = [
+  ...['id', 'code', 'linkCode', 'status', 'deliveryMode', 'deliveryStatus', 'totalCents'],
+];
 
 function setup() {
   const reader = new InMemoryAccountOrdersReader();
@@ -57,6 +59,7 @@ function listCases(): void {
     const page = await world.list.execute({ accountId: account, page: null });
 
     expect(page.items.map((item) => item.id)).toEqual([reserved.id, paid.id]);
+    expect(page.items.map((item) => item.linkCode)).toEqual([reserved.linkCode, paid.linkCode]);
     expect([page.total, page.page]).toEqual([2, 1]);
     expect(Object.keys(page.items[0] ?? {}).sort()).toEqual(
       [...PUBLIC_KEYS, 'expiresAt', 'createdAt', 'lines'].sort()

@@ -13,6 +13,12 @@ export interface PublishedVariant {
   readonly available: number;
 }
 
+// Una foto publicada: la imagen y su color (nulo = vale para todos los colores).
+export interface PublishedPhoto {
+  readonly mediaId: string;
+  readonly color: string | null;
+}
+
 export interface PublishedProduct {
   readonly id: string;
   readonly slug: string;
@@ -22,8 +28,8 @@ export interface PublishedProduct {
   readonly categorySlug: string;
   // El menor precio entre sus variantes activas ("desde"); cada variante lleva el suyo.
   readonly price: Money;
-  // Identificadores de imagen en orden (la primera es la principal); pueden incluir imágenes ya borradas.
-  readonly photoIds: readonly string[];
+  // Fotos en orden (la primera es la principal); pueden incluir imágenes ya borradas.
+  readonly photos: readonly PublishedPhoto[];
   readonly variants: readonly PublishedVariant[];
   readonly createdAt: Date;
   readonly updatedAt: Date;

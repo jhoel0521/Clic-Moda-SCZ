@@ -49,13 +49,13 @@ Comprobado el 2026-12-16 sobre `main` (`ada77c2`).
 - **Estado, paso y modalidad cambian en un solo sitio:** `TypeOrmOrdersRepository.modify`. Escribe aunque nada cambie, y la revisión periódica lo llama seguido. No pasan por ahí la hora del apartado, que vive en la reserva, ni el borrado por plazo.
 - **La API es un solo proceso** en producción y en la demo, y todo lo que llama a `modify` corre dentro de él.
 - **La API no es pública.** El navegador solo habla con la tienda (Astro, adaptador Node 11), y la tienda con la API.
-- **Nest 12.4.2 trae `@Sse` y `@SseSignal`.** Un error antes de devolver el flujo pasa por el filtro de errores y sale con su código HTTP. Uno posterior llega como `event: error` dentro de un 200.
+- **Nest 12.4.2 trae `@Sse`.** `AuthenticationModule` registra un interceptor global, y con un interceptor Nest manda las cabeceras (200) antes de que termine el método de la ruta: un error de ese método llega como `event: error` dentro del 200. Un guard sí se espera, y su error sale con su código HTTP. Se vio en la primera corrida de las pruebas.
 - **Cada ruta tiene su propio contador de límite:** la clave de `@nestjs/throttler` incluye la clase y el método. `PublicOrderReadThrottlerGuard` usa la IP tal cual, sin agrupar IPv6.
 - **Un solo pedido recordado.** `checkout-post.ts` pisa la cookie `ultimo_pedido` (7 días) con cada pedido, y `finish-sign-in.ts` reclama solo ese, en cada entrada. Por eso el primer pedido del dueño no entró a su cuenta.
 - **La foto no sabe su color.** `product_photos` tiene `product_id`, `position` y `media_id`. Las líneas usan siempre la principal.
 - **El agente de ventas no recibe el enlace secreto.** `ChatOrderResult` quita el `id` a propósito (`chat-order.ts`).
 - **`check:proxy` no corre en `check:full`.** Es la única prueba que levanta la tienda construida y comprueba el 403 a otros sitios.
-- **El catálogo real ya trae el dato.** De 47 modelos, 33 tienen varios colores. Las 102 fotos tienen un color que existe en su modelo.
+- **El catálogo real ya trae el dato.** De 47 modelos, 33 tienen varios colores. Las 101 fotos tienen un color que existe en su modelo.
 
 ## Goals / Non-Goals
 
@@ -100,14 +100,14 @@ Cada mensaje es exactamente `{ type, data: '' }`, con `type` `ready`, `changed` 
 
 ### D4. Vida de una conexión
 
-1. La ruta busca el pedido (404 si no se puede mirar).
+1. `LiveOrderGuard` busca el pedido (404 si no se puede mirar). Corre después del límite de aperturas.
 2. Si la clienta ya cortó (`signal.aborted`), termina sin tomar lugar.
 3. `watch` revisa los tres topes y toma el lugar en un solo paso síncrono. Si no hay, 503.
-4. Nest se suscribe al flujo. El primer mensaje es `ready`.
+4. El guard deja el flujo listo, el método de la ruta lo devuelve y Nest se suscribe. El primer mensaje es `ready`.
 5. `ping` cada 25 s y `changed` con cada aviso.
 6. A los 30 minutos la API la cierra.
 
-El lugar se suelta con el `abort` de `@SseSignal`, que Nest dispara en todos los finales: corte, error, fin de vida, o corte antes de suscribirse. Soltarlo dos veces no hace nada.
+El lugar se suelta con una señal propia, `closeSignal(response)`, que se corta con el `close` de la respuesta: Node lo emite en todos los finales (corte, error, fin de vida, o corte antes de suscribirse). `@SseSignal` no sirve, porque todavía no existe cuando corre un guard. Soltarlo dos veces no hace nada.
 
 Entre tomar el lugar y `ready` puede perderse un aviso, y no importa: al recibir `ready` la página lee el pedido.
 
@@ -127,6 +127,8 @@ Entre tomar el lugar y `ready` puede perderse un aviso, y no importa: al recibir
 | `findWebOrder`: de id o código de enlace a un pedido `WEB` | `orders/application` | `orders/application/support/find-web-order.ts` |
 | `FindPublicOrderIdUseCase` | `orders/application` | `orders/application/use-cases/find-public-order-id.use-case.ts` |
 | `visibleState` | `orders/infrastructure` | `orders/infrastructure/persistence/visible-state.ts` |
+| `closeSignal`: señal que se corta al cerrarse la respuesta | `shared/infrastructure` | `shared/infrastructure/live/close-signal.ts` |
+| `LiveOrderGuard`: busca el pedido y toma el lugar | `orders/infrastructure` | `orders/infrastructure/http/live-order.guard.ts` |
 | Ruta `@Sse(':id/live')` | `orders/infrastructure` | `orders/infrastructure/http/public-orders.controller.ts` |
 
 ```ts
@@ -142,8 +144,11 @@ function liveStream(
   input: { topic: string; owner: string | null; signal: AbortSignal }
 ): Observable<MessageEvent>; // toma el lugar al llamarla; con la señal ya cortada devuelve EMPTY
 
-// En el controlador: un método `async`, para que 404 y 503 salgan antes que las cabeceras.
-async live(id, signal, request): Promise<Observable<MessageEvent>>;
+// La señal que suelta el lugar; si la respuesta ya está cerrada, nace cortada.
+function closeSignal(response: Response): AbortSignal;
+
+// En el controlador: síncrono, solo devuelve el flujo que dejó LiveOrderGuard. Nada que pueda fallar va aquí.
+live(request): Observable<MessageEvent>;
 ```
 
 `owner` es la IP de `X-Forwarded-For` normalizada con `normalizeIp` de `@nestjs/throttler`, que agrupa IPv6 por /64. `PublicOrderReadThrottlerGuard` pasa a usar la misma (`super.getTracker`), y la ruta en vivo lo reutiliza: cuenta aparte, con los mismos 120 por minuto.

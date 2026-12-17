@@ -23,7 +23,9 @@ import { ConfirmPaymentUseCase } from './application/use-cases/confirm-payment.u
 import { DescribeOrderLinesUseCase } from './application/use-cases/describe-order-lines.use-case.js';
 import { GetOrderContactUseCase } from './application/use-cases/get-order-contact.use-case.js';
 import { GetOrderUseCase } from './application/use-cases/get-order.use-case.js';
+import { GetOrderAccountLinkUseCase } from './application/use-cases/get-order-account-link.use-case.js';
 import { GetCheckoutRulesUseCase } from './application/use-cases/get-checkout-rules.use-case.js';
+import { FindPublicOrderIdUseCase } from './application/use-cases/find-public-order-id.use-case.js';
 import { FindChatOrderUseCase } from './application/use-cases/find-chat-order.use-case.js';
 import { GetPublicOrderUseCase } from './application/use-cases/get-public-order.use-case.js';
 import { IssueCartUseCase } from './application/use-cases/issue-cart.use-case.js';
@@ -88,11 +90,13 @@ const USE_CASES = [
   ListOrdersUseCase,
   PlaceWebOrderUseCase,
   GetPublicOrderUseCase,
+  FindPublicOrderIdUseCase,
   FindChatOrderUseCase,
   ListChatOrdersUseCase,
   GetCheckoutRulesUseCase,
   ListAccountOrdersUseCase,
   ClaimOrderUseCase,
+  GetOrderAccountLinkUseCase,
   LinkWebOrdersByPhoneUseCase,
   AdvanceDeliveryUseCase,
   SetDeliveryUseCase,

@@ -78,6 +78,7 @@ function descriptionsWorld(): LineDescriptionsWorld {
         ...p,
         id: randomUUID(),
         deleted: p.deleted ?? false,
+        color: p.color ?? null,
       }));
       fake.set({ variantId, productName, slug, size, color, photos });
       return variantId;

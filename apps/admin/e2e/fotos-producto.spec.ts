@@ -33,10 +33,17 @@ function watchConsole(page: Page): string[] {
 const randomLetters = (): string =>
   Array.from({ length: 3 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join('');
 
-async function openEdit(page: Page, suffix: string) {
+// Un modelo con «Negro» (lo crea `createProduct`) y «Beige»: así el editor ofrece los dos colores.
+async function openEdit(page: Page, suffix: string, withBeige = false) {
   const name = unique(`${randomLetters()} ${suffix}`);
   await createProduct(await asRole('gerente'), name);
-  await page.goto(`/productos/${await productId(name)}`);
+  const id = await productId(name);
+  if (withBeige) {
+    const body = { size: '38', color: 'Beige', price: '250.00' };
+    const res = await (await asRole('gerente')).post(`/api/catalog/products/${id}/variants`, { data: body });
+    expect(res.ok()).toBe(true);
+  }
+  await page.goto(`/productos/${id}`);
   await page.waitForLoadState('networkidle');
 }
 
@@ -65,6 +72,29 @@ test.describe('el Gerente: fotos del producto', () => {
   });
 });
 
+test.describe('el Gerente: color de cada foto', () => {
+  test.use({ storageState: AUTH.gerente });
+
+  test('PP Set the color from the panel: elige Beige en la segunda foto, guarda y se conserva al recargar', async ({
+    page,
+  }) => {
+    await openEdit(page, 'color', true);
+    await addPhoto(page, unique('Frente'), [199, 48, 90]);
+    await addPhoto(page, unique('Lado'), [48, 90, 199]);
+
+    await page.getByRole('combobox', { name: 'Color de la foto' }).nth(1).click();
+    await page.getByRole('option', { name: 'Beige' }).click();
+    await page.getByRole('button', { name: 'Guardar fotos' }).click();
+    await expect(page.getByRole('main').getByRole('status')).toContainText('Fotos guardadas');
+
+    await page.reload();
+    await page.waitForLoadState('networkidle');
+    const lists = page.getByRole('combobox', { name: 'Color de la foto' });
+    await expect(lists.nth(0)).toContainText('Todos los colores');
+    await expect(lists.nth(1)).toContainText('Beige');
+  });
+});
+
 test.describe('el Gerente: fotos a 360 px', () => {
   test.use({ storageState: AUTH.gerente });
 
@@ -74,6 +104,35 @@ test.describe('el Gerente: fotos a 360 px', () => {
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+});
+
+test.describe('el Gerente: editor de fotos en el teléfono', () => {
+  test.use({ storageState: AUTH.gerente });
+
+  test('PP Photo editor on a phone: la lista de color y los botones miden 44 px, no se enciman y no hay desborde', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await openEdit(page, 'movil color', true);
+    await addPhoto(page, unique('Frente'), [199, 48, 90]);
+    await addPhoto(page, unique('Lado'), [48, 90, 199]);
+
+    const row = page.getByRole('list', { name: 'Fotos del producto' }).getByRole('listitem').first();
+    const list = await row.getByRole('combobox', { name: 'Color de la foto' }).boundingBox();
+    const buttons = await row.getByRole('button').all();
+    const boxes = await Promise.all(buttons.map((button) => button.boundingBox()));
+    const name = await row.locator('p').boundingBox();
+
+    expect(list?.height).toBeGreaterThanOrEqual(44);
+    expect(list?.y).toBeGreaterThan((name?.y ?? 0) + (name?.height ?? 0));
+    for (const box of boxes) expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(44);
+    for (let i = 1; i < boxes.length; i++) {
+      const gap = (boxes[i]?.x ?? 0) - ((boxes[i - 1]?.x ?? 0) + (boxes[i - 1]?.width ?? 0));
+      expect(gap).toBeGreaterThanOrEqual(8);
+    }
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(0);
   });
 });

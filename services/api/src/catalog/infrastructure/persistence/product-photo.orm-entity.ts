@@ -17,4 +17,8 @@ export class ProductPhotoOrmEntity {
 
   @Column({ name: 'media_id', type: 'uuid' })
   mediaId!: string;
+
+  // Color de la foto (el texto de una variante); nulo = vale para todos los colores.
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  color!: string | null;
 }

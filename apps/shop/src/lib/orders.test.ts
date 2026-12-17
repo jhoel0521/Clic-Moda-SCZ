@@ -17,6 +17,7 @@ const BODY: WebOrderBody = {
 const ORDER: PublicOrder = {
   id: 'abc',
   code: 'A-0012',
+  linkCode: '7K3M9QX2AB',
   status: 'RESERVED',
   deliveryMode: 'PICKUP',
   totalCents: 28000,

@@ -10,6 +10,7 @@ import { EventSubscriberRegistry } from '../../src/shared/application/events/eve
 import { EventOutbox } from '../../src/shared/infrastructure/events/event-outbox.js';
 import { EventDispatcher } from '../../src/shared/infrastructure/events/event-dispatcher.js';
 import { insertVariant } from '../inventory/inventory-sql.js';
+import { testLinkCode } from '../orders/orders-sql.js';
 import { delayDeliveries, exhaustDeliveries, failingSubscriber } from './events.js';
 import { resetCatalog, startApp } from './http.js';
 import { resetDatabase } from './identity.js';
@@ -28,9 +29,9 @@ async function seedOrderTables(db: DataSource): Promise<void> {
   const variant = (await insertVariant(db, { sku: 'RESET-1', productName: 'Reset' })).value;
   await db.query('INSERT INTO customers (id, phone) VALUES ($1, $2)', [customerId, '59170000003']);
   await db.query(
-    `INSERT INTO orders (id, customer_id, source, status, delivery_mode, attempt, status_since, idempotency_key, request_hash)
-     VALUES ($1, $2, 'STAFF', 'RESERVING', 'PICKUP', 1, now(), 'reset-1', repeat('a', 64))`,
-    [orderId, customerId]
+    `INSERT INTO orders (id, customer_id, source, status, delivery_mode, attempt, status_since, idempotency_key, request_hash, link_code)
+     VALUES ($1, $2, 'STAFF', 'RESERVING', 'PICKUP', 1, now(), 'reset-1', repeat('a', 64), $3)`,
+    [orderId, customerId, testLinkCode()]
   );
   await db.query(
     `INSERT INTO order_lines (order_id, line_no, variant_id, units, price_cents, sku, reservation_id, reservation_status)

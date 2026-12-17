@@ -42,7 +42,9 @@ export class ListPublicCatalogUseCase implements UseCase<
     });
     const photos = await resolvePhotos(this.media, items);
     return {
-      items: items.map((product) => toCard(product, photos.get(product.slug) ?? [])),
+      items: items.map((product) =>
+        toCard(product, photos.get(product.slug) ?? [], query.colorKeys)
+      ),
       total,
       page,
       pageSize,

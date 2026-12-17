@@ -134,6 +134,9 @@ export const listAccountOrders = (ctx: Ctx, page: number): Reply<OrdersPage> =>
   request(ctx, json('GET', `/customer/orders?page=${String(page)}`));
 export const claimOrder = (ctx: Ctx, orderId: string): Reply<{ orderId: string }> =>
   request(ctx, json('POST', '/customer/orders/claim', { orderId }));
+export type OrderAccountLink = 'MINE' | 'AVAILABLE' | 'NONE';
+export const getOrderAccountLink = (ctx: Ctx, orderId: string): Reply<{ link: OrderAccountLink }> =>
+  request(ctx, json('GET', `/customer/orders/${encodeURIComponent(orderId)}/account-link`));
 
 export interface AccountOptions {
   google: boolean;

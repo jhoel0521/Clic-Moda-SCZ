@@ -17,6 +17,7 @@ const product = (over: Partial<Product> = {}): Product => ({
       card: '/m/a/card-1.webp',
       thumb: '/m/a/thumb-1.webp',
       link: '/m/a/link-1.jpg',
+      color: 'Negro',
     },
   ],
   variants: [

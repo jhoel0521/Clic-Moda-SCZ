@@ -114,7 +114,7 @@ export class ProductsController {
     @Body({ schema: photosSchema }) body: PhotosDto
   ): Promise<ProductResponseDto> {
     return toProductResponse(
-      await this.setPhotos.execute(new SetProductPhotosCommand(id, body.mediaIds))
+      await this.setPhotos.execute(new SetProductPhotosCommand(id, body.photos))
     );
   }
 

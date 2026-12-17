@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   ORDER_STATUSES,
   ORDER_STATUS_TEXT,
-  OPEN_STATUSES,
   holdUntil,
+  isFinalOrder,
   orderStatusText,
 } from './order-status';
 
@@ -35,9 +35,26 @@ describe('pasos siguientes', () => {
     expect(ORDER_STATUS_TEXT.EXPIRED.next).toMatch(/pagaste.*código/);
     expect(ORDER_STATUS_TEXT.REJECTED.next).toMatch(/No se te cobró nada/);
   });
+});
 
-  it('los estados abiertos son los que se releen', () => {
-    expect(OPEN_STATUSES).toEqual(['RESERVING', 'RESERVED', 'CONFIRMING']);
+describe('isFinalOrder', () => {
+  it.each([
+    ['RESERVING', undefined, false],
+    ['RESERVED', undefined, false],
+    ['CONFIRMING', undefined, false],
+    ['EXPIRED', undefined, false],
+    ['REJECTED', undefined, true],
+    ['CANCELLED', undefined, true],
+    ['PAID', undefined, false],
+    ['PAID', 'PENDING', false],
+    ['PAID', 'PREPARED', false],
+    ['PAID', 'DELIVERED', true],
+  ] as const)('%s con paso %s: final %s', (status, step, expected) => {
+    expect(isFinalOrder(status, step)).toBe(expected);
+  });
+
+  it('un estado desconocido no es final, ni siquiera con paso entregado', () => {
+    expect(isFinalOrder('NUEVO', 'DELIVERED')).toBe(false);
   });
 });
 

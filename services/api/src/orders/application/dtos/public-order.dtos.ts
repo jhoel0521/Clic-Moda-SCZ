@@ -31,6 +31,8 @@ export interface PublicOrderLineResult {
 export interface PublicOrderResult {
   readonly id: string;
   readonly code: string;
+  // El enlace corto e inadivinable del pedido (D8): solo esta vista y la lista de la cuenta lo llevan.
+  readonly linkCode: string;
   readonly status: OrderStatus;
   readonly deliveryMode: DeliveryMode;
   // El paso de entrega, sin horas, personas ni dirección.

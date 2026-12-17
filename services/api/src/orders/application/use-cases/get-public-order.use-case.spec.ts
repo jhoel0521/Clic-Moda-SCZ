@@ -79,6 +79,29 @@ function viewCases(): void {
   });
 }
 
+function linkCodeCases(): void {
+  it('WC «Follow by link code»: el código de enlace, también en minúsculas, da la misma vista', async () => {
+    const world = setup();
+    const orderId = await placed(world, 'WEB');
+    const byId = await world.useCase.execute({ orderId });
+
+    const byCode = await world.useCase.execute({ orderId: byId.linkCode });
+    const lower = await world.useCase.execute({ orderId: byId.linkCode.toLowerCase() });
+
+    expect([byCode.id, lower.id]).toEqual([orderId, orderId]);
+    expect(byId.linkCode).toMatch(/^[0-9A-HJKMNP-TV-Z]{10}$/);
+  });
+
+  it('LK «Readable code is not a link»: A-0012 y A0012 dan OrderNotFoundError', async () => {
+    const world = setup();
+    await placed(world, 'WEB');
+
+    for (const orderId of ['A-0012', 'A0012']) {
+      await expect(world.useCase.execute({ orderId })).rejects.toBeInstanceOf(OrderNotFoundError);
+    }
+  });
+}
+
 function notPublicCases(): void {
   it('WC «Staff order is not public»: STAFF, inexistente y «abc» dan lo mismo sin leer reservas', async () => {
     const world = setup();
@@ -106,6 +129,7 @@ function readOnlyCases(): void {
 
 describe('GetPublicOrderUseCase', () => {
   viewCases();
+  linkCodeCases();
   notPublicCases();
   readOnlyCases();
 });

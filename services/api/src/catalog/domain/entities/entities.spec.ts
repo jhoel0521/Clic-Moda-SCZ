@@ -1,3 +1,4 @@
+import { FieldValidationError } from '../../../shared/domain/errors/domain.error.js';
 import {
   DuplicateSkuError,
   DuplicateVariantError,
@@ -8,7 +9,7 @@ import {
 import { CategoryId, VariantId } from '../value-objects/ids.vo.js';
 import { Money } from '../value-objects/money.vo.js';
 import { CategoryName, ProductName } from '../value-objects/names.vo.js';
-import { PhotoRef, ProductPhotos } from '../value-objects/product-photos.vo.js';
+import { ProductPhoto, ProductPhotos } from '../value-objects/product-photos.vo.js';
 import { Color, Size, Sku } from '../value-objects/variant-attributes.vo.js';
 import { Category } from './category.entity.js';
 import { Product } from './product.entity.js';
@@ -151,8 +152,8 @@ describe('Product: datos', () => {
 });
 
 describe('Product: fotos y slug', () => {
-  const photo = (n: number) =>
-    PhotoRef.of(`0a1b2c3d-0000-4000-8000-${String(n).padStart(12, '0')}`);
+  const photo = (n: number, color: string | null = null) =>
+    ProductPhoto.of(`0a1b2c3d-0000-4000-8000-${String(n).padStart(12, '0')}`, color);
 
   it('nace sin fotos y setPhotos reemplaza toda la lista y mueve la fecha', () => {
     const product = register([variant('Z-1', '40')]);
@@ -160,7 +161,7 @@ describe('Product: fotos y slug', () => {
     product.setPhotos(ProductPhotos.of([photo(1), photo(2)]), new Date('2026-03-01'));
     product.setPhotos(ProductPhotos.of([photo(2)]), new Date('2026-03-02'));
 
-    expect(product.photos.ids).toEqual([photo(2).value]);
+    expect(product.photos.ids).toEqual([photo(2).mediaId]);
     expect(product.updatedAt).toEqual(new Date('2026-03-02'));
   });
 
@@ -170,5 +171,123 @@ describe('Product: fotos y slug', () => {
     product.update({ name: ProductName.of('Otro nombre') });
 
     expect(product.slug.value).toBe('zapatilla-runner');
+  });
+});
+
+const photoOf = (color: string | null, n = 1): ProductPhoto =>
+  ProductPhoto.of(`0a1b2c3d-0000-4000-8000-${String(n).padStart(12, '0')}`, color);
+
+const issuesOf = (action: () => void): unknown => {
+  try {
+    action();
+  } catch (error) {
+    return (error as FieldValidationError).issues;
+  }
+  return null;
+};
+
+describe('PP «Color of another product»', () => {
+  it('un color que el producto no tiene da error en photos.<posición>.color', () => {
+    const product = register([variant('Z-1', '40', 'Negro')]);
+
+    const issues = issuesOf(() =>
+      product.setPhotos(ProductPhotos.of([photoOf(null, 2), photoOf('Rojo', 3)]))
+    );
+
+    expect(issues).toEqual([
+      { field: 'photos.1.color', message: 'Ese color no es de este producto' },
+    ]);
+  });
+
+  it('no cambia las fotos que ya tenía', () => {
+    const product = register([variant('Z-1', '40', 'Negro')]);
+    product.setPhotos(ProductPhotos.of([photoOf('Negro')]));
+
+    expect(() => product.setPhotos(ProductPhotos.of([photoOf('Rojo', 2)]))).toThrow(
+      FieldValidationError
+    );
+    expect(product.photos.ids).toEqual([photoOf(null).mediaId]);
+  });
+
+  it('un producto sin colores solo acepta fotos sin color', () => {
+    const product = register([variant('Z-1', '40')]);
+
+    expect(() => product.setPhotos(ProductPhotos.of([photoOf('Negro')]))).toThrow(
+      FieldValidationError
+    );
+  });
+});
+
+describe('PP «Color in other case» y «Two spellings of one color»', () => {
+  const colorAfterSaving = (colors: string[], written: string): string | null => {
+    const product = register(
+      colors.map((color, i) => variant(`Z-${String(i)}`, String(40 + i), color))
+    );
+    product.setPhotos(ProductPhotos.of([photoOf(written)]));
+    return product.photos.main?.color ?? null;
+  };
+
+  it('«beige» queda con la escritura de la variante, «Beige»', () => {
+    expect(colorAfterSaving(['Beige'], ' beige ')).toBe('Beige');
+  });
+
+  it('con «Negro» y «negro» en dos tallas, «negro» se queda como «negro»', () => {
+    expect(colorAfterSaving(['Negro', 'negro'], 'negro')).toBe('negro');
+  });
+
+  it('con «Negro» y «negro», «Negro» se queda como «Negro»', () => {
+    expect(colorAfterSaving(['negro', 'Negro'], 'Negro')).toBe('Negro');
+  });
+
+  it('las tildes cuentan: «Cafe» no es de un producto con «Café»', () => {
+    expect(() => colorAfterSaving(['Café'], 'Cafe')).toThrow(FieldValidationError);
+  });
+});
+
+const withPhoto = (colors: string[]): Product => {
+  const product = register(
+    colors.map((color, i) => variant(`Z-${String(i)}`, String(40 + i), color))
+  );
+  product.setPhotos(ProductPhotos.of([photoOf('Cafe')]));
+  return product;
+};
+
+describe('PP «Last variant renamed»', () => {
+  it('la foto sigue en «Cafe» mientras otra talla lo conserve y pasa a «Café» con la última', () => {
+    const product = withPhoto(['Cafe', 'Cafe']);
+    const [first, second] = product.variants as [Variant, Variant];
+
+    product.changeVariant(first.id, { color: Color.of('Café') });
+    expect(product.photos.main?.color).toBe('Cafe');
+
+    product.changeVariant(second.id, { color: Color.of('Café') });
+    expect(product.photos.main?.color).toBe('Café');
+  });
+});
+
+describe('PP «Last variant renamed»: otros casos', () => {
+  it('si la variante queda sin color, la foto queda sin color', () => {
+    const product = withPhoto(['Cafe']);
+
+    product.changeVariant(product.variants[0]!.id, { color: null });
+
+    expect(product.photos.main?.color).toBeNull();
+  });
+
+  it('si queda una variante del mismo color con otra escritura, la foto toma esa escritura', () => {
+    const product = withPhoto(['Cafe', 'cafe']);
+
+    product.changeVariant(product.variants[0]!.id, { color: Color.of('Rojo') });
+
+    expect(product.photos.main?.color).toBe('cafe');
+  });
+
+  it('una foto sin color no cambia', () => {
+    const product = register([variant('Z-1', '40', 'Cafe')]);
+    product.setPhotos(ProductPhotos.of([photoOf(null)]));
+
+    product.changeVariant(product.variants[0]!.id, { color: Color.of('Rojo') });
+
+    expect(product.photos.main?.color).toBeNull();
   });
 });

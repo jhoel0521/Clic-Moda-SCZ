@@ -7,9 +7,11 @@ interface Props {
   order: PublicOrder;
   /** Número de WhatsApp válido de la tienda, o null si no tiene. */
   whatsapp: string | null;
+  /** Dirección corta del pedido, con el origen público de la tienda. */
+  link: string;
 }
 
-const { order, whatsapp } = Astro.props;
+const { order, whatsapp, link } = Astro.props;
 const retry = ['EXPIRED', 'REJECTED', 'CANCELLED'].includes(order.status);
 ---
 
@@ -17,7 +19,7 @@ const retry = ['EXPIRED', 'REJECTED', 'CANCELLED'].includes(order.status);
 <div data-live="pay" class="flex flex-col gap-2">
   {order.status === 'RESERVED' && whatsapp && (
     <a
-      href={whatsappLink(whatsapp, orderMessage(order))}
+      href={whatsappLink(whatsapp, orderMessage(order, link))}
       rel="noreferrer"
       class="btn btn-primary w-full"
     >

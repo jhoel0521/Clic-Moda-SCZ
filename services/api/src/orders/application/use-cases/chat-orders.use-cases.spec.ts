@@ -9,7 +9,7 @@ const PHONE = '+59171234567';
 const OTHER = '+59170000002';
 const FORBIDDEN = [
   ...['id', 'number', 'phone', 'name', 'customerId', 'customerPhone', 'customerName'],
-  ...['recipientName', 'deliveryAddress', 'photo', 'ref'],
+  ...['recipientName', 'deliveryAddress', 'photo', 'ref', 'linkCode'],
 ];
 
 function setup() {
@@ -113,7 +113,8 @@ function listFilterCases(): void {
 }
 
 function whitelistCases(): void {
-  it('el resultado no trae id, teléfono, nombres, dirección ni fotos', async () => {
+  // LK «Order read by the agent»
+  it('el resultado no trae id, código de enlace, teléfono, nombres, dirección ni fotos', async () => {
     const world = setup();
     await seed(world, { recipientName: 'Beatriz', deliveryAddress: 'Calle 1' });
 

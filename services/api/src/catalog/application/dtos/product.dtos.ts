@@ -1,4 +1,5 @@
 import type { Product } from '../../domain/entities/product.entity.js';
+import type { ProductPhoto } from '../../domain/value-objects/product-photos.vo.js';
 import type { Variant } from '../../domain/entities/variant.entity.js';
 
 // Entrada de una variante tal como llega de la API: texto y números sin validar.
@@ -25,10 +26,16 @@ export class UpdateProductCommand {
   ) {}
 }
 
+// Una foto tal como llega de la API: la imagen y, si vale solo para un color, ese color (sin validar).
+export interface PhotoInput {
+  readonly mediaId: string;
+  readonly color?: string | null;
+}
+
 export class SetProductPhotosCommand {
   constructor(
     readonly productId: string,
-    readonly mediaIds: readonly string[]
+    readonly photos: readonly PhotoInput[]
   ) {}
 }
 
@@ -93,13 +100,19 @@ export interface VariantResult {
   readonly reorderLevel?: number;
 }
 
+export interface PhotoResult {
+  readonly mediaId: string;
+  // El color de la foto tal como lo escribe una variante, o null si vale para todos.
+  readonly color: string | null;
+}
+
 export interface ProductResult {
   readonly id: string;
   readonly categoryId: string;
   readonly name: string;
   readonly slug: string;
-  // Identificadores de las fotos (módulo de imágenes), en orden; la primera es la principal.
-  readonly photos: readonly string[];
+  // Fotos (imagen del módulo de imágenes y su color), en orden; la primera es la principal.
+  readonly photos: readonly PhotoResult[];
   readonly description: string | null;
   readonly active: boolean;
   readonly variants: readonly VariantResult[];
@@ -127,9 +140,14 @@ export const toVariantResult = (variant: Variant): VariantResult => ({
   active: variant.active,
 });
 
+const toPhotoResult = (photo: ProductPhoto): PhotoResult => ({
+  mediaId: photo.mediaId,
+  color: photo.color,
+});
+
 export const toProductResult = (
   product: Product,
-  photos: readonly string[] = product.photos.ids
+  photos: readonly PhotoResult[] = product.photos.refs.map(toPhotoResult)
 ): ProductResult => ({
   id: product.id.value,
   categoryId: product.categoryId.value,

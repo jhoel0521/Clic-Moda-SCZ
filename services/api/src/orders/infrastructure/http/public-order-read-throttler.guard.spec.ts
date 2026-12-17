@@ -71,3 +71,18 @@ describe('PublicOrderReadThrottlerGuard', () => {
     expect(increments).not.toHaveBeenCalled();
   });
 });
+
+describe('PublicOrderReadThrottlerGuard: IPv6', () => {
+  it('WC «IPv6 addresses of one network»: dos direcciones de una misma /64 dan la misma clave', async () => {
+    const { guard } = await build();
+    const tracker = (ip: string) => internals(guard).getTracker({ ip, headers: {} });
+
+    const first = await tracker('2001:db8:1:2::1');
+    const same = await tracker('2001:db8:1:2:ffff:ffff:ffff:ffff');
+    const other = await tracker('2001:db8:1:3::1');
+
+    expect(first).toBe(same);
+    expect(other).not.toBe(first);
+    expect(first).toBe('web-order-read:2001:db8:1:2::/64');
+  });
+});

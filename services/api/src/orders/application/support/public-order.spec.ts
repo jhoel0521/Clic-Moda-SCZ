@@ -4,7 +4,7 @@ import type { AccountOrderRow } from '../../domain/account-orders.reader.port.js
 import { toPublicOrder, earliestActiveExpiry, publicOrderFrom } from './public-order.js';
 import { publicPhoto } from './public-photo.js';
 
-const ALLOWED_ORDER = ['id', 'code', 'status', 'deliveryMode', 'deliveryStatus'];
+const ALLOWED_ORDER = ['id', 'code', 'linkCode', 'status', 'deliveryMode', 'deliveryStatus'];
 const ALLOWED_TIMES = ['totalCents', 'expiresAt'];
 const ALLOWED_LINE = ['lineNo', 'productName', 'slug', 'size', 'color', 'sku', 'units'];
 const ALLOWED_KEYS = new Set([
@@ -32,7 +32,7 @@ function orderOf(
   status: OrderResult['status'] = 'RESERVED'
 ): OrderResult {
   return {
-    ...{ id: 'order-1', number: 12, code: 'A-0012', status, source: 'WEB' },
+    ...{ id: 'order-1', number: 12, code: 'A-0012', linkCode: '7K3M9QX2AB', status, source: 'WEB' },
     ...{ deliveryMode: 'PICKUP', ref: 'REF-1', customerId: 'customer-1', createdBy: null },
     ...{ attempt: 1, totalCents: 28000, paymentClaimedAt: at('19:11'), paymentClaimedBy: 'staff' },
     ...{
@@ -60,6 +60,14 @@ function keysOf(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap(keysOf);
   if (value === null || typeof value !== 'object' || value instanceof Date) return [];
   return Object.entries(value).flatMap(([key, inner]) => [key, ...keysOf(inner)]);
+}
+
+function linkCodeCases(): void {
+  it('WC «Link code in the public view»: la vista pública lleva el código de enlace del pedido', () => {
+    const view = toPublicOrder(orderOf([lineOf(1, null)]), new Map());
+
+    expect(view.linkCode).toBe('7K3M9QX2AB');
+  });
 }
 
 function whitelistCases(): void {
@@ -139,13 +147,15 @@ function rowCases(): void {
       ...{ priceCents: 10000, status: 'ACTIVE' as const },
     }));
     const row: AccountOrderRow = {
-      ...{ id: 'order-1', number: 12, status: 'RESERVED', deliveryMode: 'PICKUP' },
+      ...{ id: 'order-1', linkCode: '7K3M9QX2AB', number: 12, status: 'RESERVED' },
+      deliveryMode: 'PICKUP',
       ...{ deliveryStatus: 'PENDING', createdAt: at('19:10'), expiresAt: at('19:40'), lines },
     };
 
     const view = publicOrderFrom(row, new Map([['variant-1', descriptionOf(1, true)]]));
 
     expect(view).toMatchObject({ id: 'order-1', code: 'A-0012', totalCents: 30000 });
+    expect(view.linkCode).toBe('7K3M9QX2AB');
     expect(view.expiresAt).toEqual(at('19:40'));
     expect(keysOf(view).filter((key) => !ALLOWED_KEYS.has(key))).toEqual([]);
     expect(view.lines.map((line) => line.productName)).toEqual(['Sandalia Mia', 'SKU-2']);
@@ -154,6 +164,7 @@ function rowCases(): void {
 
 describe('Vista pública del pedido', () => {
   whitelistCases();
+  linkCodeCases();
   lineNameCases();
   photoCases();
   expiryCases();

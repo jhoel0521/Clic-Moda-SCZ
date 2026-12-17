@@ -1,6 +1,7 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { managerApi, seedCatalog, type SeededCatalog } from './support/catalog';
 import { measureControls } from './support/measure';
+import { advance, createAccount, placeOrder } from './support/orders';
 
 // Medidas de la tienda en el teléfono (360 y 390 px de ancho): sin desplazamiento horizontal, ningún control de menos
 // de 44 × 44 px y 8 px entre vecinos, en la página del pedido en sus estados, el detalle con un nombre largo y las
@@ -47,47 +48,21 @@ test('el detalle con un nombre de 60 caracteres cabe y sus controles se alcanzan
   await atWidths(page, await productOf(page));
 });
 
-async function placeOrder(page: Page): Promise<string> {
-  await page.goto(await productOf(page));
-  await page.getByRole('button', { name: 'Agregar al carrito' }).first().click();
-  await page.getByLabel('Tu nombre').fill('Clienta de prueba');
-  await page.getByLabel('Tu WhatsApp').fill('71234567');
-  await page.getByLabel('Recojo en el showroom').check();
-  await page.getByRole('button', { name: /Confirmar/ }).click();
-  await expect(page).toHaveURL(/\/pedido\//);
-  return new URL(page.url()).pathname;
-}
-
-async function advance(api: APIRequestContext, path: string, action: string): Promise<void> {
-  const id = path.split('/').pop();
-  const response = await api.post(`/orders/${id}/${action}`, { data: {} });
-  expect(response.ok(), `${action} del pedido`).toBe(true);
-}
-
 test('/pedido/<id> apartado y pagado: cabe y sus controles se alcanzan', async ({ page }) => {
-  const path = await placeOrder(page);
+  const path = await placeOrder(page, await productOf(page));
   await atWidths(page, path);
 
-  await advance(await managerApi(), path, 'confirm-payment');
+  await advance(await managerApi(), page, 'confirm-payment');
   await atWidths(page, path);
 });
 
 test('/pedido/<id> cancelado: cabe y sus controles se alcanzan', async ({ page }) => {
-  const path = await placeOrder(page);
-  await advance(await managerApi(), path, 'cancel');
+  const path = await placeOrder(page, await productOf(page));
+  await advance(await managerApi(), page, 'cancel');
   await atWidths(page, path);
 });
 
 // ---- Cuenta con sesión ----
-
-async function createAccount(page: Page): Promise<void> {
-  const email = `medida-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@shop-e2e.local`;
-  await page.goto('/cuenta/crear');
-  await page.getByLabel('Tu correo').fill(email);
-  await page.getByLabel('Tu contraseña').fill('ClaveSegura-2026');
-  await page.getByRole('button', { name: 'Crear cuenta' }).click();
-  await expect(page).not.toHaveURL(/\/cuenta\/crear/);
-}
 
 test('las páginas de la cuenta cabe y sus controles se alcanzan, con y sin sesión', async ({
   page,

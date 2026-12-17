@@ -8,12 +8,13 @@ import {
   ORDER_RESERVATIONS,
   type OrderReservationsPort,
 } from '../ports/order-reservations.port.js';
+import { findWebOrder } from '../support/find-web-order.js';
 import { toPublicOrder } from '../support/public-order.js';
 import { DescribeOrderLinesUseCase } from './describe-order-lines.use-case.js';
-import { isOrderId } from './reconcile-order.use-case.js';
 
-// Lee un pedido web para quien tiene su enlace (D5). Un id que no es uuid, un pedido que no existe o uno
-// que no es `WEB` dan el mismo `OrderNotFoundError`, sin leer reservas ni descripciones. No escribe nada.
+// Lee un pedido web para quien tiene su enlace, sea su id o su código de enlace (D5). Un texto que no es
+// ninguno de los dos, un pedido que no existe o uno que no es `WEB` dan el mismo `OrderNotFoundError`, sin
+// leer reservas ni descripciones. No escribe nada.
 @Injectable()
 export class GetPublicOrderUseCase implements UseCase<
   { readonly orderId: string },
@@ -26,9 +27,8 @@ export class GetPublicOrderUseCase implements UseCase<
   ) {}
 
   async execute(query: { readonly orderId: string }): Promise<PublicOrderResult> {
-    if (!isOrderId(query.orderId)) throw new OrderNotFoundError();
-    const order = await this.orders.findById(query.orderId);
-    if (!order || order.source !== 'WEB') throw new OrderNotFoundError();
+    const order = await findWebOrder(this.orders, query.orderId);
+    if (!order) throw new OrderNotFoundError();
     const snapshots = await this.reservations.listByHolder(order.id);
     const result = toOrderResult(order, snapshots);
     return toPublicOrder(result, await this.describeLines.execute(result.lines));

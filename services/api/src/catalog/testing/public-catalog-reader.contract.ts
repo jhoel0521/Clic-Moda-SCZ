@@ -14,6 +14,11 @@ export interface SeedVariantSpec {
   available?: number;
 }
 
+export interface SeedPhotoSpec {
+  mediaId: string;
+  color?: string | null;
+}
+
 // El producto que la prueba siembra; devuelve su id. Sin `variants` lleva una activa.
 export interface SeedProductSpec {
   slug: string;
@@ -23,6 +28,8 @@ export interface SeedProductSpec {
   active?: boolean;
   categoryActive?: boolean;
   variants?: SeedVariantSpec[];
+  // Fotos en orden (la primera es la principal).
+  photos?: SeedPhotoSpec[];
 }
 
 export interface PublicCatalogWorld {
@@ -146,6 +153,38 @@ function listByIdsEdgeCases(make: Factory): void {
   });
 }
 
+const photoUuid = (n: number): string => `0a1b2c3d-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+function photoCases(make: Factory): void {
+  const [one, two, three] = [1, 2, 3].map(photoUuid);
+
+  it('trae las fotos en orden, cada una con su color o null', async () => {
+    const world = await make();
+    const photos = [{ mediaId: two, color: 'Negro' }, { mediaId: one }, { mediaId: three }];
+    await world.seed({ slug: 'con-fotos', photos });
+    await world.seed({ slug: 'sin-fotos' });
+
+    const found = await world.reader.findBySlug('con-fotos');
+
+    expect(found?.photos.map((photo) => [photo.mediaId, photo.color])).toEqual([
+      [two, 'Negro'],
+      [one, null],
+      [three, null],
+    ]);
+    expect((await world.reader.findBySlug('sin-fotos'))?.photos).toEqual([]);
+  });
+
+  it('el listado trae las mismas fotos que findBySlug', async () => {
+    const world = await make();
+    await world.seed({ slug: 'a', photos: [{ mediaId: one, color: 'Negro' }] });
+
+    const [listed] = (await world.reader.list(ALL)).items;
+
+    expect(listed?.photos).toEqual([{ mediaId: one, color: 'Negro' }]);
+    expect(listed).toEqual(await world.reader.findBySlug('a'));
+  });
+}
+
 // Contrato de `PublicCatalogReader`: lo cumplen el fake y `SqlPublicCatalogReader` con Postgres.
 export function publicCatalogReaderContract(label: string, make: Factory): void {
   describe(`PublicCatalogReader (${label})`, () => {
@@ -154,5 +193,6 @@ export function publicCatalogReaderContract(label: string, make: Factory): void 
     slugsCases(make);
     listByIdsCases(make);
     listByIdsEdgeCases(make);
+    photoCases(make);
   });
 }

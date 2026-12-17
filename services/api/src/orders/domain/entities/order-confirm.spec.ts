@@ -10,6 +10,7 @@ import {
   PAYMENT_AT,
   STAFF_ID,
 } from '../../testing/order-builders.js';
+import { OrderLinkCode } from '../value-objects/order-link-code.vo.js';
 import type { ReservationSnapshot } from '../reservation-snapshot.js';
 import { Order } from './order.entity.js';
 
@@ -212,8 +213,9 @@ function placed(): Order {
   });
   const base = { id: ORDER_ID, customerId: CUSTOMER_ID, source: 'STAFF' as const, ref: null };
   const context = { deliveryMode: 'PICKUP' as const, recipientName: null, cartCode: null };
+  const linkCode = OrderLinkCode.generate();
   return Order.place(
-    { ...base, ...context, createdBy: STAFF_ID, lines: [line(1), line(2)] },
+    { ...base, ...context, linkCode, createdBy: STAFF_ID, lines: [line(1), line(2)] },
     BASE_TIME
   );
 }

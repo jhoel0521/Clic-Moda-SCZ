@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { AccountOrderRow, AccountOrdersReader } from '../domain/account-orders.reader.port.js';
 import type { DeskRowLine } from '../domain/order-desk.reader.port.js';
+import { OrderLinkCode } from '../domain/value-objects/order-link-code.vo.js';
 import type { AccountOrderSpec } from './account-orders.reader.contract.js';
 import type { DeskLineSpec } from './order-desk.reader.contract.js';
 
@@ -35,17 +36,18 @@ export class InMemoryAccountOrdersReader implements AccountOrdersReader {
     return randomUUID();
   }
 
-  seed(spec: AccountOrderSpec): { id: string; number: number } {
+  seed(spec: AccountOrderSpec): { id: string; number: number; linkCode: string } {
     const [id, number] = [randomUUID(), this.orders.length + 1];
+    const linkCode = OrderLinkCode.generate().value;
     const { status, createdAt } = spec;
     const row: AccountOrderRow = {
-      ...{ id, number, status, createdAt, deliveryMode: spec.deliveryMode ?? 'PICKUP' },
+      ...{ id, linkCode, number, status, createdAt, deliveryMode: spec.deliveryMode ?? 'PICKUP' },
       deliveryStatus: spec.deliveryStatus ?? 'PENDING',
       expiresAt: earliestExpiry(spec.lines),
       lines: linesOf(spec.lines),
     };
     this.orders.push({ accountId: spec.accountId, row });
-    return { id, number };
+    return { id, number, linkCode };
   }
 
   async page(accountId: string, page: number, pageSize: number) {

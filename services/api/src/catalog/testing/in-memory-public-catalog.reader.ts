@@ -6,6 +6,7 @@ import type {
   PublicCatalogReader,
   PublicFilters,
   PublicListFilter,
+  PublishedPhoto,
   PublishedProduct,
   PublishedSlug,
   PublishedVariant,
@@ -26,6 +27,7 @@ interface StoredProduct {
   active: boolean;
   categoryActive: boolean;
   variants: StoredVariant[];
+  photos: PublishedPhoto[];
   createdAt: Date;
 }
 
@@ -48,7 +50,11 @@ export class InMemoryPublicCatalogReader implements PublicCatalogReader {
     const categorySlug = spec.category ? slugify(spec.category) : `cat-${spec.slug}`;
     const base = { id: randomUUID(), slug: spec.slug, name, active, categoryActive };
     const product = { ...base, categoryName: category, categorySlug };
-    this.products.push({ ...product, variants, createdAt });
+    const photos = (spec.photos ?? []).map(({ mediaId, color }) => ({
+      mediaId,
+      color: color ?? null,
+    }));
+    this.products.push({ ...product, variants, photos, createdAt });
     return product.id;
   }
 
@@ -162,7 +168,7 @@ function toPublished(product: StoredProduct): PublishedProduct {
     ...{ id: product.id, slug: product.slug, name: product.name, description: null },
     ...{ categoryName: product.categoryName, categorySlug: product.categorySlug },
     price: Money.ofCents(minPrice(product)),
-    photoIds: [],
+    photos: product.photos,
     variants: activeOf(product).map(toVariant),
     createdAt: product.createdAt,
     updatedAt: product.createdAt,

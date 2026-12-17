@@ -6,6 +6,8 @@ import Entrar from './cuenta/entrar.astro';
 
 afterEach(() => vi.unstubAllGlobals());
 
+const ORDER_1 = '3f6c0a52-0000-4000-8000-000000000001';
+const ORDER_2 = '3f6c0a52-0000-4000-8000-000000000002';
 const CREDENTIALS = { correo: 'ana@example.com', clave: 'secreta123' };
 const signIn = (options: Visit = {}, query = '') =>
   visit(Entrar, `/cuenta/entrar${query}`, { method: 'POST', form: CREDENTIALS, ...options });
@@ -138,26 +140,43 @@ function signUpCases(): void {
 
 function claimCases(): void {
   it('SAP Order made before creating the account: la API recibe el reclamo de ultimo_pedido', async () => {
-    const seen = await signUp({ cookies: { ultimo_pedido: 'pedido-1' } });
+    const seen = await signUp({ cookies: { ultimo_pedido: ORDER_1 } });
     const [claim] = callsTo(seen.api, 'POST', '/customer/orders/claim');
-    expect(claim?.body).toEqual({ orderId: 'pedido-1' });
+    expect(claim?.body).toEqual({ orderId: ORDER_1 });
+  });
+
+  it('SAP Two orders made before creating the account: se reclaman los dos', async () => {
+    const seen = await signUp({ cookies: { ultimo_pedido: `${ORDER_2}.${ORDER_1}` } });
+    const claims = callsTo(seen.api, 'POST', '/customer/orders/claim');
+    expect(claims.map((claim) => claim.body)).toEqual([{ orderId: ORDER_2 }, { orderId: ORDER_1 }]);
+  });
+
+  it('SAP Orders made before signing in to an existing account: entrar los reclama', async () => {
+    const world = { account: account() };
+    const cookies = { ultimo_pedido: `${ORDER_2}.${ORDER_1}` };
+    const seen = await signIn({ world, cookies });
+    const claims = callsTo(seen.api, 'POST', '/customer/orders/claim');
+    expect(claims.map((claim) => claim.body)).toEqual([{ orderId: ORDER_2 }, { orderId: ORDER_1 }]);
   });
 }
 
 function olderCases(): void {
-  it('SK Older order page: solo se reclama el pedido de ultimo_pedido', async () => {
+  it('SK Older order page: se reclaman los pedidos de la cookie y no el de la página', async () => {
     const seen = await signUp({
-      cookies: { ultimo_pedido: 'pedido-1' },
+      cookies: { ultimo_pedido: ORDER_1 },
       form: { ...CREDENTIALS, volver: '/pedido/otro' },
     });
     const claims = callsTo(seen.api, 'POST', '/customer/orders/claim');
-    expect(claims.map((claim) => claim.body)).toEqual([{ orderId: 'pedido-1' }]);
+    expect(claims.map((claim) => claim.body)).toEqual([{ orderId: ORDER_1 }]);
     expect(seen.location).toBe('/cuenta/perfil?volver=/pedido/otro');
   });
 
   it('SAP Claim fails: un 404 del reclamo no impide llegar al destino', async () => {
     const accountReplies = { 'POST /customer/orders/claim': { status: 404 } };
-    const seen = await signUp({ cookies: { ultimo_pedido: 'x' }, world: { accountReplies } });
+    const seen = await signUp({
+      cookies: { ultimo_pedido: `${ORDER_2}.${ORDER_1}` },
+      world: { accountReplies },
+    });
     expect(seen.location).toBe('/cuenta/perfil?volver=/cuenta');
   });
 }

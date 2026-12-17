@@ -47,7 +47,7 @@ Este change también pone una base de avisos en vivo que el chat de la parte 3 p
 - **Panel (`apps/admin`):** editor de fotos del producto.
 - **Producción (`deploy/`):** el Caddyfile deja de comprimir la ruta de los avisos.
 - **Datos:** dos migraciones (`orders.link_code` y `product_photos.color`). Los pedidos que ya existen reciben su código; las fotos quedan en «Todos los colores» hasta elegirlo.
-- **Catálogo real:** el dato de color de las 102 fotos ya está en el catálogo privado. Se carga con el script privado, que queda fuera de Git.
+- **Catálogo real:** el dato de color de las 101 fotos ya está en el catálogo privado. Se carga con el script privado, que queda fuera de Git.
 - **Dependencias:** ninguna nueva. Los avisos viven en la memoria de la API, que corre en un solo proceso.
 
 ## Out of scope

@@ -86,6 +86,20 @@ function termsCases(): void {
   });
 }
 
+function browserOrdersCases(): void {
+  it('SAP Orders in the browser: 30 días, cuenta, cerrar sesión y qué ve quien tiene el enlace', async () => {
+    const html = (await render()).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    for (const text of [
+      'recuerda cada pedido que haces ahí durante 30 días, hasta 20 pedidos',
+      'se suman a la cuenta con la que entres o crees en ese navegador',
+      '«Cerrar sesión» los olvida',
+      'Quien tiene el enlace de un pedido puede ver qué se pidió y en qué estado está, sin nombre, sin teléfono y sin dirección',
+    ]) {
+      expect(html).toContain(text);
+    }
+  });
+}
+
 function placementCases(): void {
   it('la sección va entre «Quién lo ve» y «Cómo pedir que borremos tu cuenta»', async () => {
     const html = await render();
@@ -127,6 +141,7 @@ describe('/privacidad', () => {
   contentCases();
   pageCases();
   termsCases();
+  browserOrdersCases();
   placementCases();
   withoutTermsCases();
 });

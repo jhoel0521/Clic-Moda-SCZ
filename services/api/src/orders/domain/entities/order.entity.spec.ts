@@ -1,5 +1,7 @@
+import { at, orderIn, STAFF_ID } from '../../testing/order-builders.js';
 import { Ref } from '../value-objects/ref.vo.js';
 import type { LineStatus } from '../value-objects/order-values.js';
+import { OrderLinkCode } from '../value-objects/order-link-code.vo.js';
 import { Order, type PlaceOrderInput } from './order.entity.js';
 import { OrderLine } from './order-line.js';
 
@@ -25,6 +27,7 @@ function input(overrides: Partial<PlaceOrderInput> = {}): PlaceOrderInput {
     ref: Ref.of('live-nov'),
     recipientName: 'Ana',
     cartCode: null,
+    linkCode: OrderLinkCode.generate(),
     createdBy: 'staff-1',
     lines: [lineInput(1, 2, 15000), lineInput(2, 1, 9000)],
     ...overrides,
@@ -67,6 +70,23 @@ describe('Order.place: origen y estado inicial', () => {
       null,
       null,
     ]);
+  });
+});
+
+describe('Order: código de enlace', () => {
+  it('un pedido nuevo lleva el código que recibió', () => {
+    const linkCode = OrderLinkCode.generate();
+
+    expect(Order.place(input({ linkCode }), NOW).linkCode.equals(linkCode)).toBe(true);
+  });
+
+  it('LK Code after paying: el código es el mismo al pagarse, prepararse y entregarse', () => {
+    const linkCode = OrderLinkCode.generate();
+    const order = orderIn('PAID', ['SOLD'], { deliveryMode: 'PICKUP', linkCode, paid: true });
+    order.markPrepared(STAFF_ID, at(10));
+    order.markDelivered(STAFF_ID, at(20));
+
+    expect([order.deliveryStatus, order.linkCode.value]).toEqual(['DELIVERED', linkCode.value]);
   });
 });
 

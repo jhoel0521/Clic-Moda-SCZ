@@ -12,9 +12,13 @@ import type {
   DescribedVariantSpec,
   PhotoSpec,
 } from '../../src/orders/testing/line-descriptions.contract.js';
+import { OrderLinkCode } from '../../src/orders/domain/value-objects/order-link-code.vo.js';
 import { insertVariant } from '../inventory/inventory-sql.js';
 
 let phoneSequence = 0;
+
+// Un código de enlace válido y distinto cada vez, para los pedidos que las pruebas siembran con SQL.
+export const testLinkCode = (): string => OrderLinkCode.generate().value;
 
 // Una clienta real (los pedidos tienen clave foránea hacia `customers`); devuelve su id.
 export async function insertCustomer(db: DataSource): Promise<string> {
@@ -65,8 +69,8 @@ async function insertPhoto(db: DataSource, productId: string, photo: PhotoSpec):
     );
   }
   await db.query(
-    'INSERT INTO product_photos (product_id, position, media_id) VALUES ($1, $2, $3)',
-    [productId, photo.position, mediaId]
+    'INSERT INTO product_photos (product_id, position, media_id, color) VALUES ($1, $2, $3, $4)',
+    [productId, photo.position, mediaId, photo.color ?? null]
   );
 }
 
@@ -140,14 +144,14 @@ function deliveryValues(seed: DeliverySeed): unknown[] {
   ];
 }
 
-// El pedido; con `number` fijo (undefined si no) usa `OVERRIDING SYSTEM VALUE` y lo recibe como $18.
+// El pedido; con `number` fijo (undefined si no) usa `OVERRIDING SYSTEM VALUE` y lo recibe como $19.
 const INSERT_ORDER = (fixed: boolean): string => `
   INSERT INTO orders (id, ${fixed ? 'number, ' : ''}customer_id, source, status, delivery_mode,
     recipient_name, attempt, status_since, payment_claimed_at, attention_reason, idempotency_key,
     request_hash, created_at, updated_at, paid_at, delivery_status, prepared_at, prepared_by,
-    delivered_at, delivered_by, delivery_address)
-  ${fixed ? 'OVERRIDING SYSTEM VALUE ' : ''}VALUES ($1, ${fixed ? '$18, ' : ''}$2, $3, $4, $5, $6,
-    1, $7, $8, $9, $10, repeat('a', 64), $7, $7, $11, $12, $13, $14, $15, $16, $17)
+    delivered_at, delivered_by, delivery_address, link_code)
+  ${fixed ? 'OVERRIDING SYSTEM VALUE ' : ''}VALUES ($1, ${fixed ? '$19, ' : ''}$2, $3, $4, $5, $6,
+    1, $7, $8, $9, $10, repeat('a', 64), $7, $7, $11, $12, $13, $14, $15, $16, $17, $18)
   RETURNING number`;
 
 // La reserva de una línea, con el pedido como titular (`holder_ref`).
@@ -196,7 +200,7 @@ export async function seedDeskOrder(
   values.push(input.deliveryMode ?? 'DELIVERY', input.recipientName, input.createdAt);
   values.push(input.paymentClaimedAt ?? null, input.attentionReason ?? null, randomUUID());
   const base = input.paidAt ?? input.createdAt;
-  values.push(input.paidAt ?? null, ...deliveryValues({ ...input, base }));
+  values.push(input.paidAt ?? null, ...deliveryValues({ ...input, base }), testLinkCode());
   if (input.number !== undefined) values.push(input.number);
   const rows: { number: string }[] = await db.query(
     INSERT_ORDER(input.number !== undefined),
@@ -247,25 +251,28 @@ export interface AccountOrderInput {
 const INSERT_ACCOUNT_ORDER = `
   INSERT INTO orders (id, customer_id, source, status, delivery_mode, attempt, status_since,
     idempotency_key, request_hash, created_at, updated_at, account_id, recipient_name,
-    delivery_status, prepared_at, prepared_by, delivered_at, delivered_by, delivery_address)
+    delivery_status, prepared_at, prepared_by, delivered_at, delivered_by, delivery_address,
+    link_code)
   VALUES ($1, $2, $3, $4, $8, 1, $5, $6, repeat('a', 64), $5, $5, $7, $9,
-    $10, $11, $12, $13, $14, $15)
+    $10, $11, $12, $13, $14, $15, $16)
   RETURNING number`;
 
 // Siembra un pedido con `account_id`; las líneas son opcionales. Devuelve su id y su número.
 export async function seedAccountOrder(
   db: DataSource,
   input: AccountOrderInput
-): Promise<{ id: string; number: number }> {
+): Promise<{ id: string; number: number; linkCode: string }> {
   const id = randomUUID();
   const customerId = await customerOf(db, input.phone, input.customerName ?? null);
   const params: unknown[] = [id, customerId, input.source ?? 'WEB', input.status];
   params.push(input.createdAt ?? new Date(), randomUUID(), input.accountId);
   params.push(input.deliveryMode ?? 'PICKUP', input.recipientName ?? null);
   params.push(...deliveryValues({ ...input, base: input.createdAt ?? new Date() }));
+  const linkCode = testLinkCode();
+  params.push(linkCode);
   const rows: { number: string }[] = await db.query(INSERT_ACCOUNT_ORDER, params);
   for (const [index, line] of (input.lines ?? []).entries()) {
     await insertDeskLine(db, id, line, index + 1);
   }
-  return { id, number: Number(rows[0]?.number) };
+  return { id, number: Number(rows[0]?.number), linkCode };
 }

@@ -7,6 +7,7 @@ import {
   ForbiddenError,
   NotFoundError,
   UnauthenticatedError,
+  UnavailableError,
   ValidationError,
 } from '../../domain/errors/domain.error.js';
 
@@ -19,6 +20,7 @@ const STATUS_BY_ERROR: [ErrorClass, HttpStatus][] = [
   [ForbiddenError, HttpStatus.FORBIDDEN],
   [NotFoundError, HttpStatus.NOT_FOUND],
   [ConflictError, HttpStatus.CONFLICT],
+  [UnavailableError, HttpStatus.SERVICE_UNAVAILABLE],
 ];
 
 const statusFor = (error: DomainError): HttpStatus =>

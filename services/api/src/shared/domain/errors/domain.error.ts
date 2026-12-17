@@ -45,3 +45,8 @@ export class FieldValidationError extends DomainError {
     super('Hay campos inválidos');
   }
 }
+
+// El servicio no puede atender ahora, pero el pedido es válido: se traduce a HTTP 503.
+export class UnavailableError extends DomainError {
+  readonly code: string = 'UNAVAILABLE';
+}

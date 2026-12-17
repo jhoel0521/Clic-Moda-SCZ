@@ -7,7 +7,7 @@ import type {
   SeedConversation,
   SeedOrder,
 } from '../../src/privacy/testing/retention-contract-types.js';
-import { insertOrderVariant } from '../orders/orders-sql.js';
+import { insertOrderVariant, testLinkCode } from '../orders/orders-sql.js';
 import { truncateAll } from '../support/db.js';
 
 let phoneSequence = 0;
@@ -16,8 +16,8 @@ const newPhone = (): string => `+5917${String(900_0000 + ++phoneSequence).padSta
 const INSERT_ORDER = `
   INSERT INTO orders (id, customer_id, source, status, delivery_mode, attempt, status_since,
     payment_claimed_at, paid_at, attention_reason, idempotency_key, request_hash, created_at,
-    updated_at, account_id, delivery_address)
-  VALUES ($1, $2, 'WEB', $3, $4, 1, $5, $6, $7, $8, $9, repeat('a', 64), $5, $5, $10, $11)`;
+    updated_at, account_id, delivery_address, link_code)
+  VALUES ($1, $2, 'WEB', $3, $4, 1, $5, $6, $7, $8, $9, repeat('a', 64), $5, $5, $10, $11, $12)`;
 
 const INSERT_LINE = `
   INSERT INTO order_lines (order_id, line_no, variant_id, units, price_cents, sku, reservation_id,
@@ -92,7 +92,7 @@ async function insertOrder(db: DataSource, spec: SeedOrder, variantId: string): 
   const when = spec.statusSince;
   const params = [id, customerId, spec.status, mode, when, spec.claimed ? when : null];
   params.push(spec.paid ? when : null, spec.attention ?? null, randomUUID());
-  params.push(spec.account ?? null, spec.deliveryAddress ?? null);
+  params.push(spec.account ?? null, spec.deliveryAddress ?? null, testLinkCode());
   await db.query(INSERT_ORDER, params);
   await insertLine(db, id, variantId, spec.lineReservation ?? 'EXPIRED');
   if (spec.stockReservation) await insertReservation(db, id, variantId, spec);

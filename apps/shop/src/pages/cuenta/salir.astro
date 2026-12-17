@@ -2,6 +2,7 @@
 import { signOut } from '../../lib/account-api';
 import { contextOf, markPrivate } from '../../lib/account-page';
 import { CART_COOKIE } from '../../lib/cart';
+import { RECENT_COOKIE } from '../../lib/recent-orders';
 
 markPrivate(Astro.response);
 
@@ -15,7 +16,7 @@ try {
   // Si la API no responde, la clienta igual sale de este navegador; la sesión vence sola a los 30 días.
   console.error('salir: la API no cerró la sesión');
 }
-for (const name of ['cuenta', CART_COOKIE, 'ultimo_pedido']) {
+for (const name of ['cuenta', CART_COOKIE, RECENT_COOKIE]) {
   Astro.cookies.delete(name, { path: '/' });
 }
 return Astro.redirect('/', 303);

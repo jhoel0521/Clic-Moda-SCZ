@@ -8,7 +8,7 @@ import { orderBody, postOrder, unit } from '../support/orders-api.js';
 import { bringOrderTo } from '../support/orders.js';
 import { OrderCode } from '../../src/orders/domain/value-objects/order-code.vo.js';
 import { drainAll, stockedVariant } from '../support/work.js';
-import { insertDescribedVariant } from './orders-sql.js';
+import { insertDescribedVariant, seedAccountOrder } from './orders-sql.js';
 
 let app: INestApplication<App>;
 let tokens: StaffTokens;
@@ -193,9 +193,32 @@ describe('GET /orders/:id: código del pedido', () => {
   it('OC «A gap in the numbers»: A-0041 y A-0043 sin A-0042', codeAfterGap);
 });
 
+async function webOrderWithoutLinkCode(): Promise<void> {
+  const seeded = await seedAccountOrder(db(), {
+    accountId: null,
+    status: 'RESERVED',
+    source: 'WEB',
+  });
+
+  const res = await get(seeded.id).expect(200);
+
+  expect(res.body).not.toHaveProperty('linkCode');
+  expect(JSON.stringify(res.body)).not.toContain(seeded.linkCode);
+}
+
+describe('GET /orders/:id: código de enlace', () => {
+  it(
+    'LK «Order read by the team»: Atención lee un pedido WEB sin su código',
+    webOrderWithoutLinkCode
+  );
+});
+
 const SANDALIA = {
   ...{ productName: 'Sandalia Mia', slug: 'sandalia-mia', size: '37', color: 'Beige' },
-  photos: [{ position: 0, alt: 'Sandalia Mia beige', revision: 3, published: true }],
+  photos: [
+    { position: 0, alt: 'Sandalia Mia negra', revision: 2, published: true, color: 'Negro' },
+    { position: 1, alt: 'Sandalia Mia beige', revision: 3, published: true, color: 'Beige' },
+  ],
 };
 
 // Una variante descrita («Sandalia Mia», talla 37, beige, con foto) con stock; devuelve su id.
@@ -215,7 +238,7 @@ async function describedOrder(): Promise<string> {
 async function readDescribed(): Promise<void> {
   const res = await get(await describedOrder()).expect(200);
 
-  const photo = await db().query('SELECT id FROM media_assets');
+  const photo = await db().query("SELECT id FROM media_assets WHERE alt = 'Sandalia Mia beige'");
   expect(res.body.lines[0]).toMatchObject({
     ...{ productName: 'Sandalia Mia', slug: 'sandalia-mia', size: '37', color: 'Beige' },
     photo: { id: photo[0].id, revision: 3 },

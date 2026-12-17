@@ -21,7 +21,13 @@ const inCategory = (name: string, slug: string, photo = true) =>
     slug: `m-${slug}-${name}`,
     category: { name, slug },
     photo: photo
-      ? { alt: name, card: `/m/${slug}/card.webp`, thumb: `/m/${slug}/thumb.webp`, link: '' }
+      ? {
+          alt: name,
+          card: `/m/${slug}/card.webp`,
+          thumb: `/m/${slug}/thumb.webp`,
+          link: '',
+          color: null,
+        }
       : null,
   });
 

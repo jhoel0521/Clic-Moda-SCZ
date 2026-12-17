@@ -11,6 +11,7 @@ const COOKIES = { cuenta: 'abc' };
 const order = (n: number, over: Partial<PublicOrder> = {}): PublicOrder => ({
   id: `0a1b2c3d-0000-4000-8000-${String(n).padStart(12, '0')}`,
   code: `A-${String(n).padStart(4, '0')}`,
+  linkCode: `7K3M9QX2${String(n % 100).padStart(2, '0')}`,
   status: 'RESERVED',
   deliveryMode: 'PICKUP',
   totalCents: 28000,
@@ -31,7 +32,7 @@ function ordersCases(): void {
     expect(visibleText(html)).toContain('A-0012');
     expect(visibleText(html)).toContain('Apartado');
     expect(visibleText(html)).toContain('Bs 280,00');
-    expect(html).toContain(`href="/pedido/${accountOrders[0]!.id}"`);
+    expect(html).toContain(`href="/pedido/${accountOrders[0]!.linkCode}"`);
   });
 }
 

@@ -4,7 +4,7 @@ import { Variant, variantProps } from '../../domain/entities/variant.entity.js';
 import { CategoryId, ProductId, VariantId } from '../../domain/value-objects/ids.vo.js';
 import { Money } from '../../domain/value-objects/money.vo.js';
 import { CategoryName, ProductName, Slug } from '../../domain/value-objects/names.vo.js';
-import { PhotoRef, ProductPhotos } from '../../domain/value-objects/product-photos.vo.js';
+import { ProductPhoto, ProductPhotos } from '../../domain/value-objects/product-photos.vo.js';
 import { Color, Size, Sku } from '../../domain/value-objects/variant-attributes.vo.js';
 import { CategoryOrmEntity } from './category.orm-entity.js';
 import { ProductPhotoOrmEntity } from './product-photo.orm-entity.js';
@@ -63,12 +63,19 @@ const byCreation = (a: VariantOrmEntity, b: VariantOrmEntity): number =>
 
 const photosToDomain = (rows: ProductPhotoOrmEntity[]): ProductPhotos =>
   ProductPhotos.of(
-    [...rows].sort((a, b) => a.position - b.position).map((row) => PhotoRef.of(row.mediaId))
+    [...rows]
+      .sort((a, b) => a.position - b.position)
+      .map((row) => ProductPhoto.of(row.mediaId, row.color))
   );
 
 const photosToRows = (product: Product): ProductPhotoOrmEntity[] =>
-  product.photos.ids.map((mediaId, position) =>
-    Object.assign(new ProductPhotoOrmEntity(), { productId: product.id.value, position, mediaId })
+  product.photos.refs.map((photo, position) =>
+    Object.assign(new ProductPhotoOrmEntity(), {
+      productId: product.id.value,
+      position,
+      mediaId: photo.mediaId,
+      color: photo.color,
+    })
   );
 
 export const ProductMapper = {

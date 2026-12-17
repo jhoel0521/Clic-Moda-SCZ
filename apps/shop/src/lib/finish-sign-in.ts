@@ -3,9 +3,8 @@ import { ACCOUNT_COOKIE, applyShopCookies, shopCookiesFrom } from './account-coo
 import { CART_COOKIE, readCart, writeCart, type CartLine, type CartRules } from './cart';
 import { cartOptions } from './cart-actions';
 import { mergeCarts } from './cart-merge';
+import { RECENT_COOKIE, readRecent } from './recent-orders';
 import { safeReturn, withReturn } from './return-to';
-
-export const LAST_ORDER = 'ultimo_pedido';
 
 // Lo que `finishSignIn` usa del cliente de la API; las pruebas lo reemplazan.
 export interface SignInApi {
@@ -55,15 +54,16 @@ async function mergeCart(input: FinishInput, ctx: AccountCallContext): Promise<b
   return merged.dropped.length > 0;
 }
 
-async function claimLast(input: FinishInput, ctx: AccountCallContext): Promise<void> {
-  const orderId = input.cookies.get(LAST_ORDER)?.value;
-  if (orderId) await input.api.claimOrder(ctx, orderId);
+// Reclama todos los pedidos que recuerda el navegador a la vez: uno que falla no frena a los demás.
+async function claimRecent(input: FinishInput, ctx: AccountCallContext): Promise<void> {
+  const ids = readRecent(input.cookies.get(RECENT_COOKIE)?.value, Date.now());
+  await Promise.allSettled(ids.map((id) => input.api.claimOrder(ctx, id)));
 }
 
 const withNotice = (destination: string): string =>
   destination === '/carrito' ? '/carrito?aviso=carrito-fuera' : destination;
 
-// Guarda la sesión, junta los carritos, reclama el último pedido y devuelve a dónde ir.
+// Guarda la sesión, junta los carritos, reclama los pedidos del navegador y devuelve a dónde ir.
 export async function finishSignIn(input: FinishInput): Promise<string> {
   const mine = shopCookiesFrom(input.setCookies, { secure: input.secure });
   await step('sesión', () => Promise.resolve(applyShopCookies(input.cookies, mine)));
@@ -73,7 +73,7 @@ export async function finishSignIn(input: FinishInput): Promise<string> {
   await step('carrito', async () => {
     dropped = await mergeCart(input, ctx);
   });
-  await step('reclamo', () => claimLast(input, ctx));
+  await step('reclamo', () => claimRecent(input, ctx));
   const destination = safeReturn(input.volver);
   const target = dropped ? withNotice(destination) : destination;
   if (input.account.profileComplete) return target;

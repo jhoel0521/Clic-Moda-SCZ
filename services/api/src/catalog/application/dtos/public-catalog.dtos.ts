@@ -51,6 +51,8 @@ export interface PublicPhotoResult {
   readonly card: string;
   readonly thumb: string;
   readonly link: string;
+  // El color de la foto tal como está en las variantes, o null si vale para todos.
+  readonly color: string | null;
 }
 
 export interface PublicVariantResult {

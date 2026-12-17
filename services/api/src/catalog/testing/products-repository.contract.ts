@@ -7,7 +7,7 @@ import type { ProductsRepository } from '../domain/products.repository.port.js';
 import { ProductId, VariantId } from '../domain/value-objects/ids.vo.js';
 import { Money } from '../domain/value-objects/money.vo.js';
 import { CategoryName, ProductName, Slug } from '../domain/value-objects/names.vo.js';
-import { PhotoRef, ProductPhotos } from '../domain/value-objects/product-photos.vo.js';
+import { ProductPhoto, ProductPhotos } from '../domain/value-objects/product-photos.vo.js';
 import { Color, Size, Sku } from '../domain/value-objects/variant-attributes.vo.js';
 
 export interface ProductsWorld {
@@ -273,7 +273,7 @@ function slugCases(make: Factory): void {
 
 const photoId = (n: number): string => `0a1b2c3d-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const photos = (...ns: number[]): ProductPhotos =>
-  ProductPhotos.of(ns.map((n) => PhotoRef.of(photoId(n))));
+  ProductPhotos.of(ns.map((n) => ProductPhoto.of(photoId(n))));
 
 function photoCases(make: Factory): void {
   it('guarda las fotos en orden y las devuelve igual (la primera es la principal)', async () => {
@@ -286,7 +286,7 @@ function photoCases(make: Factory): void {
     const found = await world.products.findById(saved.id);
 
     expect(found?.photos.ids).toEqual([photoId(3), photoId(1), photoId(2)]);
-    expect(found?.photos.main?.value).toBe(photoId(3));
+    expect(found?.photos.main?.mediaId).toBe(photoId(3));
   });
 }
 
@@ -320,6 +320,46 @@ function photoReplaceCases(make: Factory): void {
   });
 }
 
+async function savedWithColors(world: ProductsWorld, name: string): Promise<Product> {
+  const botas = await newCategory(world, 'Botas');
+  const saved = product(botas, name, [
+    variant(`${name}-1`, '38', 'Negro'),
+    variant(`${name}-2`, '39', 'Beige'),
+  ]);
+  const photos = [ProductPhoto.of(photoId(1), 'Negro'), ProductPhoto.of(photoId(2))];
+  saved.setPhotos(ProductPhotos.of([...photos, ProductPhoto.of(photoId(3), 'Beige')]));
+  await world.products.save(saved);
+  return saved;
+}
+
+function photoColorCases(make: Factory): void {
+  it('guarda el color de cada foto y las que no lo tienen vuelven sin color', async () => {
+    const world = await make();
+    const saved = await savedWithColors(world, 'BC');
+
+    const found = await world.products.findById(saved.id);
+
+    expect(found?.photos.refs.map((photo) => [photo.mediaId, photo.color])).toEqual([
+      [photoId(1), 'Negro'],
+      [photoId(2), null],
+      [photoId(3), 'Beige'],
+    ]);
+  });
+
+  it('cambiar el color de la última variante mueve la foto y queda guardado', async () => {
+    const world = await make();
+    const botas = await newCategory(world, 'Botas');
+    const saved = product(botas, 'Bota Renombre', [variant('BR-1', '38', 'Cafe')]);
+    saved.setPhotos(ProductPhotos.of([ProductPhoto.of(photoId(1), 'Cafe')]));
+    saved.changeVariant(saved.variants[0]!.id, { color: Color.of('Café') });
+    await world.products.save(saved);
+
+    const found = await world.products.findById(saved.id);
+
+    expect(found?.photos.main?.color).toBe('Café');
+  });
+}
+
 // Suite de contrato: toda implementación del puerto (fake en memoria y TypeORM) debe pasarla.
 export function productsRepositoryContract(label: string, make: Factory): void {
   describe(`ProductsRepository: ${label}`, () => {
@@ -336,5 +376,6 @@ export function productsRepositoryContract(label: string, make: Factory): void {
     slugCases(make);
     photoCases(make);
     photoReplaceCases(make);
+    photoColorCases(make);
   });
 }

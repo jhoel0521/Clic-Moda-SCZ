@@ -183,8 +183,26 @@ async function otherContent(): Promise<void> {
   expect(await db().query('SELECT 1 FROM orders')).toHaveLength(1);
 }
 
+// El formato del código de enlace: 10 caracteres de 0-9 y A-Z sin I, L, O ni U.
+const LINK_CODE = /^[0-9A-HJKMNP-TV-Z]{10}$/;
+
+async function sameOrderRepeated(): Promise<void> {
+  const [body, key] = [webBody(await skuWithStock()), newKey()];
+  const first = await postWeb(body, key).expect(202);
+  await drainAll(app);
+
+  const second = await postWeb(body, key).expect(200);
+
+  expect(first.body.linkCode).toMatch(LINK_CODE);
+  expect(second.body.linkCode).toBe(first.body.linkCode);
+}
+
 function replayCases(): void {
   it('WC «Double submit»: la segunda da 200 con el mismo id y código', doubleSubmit);
+  it(
+    'LK «Same order repeated»: la misma Idempotency-Key devuelve el mismo código de enlace',
+    sameOrderRepeated
+  );
   it('WC «Retry after the product was unpublished»: 200 y no 422', retryUnpublished);
   it('WC «Same key, other content»: 409 ORDER_IDEMPOTENCY_CONFLICT', otherContent);
 }
@@ -198,7 +216,10 @@ describe('POST /public/orders', () => {
 
 const SANDALIA = {
   ...{ productName: 'Sandalia Mia', slug: 'sandalia-mia', size: '37', color: 'Beige' },
-  photos: [{ position: 0, alt: 'Sandalia Mia beige', revision: 3, published: true }],
+  photos: [
+    { position: 0, alt: 'Sandalia Mia negra', revision: 2, published: true, color: 'Negro' },
+    { position: 1, alt: 'Sandalia Mia beige', revision: 3, published: true, color: 'Beige' },
+  ],
 };
 
 // El SKU de una variante descrita con foto y con stock.
@@ -213,7 +234,8 @@ async function describedSku(): Promise<string> {
 }
 
 const ALLOWED = new Set([
-  ...['id', 'code', 'status', 'deliveryMode', 'deliveryStatus', 'totalCents', 'expiresAt'],
+  ...['id', 'code', 'linkCode', 'status', 'deliveryMode', 'deliveryStatus', 'totalCents'],
+  'expiresAt',
   ...['createdAt', 'lines'],
   ...['lineNo', 'productName', 'slug', 'size', 'color', 'sku', 'units', 'priceCents', 'photo'],
   ...['alt', 'thumb', 'card'],
@@ -252,6 +274,30 @@ async function allowedKeysOnly(): Promise<void> {
     expect(JSON.stringify(answer)).not.toContain(ADDRESS);
     expect(answer.lines[0].photo).toMatchObject({ alt: 'Sandalia Mia beige' });
   }
+}
+
+async function linePhoto(): Promise<void> {
+  const created = await postWeb(webBody(await describedSku())).expect(202);
+  await drainAll(app);
+
+  const read = await getPublic(created.body.id).expect(200);
+
+  expect(read.body.lines[0].photo.alt).toBe('Sandalia Mia beige');
+  expect(created.body.lines[0].photo.alt).toBe('Sandalia Mia beige');
+}
+
+async function linkCodeInPublicView(): Promise<void> {
+  const created = await postWeb(webBody(await skuWithStock())).expect(202);
+  await drainAll(app);
+  const stored = await db().query('SELECT link_code FROM orders WHERE id = $1', [created.body.id]);
+
+  const read = await getPublic(created.body.id).expect(200);
+
+  expect(created.body.linkCode).toMatch(LINK_CODE);
+  expect([read.body.linkCode, created.body.linkCode]).toEqual([
+    stored[0].link_code,
+    stored[0].link_code,
+  ]);
 }
 
 // Un pedido web pagado: confirma Atención y corre la cola.
@@ -335,6 +381,11 @@ describe('GET /public/orders/:id', () => {
     'WC «Delivery step in the public view»: el paso sin horas, personas ni dirección',
     deliveryStepInPublicView
   );
+  it(
+    'WC «Link code in the public view»: el POST y el GET traen el código guardado',
+    linkCodeInPublicView
+  );
+  it('WC «Line photo»: la línea «Beige» muestra la foto «Beige» que no es la principal', linePhoto);
   it('WC «Follow a web order»: 200 con no-store, también en tránsito', followOrder);
   it('WC «Staff order is not public»: 404 igual que un id ajeno y abc', staffNotPublic);
   it('WC «Too many reads from one IP»: la lectura 121 recibe 429', tooManyReads, 60_000);

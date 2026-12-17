@@ -81,8 +81,12 @@ export function orderStatusText(
   return ORDER_STATUS_TEXT.PAID;
 }
 
-// Mientras el pedido está en uno de estos estados la página lo vuelve a leer sola.
-export const OPEN_STATUSES: readonly OrderStatus[] = ['RESERVING', 'RESERVED', 'CONFIRMING'];
+// Final: ya no va a cambiar. Entregado, cancelado o rechazado; `EXPIRED` no lo es porque un pago tardío lo revive.
+// Un estado que esta tienda no conoce no es final: la página sigue leyéndolo. El servidor lo escribe en `data-final`.
+export function isFinalOrder(status: string, deliveryStatus: DeliveryStatus | undefined): boolean {
+  if (status === 'PAID') return deliveryStatus === 'DELIVERED';
+  return status === 'CANCELLED' || status === 'REJECTED';
+}
 
 const HOLD_FORMAT = new Intl.DateTimeFormat('es-BO', {
   timeZone: 'America/La_Paz',

@@ -15,6 +15,7 @@ import type { CartsRepository } from '../domain/carts.repository.port.js';
 import type { CreateGuard, OrdersRepository } from '../domain/orders.repository.port.js';
 import { CartCode } from '../domain/value-objects/cart-code.vo.js';
 import { DeliveryAddress } from '../domain/value-objects/delivery-address.vo.js';
+import { OrderLinkCode } from '../domain/value-objects/order-link-code.vo.js';
 import type { OrderSource } from '../domain/value-objects/order-values.js';
 import { at, snap, STAFF_ID } from './order-builders.js';
 
@@ -63,7 +64,7 @@ async function placed(world: OrdersWorld, spec: PlaceSpec): Promise<Order> {
     {
       ...{ id: randomUUID(), customerId: spec.customerId, source: spec.source ?? 'STAFF' },
       ...{ deliveryMode: 'PICKUP', ref: null, recipientName: null, createdBy: null },
-      ...{ cartCode: spec.cartCode ?? null, lines: [line] },
+      ...{ cartCode: spec.cartCode ?? null, linkCode: OrderLinkCode.generate(), lines: [line] },
     },
     NOW
   );
@@ -113,6 +114,25 @@ function createCases(make: Factory): void {
   });
 }
 
+function linkCodeCases(make: Factory): void {
+  it('guarda el código de enlace, lo devuelve y lo encuentra por él', async () => {
+    const world = await make();
+    const order = await placed(world, { customerId: await world.newCustomer() });
+    const created = await createWith(world, order);
+
+    expect(created.order.linkCode.equals(order.linkCode)).toBe(true);
+    expect((await world.orders.findById(order.id))?.linkCode.value).toBe(order.linkCode.value);
+    expect(await world.orders.findIdByLinkCode(order.linkCode)).toBe(order.id);
+  });
+
+  it('un código de enlace que no existe da null', async () => {
+    const world = await make();
+    await createWith(world, await placed(world, { customerId: await world.newCustomer() }));
+
+    expect(await world.orders.findIdByLinkCode(OrderLinkCode.generate())).toBeNull();
+  });
+}
+
 function eventCases(make: Factory): void {
   it('guarda order.placed con el cambio', async () => {
     const world = await make();
@@ -147,6 +167,21 @@ function keyCases(make: Factory): void {
     const other = world.orders.findByIdempotencyKey('clave-de-prueba-3', hashOf('otro'));
 
     await expect(other).rejects.toBeInstanceOf(OrderIdempotencyConflictError);
+  });
+}
+
+// LK «Same order repeated»: repetir la clave devuelve el pedido original con su mismo código.
+function replayLinkCodeCases(make: Factory): void {
+  it('la misma clave devuelve el pedido con su mismo código de enlace', async () => {
+    const world = await make();
+    const customerId = await world.newCustomer();
+    const first = await placed(world, { customerId });
+    await createWith(world, first, { key: 'clave-repetida-3', content: 'A' });
+    const again = await placed(world, { customerId });
+    const replay = await createWith(world, again, { key: 'clave-repetida-3', content: 'A' });
+
+    expect(replay.order.linkCode.value).toBe(first.linkCode.value);
+    expect(await world.orders.findIdByLinkCode(again.linkCode)).toBeNull();
   });
 }
 
@@ -185,10 +220,12 @@ export function ordersCreateContract(
 ): void {
   describe(`OrdersRepository, creación (${label})`, () => {
     createCases(make);
+    linkCodeCases(make);
     eventCases(make);
     if (!options.replay) return;
     keyCases(make);
     replayCases(make);
+    replayLinkCodeCases(make);
   });
 }
 

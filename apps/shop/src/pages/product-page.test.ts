@@ -106,6 +106,24 @@ describe('detalle: todo agotado', () => {
   });
 });
 
+describe('detalle: color en la URL', () => {
+  it('SCP Color in the URL: la foto del color va primera, sin JavaScript', async () => {
+    const photo = (name: string, color: string) => ({
+      alt: name,
+      card: `/m/${name}/card.webp`,
+      thumb: `/m/${name}/thumb.webp`,
+      link: `/m/${name}/link.jpg`,
+      color,
+    });
+    world(detail({ photos: [photo('negro', 'Negro'), photo('beige', 'Beige')] }));
+
+    const page = await html('?color=Beige');
+
+    expect(page.indexOf('/m/beige/card.webp')).toBeLessThan(page.indexOf('/m/negro/card.webp'));
+    expect(page).toContain('Foto 1 de 2, beige');
+  });
+});
+
 // El enlace de WhatsApp del producto (la cabecera y el pie tienen otros con un texto genérico).
 const productLink = (page: string): string =>
   [...page.matchAll(/href="(https:\/\/wa\.me\/\d+\?text=[^"]+)"/g)]

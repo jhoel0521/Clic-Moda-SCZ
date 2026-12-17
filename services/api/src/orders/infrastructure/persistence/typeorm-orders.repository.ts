@@ -1,9 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
 import {
   NS_ORDER_CUSTOMER,
   NS_ORDER_IDEMPOTENCY,
 } from '../../../shared/infrastructure/database/advisory-locks.js';
+import {
+  LIVE_CHANGES,
+  type LiveChangesPort,
+} from '../../../shared/application/live/live-changes.port.js';
 import { EventOutbox } from '../../../shared/infrastructure/events/event-outbox.js';
 import type { Order } from '../../domain/entities/order.entity.js';
 import {
@@ -18,6 +22,7 @@ import {
 } from '../../domain/errors/order.errors.js';
 import type { CreateGuard, OrdersRepository } from '../../domain/orders.repository.port.js';
 import type { CartCode } from '../../domain/value-objects/cart-code.vo.js';
+import type { OrderLinkCode } from '../../domain/value-objects/order-link-code.vo.js';
 import {
   LINE_COLUMNS,
   ORDER_COLUMNS,
@@ -25,6 +30,7 @@ import {
   type OrderLineRow,
   type OrderRow,
 } from './order.rows.js';
+import { visibleState } from './visible-state.js';
 
 const UUID_FORMAT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -32,9 +38,9 @@ const INSERT_ORDER = `
   INSERT INTO orders (id, customer_id, source, status, status_since, delivery_mode, ref,
     recipient_name, attempt, payment_claimed_at, payment_claimed_by, paid_at, reject_reason,
     expire_reason, attention_reason, cart_code, created_by, idempotency_key, request_hash,
-    created_at, updated_at, account_id)
+    created_at, updated_at, account_id, link_code)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
-    $20, $21, $22)
+    $20, $21, $22, $23)
   RETURNING number`;
 
 const INSERT_LINE = `
@@ -60,6 +66,7 @@ const UPDATE_LINE = `
   WHERE order_id = $1 AND line_no = $2`;
 
 const FIND_BY_RESERVATION = 'SELECT order_id FROM order_lines WHERE reservation_id = $1';
+const FIND_BY_LINK_CODE = 'SELECT id FROM orders WHERE link_code = $1';
 
 // Por la clave primaria, sin índice propio (D12). Los abiertos y, por D8, los cerrados con una línea
 // ACTIVE: la reserva de esa línea sigue viva y hay que liberarla.
@@ -121,7 +128,7 @@ function orderParams(order: Order, guard: CreateGuard): unknown[] {
     ...[p.recipientName, p.attempt, p.paymentClaimedAt, p.paymentClaimedBy, p.paidAt],
     ...[p.rejectReason, p.expireReason, p.attentionReason, p.cartCode?.value ?? null, p.createdBy],
     ...[guard.idempotency.key, guard.idempotency.requestHash, p.createdAt, p.updatedAt],
-    guard.account?.id ?? null,
+    ...[guard.account?.id ?? null, p.linkCode.value],
   ];
 }
 
@@ -130,7 +137,8 @@ function orderParams(order: Order, guard: CreateGuard): unknown[] {
 export class TypeOrmOrdersRepository implements OrdersRepository {
   constructor(
     private readonly dataSource: DataSource,
-    private readonly outbox: EventOutbox
+    private readonly outbox: EventOutbox,
+    @Inject(LIVE_CHANGES) private readonly live: LiveChangesPort
   ) {}
 
   // Todo en una transacción, en el orden de D8: la clave, el tope, el de la cuenta, el tope global de la web, el código y el guardado. El índice
@@ -157,20 +165,24 @@ export class TypeOrmOrdersRepository implements OrdersRepository {
   }
 
   // Bloquea la fila, aplica `fn`, guarda y publica en una transacción; si `fn` lanza, no queda nada.
+  // Avisa a las páginas DESPUÉS de que la transacción terminó, y solo si cambió lo que se ve (D3).
   async modify<T>(
     id: string,
     fn: (order: Order) => T,
     _now: Date
   ): Promise<{ order: Order; result: T }> {
     if (!isUuid(id)) throw new OrderNotFoundError();
-    return this.dataSource.transaction(async (manager) => {
+    const saved = await this.dataSource.transaction(async (manager) => {
       const order = await this.loadOrder(manager, id, LOCK_ORDER);
       if (!order) throw new OrderNotFoundError();
+      const before = visibleState(order);
       const result = fn(order);
       await this.updateOrder(manager, order);
       await this.publishEvents(manager, order);
-      return { order, result };
+      return { order, result, changed: visibleState(order) !== before };
     });
+    if (saved.changed) this.live.notify(`order:${saved.order.id}`);
+    return { order: saved.order, result: saved.result };
   }
 
   // Un id que no es uuid no se consulta.
@@ -184,6 +196,11 @@ export class TypeOrmOrdersRepository implements OrdersRepository {
     const params = [reservationId];
     const rows: { order_id: string }[] = await this.dataSource.query(FIND_BY_RESERVATION, params);
     return rows[0]?.order_id ?? null;
+  }
+
+  async findIdByLinkCode(code: OrderLinkCode): Promise<string | null> {
+    const rows: { id: string }[] = await this.dataSource.query(FIND_BY_LINK_CODE, [code.value]);
+    return rows[0]?.id ?? null;
   }
 
   async findForReconciliation(afterId: string | null, limit: number): Promise<string[]> {

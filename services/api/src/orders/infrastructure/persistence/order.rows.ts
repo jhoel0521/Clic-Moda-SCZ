@@ -1,6 +1,7 @@
 import { Order } from '../../domain/entities/order.entity.js';
 import { OrderLine } from '../../domain/entities/order-line.js';
 import { CartCode } from '../../domain/value-objects/cart-code.vo.js';
+import { OrderLinkCode } from '../../domain/value-objects/order-link-code.vo.js';
 import type {
   AttentionReason,
   DeliveryMode,
@@ -18,7 +19,7 @@ import { Ref } from '../../domain/value-objects/ref.vo.js';
 export const ORDER_COLUMNS = `id, number, customer_id, source, status, status_since, delivery_mode,
   ref, recipient_name, attempt, payment_claimed_at, payment_claimed_by, paid_at, reject_reason,
   expire_reason, attention_reason, cart_code, created_by, request_hash, created_at, updated_at, account_id,
-  delivery_status, prepared_at, prepared_by, delivered_at, delivered_by, delivery_address`;
+  delivery_status, prepared_at, prepared_by, delivered_at, delivered_by, delivery_address, link_code`;
 
 export const LINE_COLUMNS = `order_id, line_no, variant_id, units, price_cents, sku, reservation_id,
   reservation_status, reject_reason`;
@@ -53,6 +54,7 @@ export interface OrderRow {
   delivered_at: Date | null;
   delivered_by: string | null;
   delivery_address: string | null;
+  link_code: string;
 }
 
 export interface OrderLineRow {
@@ -114,6 +116,7 @@ export const toOrder = (row: OrderRow, lines: OrderLineRow[]): Order =>
     recipientName: row.recipient_name,
     attempt: row.attempt,
     cartCode: row.cart_code === null ? null : CartCode.parse(row.cart_code),
+    linkCode: OrderLinkCode.of(row.link_code),
     createdBy: row.created_by,
     lines: lines.map(toOrderLine),
     ...trackingOf(row),

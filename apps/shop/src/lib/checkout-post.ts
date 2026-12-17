@@ -9,8 +9,8 @@ import {
   type WebOrderBody,
 } from './orders';
 import { toE164Bo } from './phone';
+import { RECENT_COOKIE, RECENT_MAX_AGE, addRecent } from './recent-orders';
 
-export const LAST_ORDER_COOKIE = 'ultimo_pedido';
 export const GENERIC_ERROR = 'No pudimos confirmar tu pedido';
 
 export type DeliveryMode = 'DELIVERY' | 'PICKUP';
@@ -42,9 +42,11 @@ export interface Draft {
   errors: DraftErrors;
 }
 
-export type Confirmation = { kind: 'redirect'; id: string } | { kind: 'repaint'; draft: Draft };
+export type Confirmation =
+  { kind: 'redirect'; linkCode: string } | { kind: 'repaint'; draft: Draft };
 
 interface Jar {
+  get(name: string): { value: string } | undefined;
   set(name: string, value: string, options: object): void;
   delete(name: string, options: object): void;
 }
@@ -93,18 +95,19 @@ async function emptyAccountCart(account: AccountCallContext): Promise<void> {
   }
 }
 
-// Un pedido creado se recuerda 7 días y vacía el carrito solo si quedó apartado o apartándose.
+// Un pedido creado se suma a los que recuerda el navegador (30 días cada uno) y vacía el carrito solo si quedó apartado o apartándose.
 async function accept(
   reply: Extract<OrderReply, { ok: true }>,
   ctx: CheckoutContext
 ): Promise<Confirmation> {
-  const { id, status } = reply.order;
-  ctx.jar.set(LAST_ORDER_COOKIE, id, { ...cartOptions(ctx.secure), maxAge: 604800 });
+  const { id, linkCode, status } = reply.order;
+  const recent = addRecent(ctx.jar.get(RECENT_COOKIE)?.value, id, Date.now());
+  ctx.jar.set(RECENT_COOKIE, recent, { ...cartOptions(ctx.secure), maxAge: RECENT_MAX_AGE });
   if (status === 'RESERVED' || status === 'RESERVING') {
     ctx.jar.delete(CART_COOKIE, { path: '/' });
     if (ctx.account?.session) await emptyAccountCart(ctx.account);
   }
-  return { kind: 'redirect', id };
+  return { kind: 'redirect', linkCode };
 }
 
 const banner = (text: string, retry = false, chat = false): Banner => ({ text, retry, chat });

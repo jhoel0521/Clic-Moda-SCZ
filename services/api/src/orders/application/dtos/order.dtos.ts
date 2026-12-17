@@ -84,11 +84,13 @@ export interface OrderLineResult {
 }
 
 // El pedido tal como lo devuelven los casos de uso: los campos de la respuesta de D11 menos el
-// contacto. A propósito lleva a la clienta solo por su id y no lleva teléfono ni nombres (D7).
+// contacto. A propósito lleva a la clienta solo por su id y no lleva teléfono ni nombres (D7). El
+// `linkCode` es solo para la vista pública: `toOrderResponse` lo quita de las respuestas del personal.
 export interface OrderResult {
   readonly id: string;
   readonly number: number;
   readonly code: string;
+  readonly linkCode: string;
   readonly status: OrderStatus;
   readonly source: OrderSource;
   readonly deliveryMode: DeliveryMode;
@@ -143,6 +145,7 @@ export function toOrderResult(
 ): OrderResult {
   return {
     ...{ id: order.id, number: order.number as number, code: codeOf(order), status: order.status },
+    linkCode: order.linkCode.value,
     ...{ source: order.source, deliveryMode: order.deliveryMode, ref: order.ref?.value ?? null },
     ...{ customerId: order.customerId, createdBy: order.createdBy, attempt: order.attempt },
     ...{ totalCents: order.totalCents, paymentClaimedAt: order.paymentClaimedAt },

@@ -1,7 +1,19 @@
 import { useEffect, useState } from 'react';
 import { ApiError, api } from '../../lib/client-api';
 import { variantUrl, type MediaItem } from '../../lib/media';
-import { MAX_PHOTOS, append, isDirty, move, movedMessage, photoErrors, remove } from '../../lib/photos';
+import {
+  MAX_PHOTOS,
+  append,
+  colorOptions,
+  colorValue,
+  isDirty,
+  move,
+  movedMessage,
+  photoErrors,
+  remove,
+  setColor,
+  type PhotoEntry,
+} from '../../lib/photos';
 import { errorMessage } from '../../lib/types';
 import { useMediaList, type MediaList } from '../imagenes/ImagePicker';
 import { UploadForm } from '../imagenes/MediaBoard';
@@ -10,36 +22,40 @@ import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { ErrorBanner } from '../ui/alert';
 import { IconButton } from '../ui/icon-button';
+import { SelectField } from '../ui/select';
 
 interface ProductWithPhotos {
-  photos: string[];
+  photos: PhotoEntry[];
+  variants?: { color: string | null }[];
 }
 
 // Carga las fotos guardadas del producto: `saved` es lo que hay en la API y `current` lo que se está editando.
 function useLoadedPhotos(productId: string) {
-  const [saved, setSaved] = useState<string[] | null>(null);
-  const [current, setCurrent] = useState<string[]>([]);
+  const [saved, setSaved] = useState<PhotoEntry[] | null>(null);
+  const [current, setCurrent] = useState<PhotoEntry[]>([]);
+  const [colors, setColors] = useState<string[]>([]);
   const [problems, setProblems] = useState<string[]>([]);
   useEffect(() => {
     api<ProductWithPhotos>('GET', `catalog/products/${productId}`)
       .then((product) => {
         setSaved(product.photos);
         setCurrent(product.photos);
+        setColors(colorOptions(product.variants ?? []));
       })
       .catch((error: unknown) => setProblems([errorMessage(error)]));
   }, [productId]);
-  const reset = (photos: string[]) => {
+  const reset = (photos: PhotoEntry[]) => {
     setSaved(photos);
     setCurrent(photos);
   };
-  return { saved, current, setCurrent, problems, setProblems, reset };
+  return { saved, current, colors, setCurrent, problems, setProblems, reset };
 }
 
 function usePhotos(productId: string) {
   const loaded = useLoadedPhotos(productId);
   const [announce, setAnnounce] = useState('');
   const [busy, setBusy] = useState(false);
-  const change = (next: string[], message = '') => {
+  const change = (next: PhotoEntry[], message = '') => {
     loaded.setCurrent(next);
     setAnnounce(message);
   };
@@ -48,7 +64,7 @@ function usePhotos(productId: string) {
     loaded.setProblems([]);
     try {
       const url = `catalog/products/${productId}/photos`;
-      loaded.reset((await api<ProductWithPhotos>('PUT', url, { mediaIds: loaded.current })).photos);
+      loaded.reset((await api<ProductWithPhotos>('PUT', url, { photos: loaded.current })).photos);
       setAnnounce('Fotos guardadas');
     } catch (failure) {
       const issues = failure instanceof ApiError ? failure.issues : [];
@@ -82,15 +98,37 @@ function PhotoActions({ item, index, total, state }: RowProps) {
 
 interface RowProps {
   item: MediaItem;
+  entry: PhotoEntry;
   index: number;
   total: number;
   state: PhotosState;
 }
 
-function PhotoRow(props: RowProps) {
-  const { item, index } = props;
+function ColorSelect({ entry, index, state }: { entry: PhotoEntry; index: number; state: PhotosState }) {
+  if (state.colors.length === 0) return null;
+  const options = state.colors.map((color) => ({ value: color, label: color }));
+  const value = colorValue(entry.color, state.colors);
+  const shown = value !== '' && !state.colors.includes(value) ? [...options, { value, label: value }] : options;
+  const change = (next: string) => {
+    const color = next === '' ? null : next;
+    state.change(setColor(state.current, entry.mediaId, color), `Color de la foto ${index + 1}: ${color ?? 'todos'}`);
+  };
   return (
-    <li className="border-line flex items-center gap-3 rounded-xl border p-2">
+    <div role="group" aria-label={`Foto ${index + 1}`}>
+      <SelectField
+        label="Color de la foto"
+        value={value}
+        options={shown}
+        placeholder="Todos los colores"
+        onValueChange={change}
+      />
+    </div>
+  );
+}
+
+function PhotoSummary({ item, index }: { item: MediaItem; index: number }) {
+  return (
+    <>
       <img
         src={variantUrl(item, 'thumb')}
         alt=""
@@ -106,18 +144,33 @@ function PhotoRow(props: RowProps) {
           <span className="text-muted text-sm">Foto {index + 1}</span>
         )}
       </div>
-      <PhotoActions {...props} />
+    </>
+  );
+}
+
+function PhotoRow(props: RowProps) {
+  const { item, index, entry } = props;
+  return (
+    <li className="border-line flex flex-col gap-2 rounded-xl border p-2">
+      <div className="flex items-center gap-3">
+        <PhotoSummary item={item} index={index} />
+        <PhotoActions {...props} />
+      </div>
+      <ColorSelect entry={entry} index={index} state={props.state} />
     </li>
   );
 }
 
 function Chosen({ media, state }: { media: MediaList; state: PhotosState }) {
-  const items = state.current.flatMap((id) => media.items?.find((item) => item.id === id) ?? []);
-  if (items.length === 0) return <p className="text-muted">Este producto todavía no tiene fotos.</p>;
+  const rows = state.current.flatMap((entry) => {
+    const item = media.items?.find((found) => found.id === entry.mediaId);
+    return item ? [{ entry, item }] : [];
+  });
+  if (rows.length === 0) return <p className="text-muted">Este producto todavía no tiene fotos.</p>;
   return (
     <ol className="flex flex-col gap-2" aria-label="Fotos del producto">
-      {items.map((item, index) => (
-        <PhotoRow key={item.id} item={item} index={index} total={items.length} state={state} />
+      {rows.map(({ entry, item }, index) => (
+        <PhotoRow key={item.id} item={item} entry={entry} index={index} total={rows.length} state={state} />
       ))}
     </ol>
   );
@@ -146,7 +199,7 @@ function AddButton({ item, state, full }: { item: MediaItem; state: PhotosState;
 }
 
 function Available({ media, state }: { media: MediaList; state: PhotosState }) {
-  const free = (media.items ?? []).filter((item) => !state.current.includes(item.id));
+  const free = (media.items ?? []).filter((item) => !state.current.some((entry) => entry.mediaId === item.id));
   if (free.length === 0) return null;
   return (
     <div className="flex flex-col gap-2">

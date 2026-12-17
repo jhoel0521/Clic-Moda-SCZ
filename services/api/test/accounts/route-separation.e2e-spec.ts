@@ -34,6 +34,15 @@ function hit(route: RouteInfo, headers: Record<string, string> = {}): request.Te
   return route.method === 'get' || route.method === 'delete' ? req : req.send({});
 }
 
+describe('la ruta de avisos del pedido', () => {
+  it('la ruta de avisos del pedido es pública y no pide sesión de nadie', () => {
+    const live = routes.find((route) => route.template === '/public/orders/:id/live');
+
+    expect(live).toMatchObject({ method: 'get', kind: 'public', optional: false });
+    expect(of('staff').map(label)).not.toContain('GET /public/orders/:id/live');
+  });
+});
+
 describe('la tabla de rutas', () => {
   it('encuentra rutas del personal, de clienta y públicas', () => {
     expect(of('staff').length).toBeGreaterThan(0);

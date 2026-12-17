@@ -2,6 +2,7 @@ import { vi } from 'vitest';
 import {
   catalog,
   type CardProduct,
+  type Photo,
   type CatalogPage,
   type Filters,
   type Product,
@@ -38,6 +39,8 @@ export interface ApiWorld {
   wishlist?: { slugs: string[]; cards: CardProduct[] };
   /** Pedidos de la cuenta, del más nuevo al más viejo; la API los pagina de a 20. */
   accountOrders?: PublicOrder[];
+  /** Qué dice GET /customer/orders/:id/account-link de cada pedido, por id; los ausentes dan `NONE`. */
+  orderLinks?: Record<string, 'MINE' | 'AVAILABLE' | 'NONE'>;
   /** `"<MÉTODO> <ruta>"` → respuesta forzada, que gana sobre lo anterior. `status: 0` = la API no responde. */
   accountReplies?: Record<string, AccountOverride>;
 }
@@ -150,10 +153,28 @@ export const card = (over: Partial<CardProduct> = {}): CardProduct => ({
     card: '/m/a/card-1.webp',
     thumb: '/m/a/thumb-1.webp',
     link: '/m/a/link-1.jpg',
+    color: 'Negro',
   },
   updatedAt: '2026-11-02T00:00:00.000Z',
   ...over,
 });
+
+const DETAIL_PHOTOS: Photo[] = [
+  {
+    alt: 'Frente',
+    card: '/m/a/card-1.webp',
+    thumb: '/m/a/thumb-1.webp',
+    link: '/m/a/link-1.jpg',
+    color: 'Negro',
+  },
+  {
+    alt: 'Lado',
+    card: '/m/b/card-1.webp',
+    thumb: '/m/b/thumb-1.webp',
+    link: '/m/b/link-1.jpg',
+    color: null,
+  },
+];
 
 export const detail = (over: Partial<Product> = {}): Product => ({
   slug: 'bota-andes',
@@ -164,15 +185,7 @@ export const detail = (over: Partial<Product> = {}): Product => ({
   availability: 'in_stock',
   updatedAt: '2026-11-02T00:00:00.000Z',
   description: 'Cuero genuino, suela de goma.',
-  photos: [
-    {
-      alt: 'Frente',
-      card: '/m/a/card-1.webp',
-      thumb: '/m/a/thumb-1.webp',
-      link: '/m/a/link-1.jpg',
-    },
-    { alt: 'Lado', card: '/m/b/card-1.webp', thumb: '/m/b/thumb-1.webp', link: '/m/b/link-1.jpg' },
-  ],
+  photos: DETAIL_PHOTOS,
   variants: [
     { size: '38', color: 'Negro', sku: 'BOT-38-NEG', price: '349.90', availability: 'in_stock' },
     { size: '39', color: 'Negro', sku: 'BOT-39-NEG', price: '349.90', availability: 'low' },
@@ -219,12 +232,15 @@ interface AccountState {
   account: Account | null;
   cart: CartLine[];
   slugs: string[];
+  /** Estado de cada pedido frente a la cuenta; reclamar uno `AVAILABLE` lo deja `MINE`. */
+  links: Record<string, 'MINE' | 'AVAILABLE' | 'NONE'>;
 }
 
 const startState = (world: ApiWorld): AccountState => ({
   account: world.account ?? null,
   cart: [...(world.savedCart ?? [])],
   slugs: [...(world.wishlist?.slugs ?? [])],
+  links: { ...world.orderLinks },
 });
 
 function accountResponse(status: number, body?: unknown, cookies: string[] = []): Response {
@@ -309,6 +325,12 @@ function listOrders({ world, request }: Call): Response {
   });
 }
 
+function claimOrder(call: Call): Response {
+  const orderId = String(bodyOf(call)['orderId']);
+  if (call.state.links[orderId] === 'AVAILABLE') call.state.links[orderId] = 'MINE';
+  return accountResponse(200, { orderId });
+}
+
 const ROUTES: Record<string, Handler> = {
   'POST /customer/auth/signup': signUp,
   'POST /customer/auth/login': signIn,
@@ -329,8 +351,9 @@ const ROUTES: Record<string, Handler> = {
   'PUT /customer/wishlist/:slug': saveSlug,
   'DELETE /customer/wishlist/:slug': removeSlug,
   'GET /customer/orders': listOrders,
-  'POST /customer/orders/claim': (call) =>
-    accountResponse(200, { orderId: bodyOf(call)['orderId'] }),
+  'POST /customer/orders/claim': claimOrder,
+  'GET /customer/orders/:id/account-link': ({ state, slug }) =>
+    accountResponse(200, { link: state.links[slug] ?? 'NONE' }),
 };
 
 const OPEN = /^(GET|POST) \/customer\/auth\//;
@@ -341,6 +364,16 @@ function forced({ method, pathname }: RecordedRequest, world: ApiWorld): Respons
   if (hit.status === 0) throw new Error('API caída');
   const cookies = [hit.setCookie ?? []].flat();
   return accountResponse(hit.status, hit.body, cookies);
+}
+
+// Las rutas con un parámetro en la ruta: la lista de deseos (`:slug`) y el enlace del pedido (`:id`).
+function routeOf(pathname: string): { slug: string; route: string } {
+  if (pathname.startsWith('/customer/wishlist/')) {
+    return { slug: pathname.split('/')[3]!, route: '/customer/wishlist/:slug' };
+  }
+  const link = /^\/customer\/orders\/([^/]+)\/account-link$/.exec(pathname);
+  if (link) return { slug: link[1]!, route: '/customer/orders/:id/account-link' };
+  return { slug: '', route: pathname };
 }
 
 function answerAccount(
@@ -355,8 +388,8 @@ function answerAccount(
   if (pathname === '/public/account-options') {
     return accountResponse(200, { google: world.accountOptions?.google ?? false });
   }
-  const slug = pathname.startsWith('/customer/wishlist/') ? pathname.split('/')[3]! : '';
-  const key = `${method} ${slug ? '/customer/wishlist/:slug' : pathname}`;
+  const { slug, route } = routeOf(pathname);
+  const key = `${method} ${route}`;
   const handler = ROUTES[key];
   if (!handler) return new Response(null, { status: 404 });
   if (!state.account && !OPEN.test(key)) return failure(401, 'UNAUTHENTICATED', 'Sin sesión');

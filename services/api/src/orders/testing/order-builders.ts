@@ -1,5 +1,6 @@
 import { Order, type OrderProps } from '../domain/entities/order.entity.js';
 import { OrderLine } from '../domain/entities/order-line.js';
+import { OrderLinkCode } from '../domain/value-objects/order-link-code.vo.js';
 import type { ReservationSnapshot, SnapshotStatus } from '../domain/reservation-snapshot.js';
 import type {
   LineStatus,
@@ -69,7 +70,7 @@ function baseProps(status: OrderStatus, lines: OrderLine[]): OrderProps {
     expireReason: null,
     attentionReason: null,
     ...NO_DELIVERY_YET,
-    cartCode: null,
+    ...{ cartCode: null, linkCode: OrderLinkCode.generate() },
     createdBy: STAFF_ID,
     lines,
     ...{ createdAt: BASE_TIME, updatedAt: BASE_TIME },

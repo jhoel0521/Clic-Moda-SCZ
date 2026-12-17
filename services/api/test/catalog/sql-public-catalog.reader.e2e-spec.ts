@@ -5,6 +5,7 @@ import { AppModule } from '../../src/app.module.js';
 import { SqlPublicCatalogReader } from '../../src/catalog/infrastructure/persistence/sql-public-catalog.reader.js';
 import {
   publicCatalogReaderContract,
+  type SeedPhotoSpec,
   type SeedProductSpec,
   type SeedVariantSpec,
 } from '../../src/catalog/testing/public-catalog-reader.contract.js';
@@ -62,7 +63,22 @@ async function seedProduct(db: DataSource, spec: SeedProductSpec): Promise<strin
     categoryId,
     spec.categoryActive ?? true,
   ]);
+  await seedPhotos(db, row?.id as string, spec.photos ?? []);
   return row?.id as string;
+}
+
+// Las fotos del producto, en orden, cada una con su color (o sin él).
+async function seedPhotos(
+  db: DataSource,
+  productId: string,
+  photos: SeedPhotoSpec[]
+): Promise<void> {
+  for (const [position, photo] of photos.entries()) {
+    await db.query(
+      'INSERT INTO product_photos (product_id, position, media_id, color) VALUES ($1, $2, $3, $4)',
+      [productId, position, photo.mediaId, photo.color ?? null]
+    );
+  }
 }
 
 // La categoría con ese nombre (la crea si no existe): varios productos pueden compartirla.

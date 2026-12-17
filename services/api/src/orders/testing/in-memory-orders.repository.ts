@@ -11,6 +11,7 @@ import {
 } from '../domain/errors/order.errors.js';
 import type { CreateGuard, OrdersRepository } from '../domain/orders.repository.port.js';
 import type { CartCode } from '../domain/value-objects/cart-code.vo.js';
+import type { OrderLinkCode } from '../domain/value-objects/order-link-code.vo.js';
 import { OPEN_STATUSES } from '../domain/value-objects/order-values.js';
 import { InMemoryOrdersStore } from './in-memory-orders-store.js';
 
@@ -93,6 +94,11 @@ export class InMemoryOrdersRepository implements OrdersRepository {
     const found = [...this.store.orders.values()].find((order) =>
       order.lines.some((line) => line.reservationId === reservationId)
     );
+    return found?.id ?? null;
+  }
+
+  async findIdByLinkCode(code: OrderLinkCode): Promise<string | null> {
+    const found = [...this.store.orders.values()].find((order) => order.linkCode.equals(code));
     return found?.id ?? null;
   }
 

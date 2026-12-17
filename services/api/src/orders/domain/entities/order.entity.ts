@@ -6,6 +6,7 @@ import {
 } from '../events/order-events.js';
 import type { CartCode } from '../value-objects/cart-code.vo.js';
 import type { DeliveryAddress } from '../value-objects/delivery-address.vo.js';
+import type { OrderLinkCode } from '../value-objects/order-link-code.vo.js';
 import type {
   AttentionReason,
   DeliveryMode,
@@ -65,6 +66,8 @@ export interface OrderProps {
   // Dato personal: solo con la modalidad DELIVERY y solo para el personal.
   deliveryAddress: string | null;
   cartCode: CartCode | null;
+  // Va en la dirección del pedido y nunca cambia (D8).
+  linkCode: OrderLinkCode;
   createdBy: string | null;
   lines: OrderLine[];
   createdAt: Date;
@@ -83,6 +86,8 @@ export interface PlaceOrderInput {
   ref: Ref | null;
   recipientName: string | null;
   cartCode: CartCode | null;
+  // Ya generado por quien llama, como los ids.
+  linkCode: OrderLinkCode;
   createdBy: string | null;
   lines: NewOrderLine[];
 }
@@ -414,6 +419,10 @@ export class Order {
 
   get cartCode(): CartCode | null {
     return this.props.cartCode;
+  }
+
+  get linkCode(): OrderLinkCode {
+    return this.props.linkCode;
   }
 
   get createdBy(): string | null {

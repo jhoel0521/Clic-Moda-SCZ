@@ -3,12 +3,14 @@ import type { PublicOrder } from '../lib/orders';
 import { RULES, SANDALIA, cartAfter, get, line, post, type Sent } from '../test/cart-harness';
 import { withWhatsapp, type ApiWorld } from '../test/api-stub';
 import { cookieNamed } from '../test/cookies';
+import { readRecent } from '../lib/recent-orders';
 
 afterEach(() => vi.unstubAllGlobals());
 
 const order = (status: PublicOrder['status'] = 'RESERVED'): PublicOrder => ({
   id: '3f6c0a52-0000-4000-8000-000000000012',
   code: 'A-0012',
+  linkCode: '7K3M9QX2AB',
   status,
   deliveryMode: 'PICKUP',
   totalCents: 28000,
@@ -39,6 +41,8 @@ const confirm = (
     },
     locals
   );
+const recentAfter = ({ cookies }: Sent): string[] =>
+  readRecent(cookieNamed(cookies, 'ultimo_pedido')?.value, Date.now());
 const placed = ({ api }: Sent) => api.filter((request) => request.pathname === '/public/orders');
 
 function confirmCases(): void {
@@ -76,12 +80,13 @@ function formCases(): void {
 }
 
 function outcomeCases(): void {
-  it('SK Reserved order: 303 al pedido, ultimo_pedido y carrito vacío', async () => {
+  it('SK Reserved order: 303 al código de enlace, ultimo_pedido y carrito vacío', async () => {
     const sent = await confirm('RESERVED');
     expect(sent.response.status).toBe(303);
-    expect(sent.response.headers.get('location')).toBe(`/pedido/${order().id}`);
+    expect(sent.response.headers.get('location')).toBe('/pedido/7K3M9QX2AB');
     const last = cookieNamed(sent.cookies, 'ultimo_pedido');
-    expect(last?.value).toBe(order().id);
+    expect(readRecent(last?.value, Date.now())).toEqual([order().id]);
+    expect(last?.flags.join(' ')).toContain('Max-Age=2592000');
     expect(last?.flags.join(' ')).toMatch(/HttpOnly/i);
     expect(cartAfter(sent)).toEqual([]);
   });
@@ -90,15 +95,24 @@ function outcomeCases(): void {
     const sent = await confirm('RESERVING');
     expect(sent.response.status).toBe(303);
     expect(cartAfter(sent)).toEqual([]);
-    expect(cookieNamed(sent.cookies, 'ultimo_pedido')?.value).toBe(order().id);
+    expect(recentAfter(sent)).toEqual([order().id]);
   });
 
   it('SK Order without stock: REJECTED lleva al pedido y conserva el carrito', async () => {
     const sent = await confirm('REJECTED');
     expect(sent.response.status).toBe(303);
-    expect(sent.response.headers.get('location')).toBe(`/pedido/${order().id}`);
-    expect(cookieNamed(sent.cookies, 'ultimo_pedido')?.value).toBe(order().id);
+    expect(sent.response.headers.get('location')).toBe('/pedido/7K3M9QX2AB');
+    expect(recentAfter(sent)).toEqual([order().id]);
     expect(cookieNamed(sent.cookies, 'carrito')).toBeUndefined();
+  });
+}
+
+function secondOrderCases(): void {
+  it('SK Second order from the same browser: la cookie recuerda los dos, primero el nuevo', async () => {
+    const before = '9a8b7c6d-0000-4000-8000-000000000001';
+    const world = { ...WORLD, placeOrder: { status: 201, body: order() } };
+    const sent = await post(FORM, [line()], world, {}, { ultimo_pedido: before });
+    expect(recentAfter(sent)).toEqual([order().id, before]);
   });
 }
 
@@ -125,6 +139,7 @@ function ipCases(): void {
 describe('confirmar', confirmCases);
 describe('el formulario', formCases);
 describe('resultado del pedido', outcomeCases);
+describe('segundo pedido', secondOrderCases);
 describe('IP de la clienta', ipCases);
 
 const fail = (placeOrder: ApiWorld['placeOrder'], world: ApiWorld = {}) =>

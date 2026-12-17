@@ -8,6 +8,8 @@ export interface Photo {
   card: string;
   thumb: string;
   link: string;
+  /** El color de la foto tal como está en las variantes; null si vale para todos. */
+  color: string | null;
 }
 
 export interface CardProduct {

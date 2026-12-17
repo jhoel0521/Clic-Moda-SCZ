@@ -19,6 +19,8 @@ export interface PublicOrderLine {
 export interface PublicOrder {
   id: string;
   code: string;
+  // El código del enlace corto (`/pedido/<linkCode>`): no se puede adivinar.
+  linkCode: string;
   status: OrderStatus;
   deliveryMode: 'DELIVERY' | 'PICKUP';
   // Opcional para leer una API anterior; ausente = por preparar.

@@ -1,6 +1,19 @@
 import { Public, CurrentUser } from '@nestjs/authentication';
-import { Body, Controller, Get, Headers, Param, Post, Res, UseGuards } from '@nestjs/common';
-import type { Response } from 'express';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  Param,
+  Post,
+  Req,
+  Res,
+  Sse,
+  UseGuards,
+  type MessageEvent,
+} from '@nestjs/common';
+import type { Request, Response } from 'express';
+import type { Observable } from 'rxjs';
 import type { PublicOrderResult } from '../../application/dtos/public-order.dtos.js';
 import { GetPublicOrderUseCase } from '../../application/use-cases/get-public-order.use-case.js';
 import { PlaceWebOrderUseCase } from '../../application/use-cases/place-web-order.use-case.js';
@@ -8,6 +21,7 @@ import {
   CustomerRoute,
   type CustomerPrincipal,
 } from '../../../shared/infrastructure/auth/customer-session.js';
+import { LiveOrderGuard, liveStreamOf } from './live-order.guard.js';
 import { createStatusCode } from './orders.dto.js';
 import { PublicOrderReadThrottlerGuard } from './public-order-read-throttler.guard.js';
 import { WebOrderThrottlerGuard } from './web-order-throttler.guard.js';
@@ -55,5 +69,14 @@ export class PublicOrdersController {
   ): Promise<PublicOrderResult> {
     res.setHeader('Cache-Control', 'no-store');
     return this.getPublicOrder.execute({ orderId: id });
+  }
+
+  // Los avisos de un pedido web, por su id o su código de enlace (D4, D5). La búsqueda, el 404 y el 503 los
+  // resuelve `LiveOrderGuard` antes de las cabeceras; aquí solo se devuelve el flujo que dejó.
+  @Public()
+  @UseGuards(PublicOrderReadThrottlerGuard, LiveOrderGuard)
+  @Sse(':id/live')
+  live(@Req() request: Request): Observable<MessageEvent> {
+    return liveStreamOf(request);
   }
 }

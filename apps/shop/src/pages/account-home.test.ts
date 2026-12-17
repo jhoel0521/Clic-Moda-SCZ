@@ -44,7 +44,11 @@ function homeCases(): void {
 
 function signOutCases(): void {
   it('SAP Sign out from the account: logout, cookies borradas y 303 a /', async () => {
-    const cookies = { ...COOKIES, carrito: '[]', ultimo_pedido: 'ped-1' };
+    const cookies = {
+      ...COOKIES,
+      carrito: '[]',
+      ultimo_pedido: '3f6c0a52-0000-4000-8000-000000000012',
+    };
     const seen = await open(Salir, '/cuenta/salir', { method: 'POST', cookies });
     expect(callsTo(seen.api, 'POST', '/customer/auth/logout')).toHaveLength(1);
     for (const name of ['cuenta', 'carrito', 'ultimo_pedido']) {

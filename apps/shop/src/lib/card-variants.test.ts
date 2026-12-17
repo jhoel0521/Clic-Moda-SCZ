@@ -86,3 +86,36 @@ describe('variantPath', () => {
     expect(variantPath('sandalia', v('36', null, '305'))).toBe('/p/sandalia?talla=36');
   });
 });
+
+describe('cardView: escenarios de la tarjeta', () => {
+  const red = [v('36', 'Rojo', '305'), v('37', 'Rojo', '350'), v('36', 'Negro', '305')];
+
+  it('SCP Card content: la más barata, su resumen y su enlace', () => {
+    const view = cardView([v('36', 'Rojo', '305'), v('37', 'Rojo', '350'), v('37', 'Azul', '350')]);
+
+    expect(view?.featured).toMatchObject({ size: '36', color: 'Rojo', price: '305' });
+    expect(view?.summary).toBe('2 colores · Tallas 36, 37');
+    expect(variantPath('sandalia', view!.featured)).toBe('/p/sandalia?talla=36&color=Rojo');
+  });
+
+  it('SCP Sold out sizes and colors: no se cuentan y, con todo agotado, no resume ni elige', () => {
+    const some = cardView([v('36', 'Rojo', '1'), v('37', 'Azul', '1', 'out')]);
+    const all = cardView([v('36', 'Rojo', '1', 'out'), v('37', 'Azul', '1', 'out')]);
+
+    expect(some?.summary).toBe('');
+    expect([all?.soldOut, all?.summary]).toEqual([true, '']);
+  });
+
+  it('SCP Same price in every color: gana el color de la foto', () => {
+    const view = cardView([v('36', 'Negro', '305'), v('36', 'Vino', '305')], 'Vino');
+
+    expect(view?.featured.color).toBe('Vino');
+    expect(cardView(red, 'rojo')?.featured.color).toBe('Rojo');
+  });
+
+  it('SCP Photo color costs more: sigue la más barata aunque la foto sea de otro color', () => {
+    const view = cardView([v('36', 'Vino', '350'), v('36', 'Negro', '305')], 'Vino');
+
+    expect(view?.featured).toMatchObject({ color: 'Negro', price: '305' });
+  });
+});

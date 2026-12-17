@@ -68,8 +68,22 @@ describe('applyPlan', () => {
     assert.deepEqual(calls, [
       ['POST', '/media', 'Bota, foto 1'],
       ['POST', '/media', 'Bota, foto 2'],
-      ['PUT', '/catalog/products/P1/photos', JSON.stringify({ mediaIds: ['m1', 'm2'] })],
+      ['PUT', '/catalog/products/P1/photos', JSON.stringify({ photos: [{ mediaId: 'm1', color: null }, { mediaId: 'm2', color: null }] })],
     ]);
+  });
+
+  it('manda el color de cada foto y null cuando no tiene', async () => {
+    const bodies = [];
+    const fetcher = (url, init) => {
+      if (init.method === 'PUT') bodies.push(JSON.parse(init.body));
+      return Promise.resolve(Response.json(url.endsWith('/media') ? { id: 'm' } : {}));
+    };
+    const item = plan(groupBySlug(['bota-1.jpg', 'bota-2.jpg']), [{ slug: 'bota', id: 'P1', name: 'Bota', photos: [] }])[0];
+    item.files[1].color = 'Beige';
+
+    await applyPlan({ api: 'http://api', fetcher, token: 't' }, item, () => Buffer.from('x'));
+
+    assert.deepEqual(bodies, [{ photos: [{ mediaId: 'm', color: null }, { mediaId: 'm', color: 'Beige' }] }]);
   });
 
   it('si una subida falla no asigna nada', async () => {

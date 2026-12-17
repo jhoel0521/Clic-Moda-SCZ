@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { DataSource } from 'typeorm';
 import { newDataSource, restoreMigrations, undoUntil } from '../inventory/legacy-migrations.js';
 import { truncateAll } from '../support/db.js';
+import { testLinkCode } from './orders-sql.js';
 
 let db: DataSource;
 
@@ -53,7 +54,7 @@ const ORDER_COLUMNS = [
   ...['reject_reason', 'expire_reason', 'attention_reason', 'cart_code', 'created_by'],
   ...['idempotency_key', 'request_hash', 'created_at', 'updated_at', 'account_id'],
   ...['delivery_status', 'prepared_at', 'prepared_by', 'delivered_at', 'delivered_by'],
-  'delivery_address',
+  ...['delivery_address', 'link_code'],
 ];
 const LINE_COLUMNS = [
   ...['order_id', 'line_no', 'variant_id', 'units', 'price_cents', 'sku'],
@@ -83,6 +84,7 @@ async function insertOrder(overrides: Row = {}): Promise<void> {
     status_since: new Date(),
     idempotency_key: randomUUID(),
     request_hash: 'a'.repeat(64),
+    link_code: testLinkCode(),
     ...overrides,
   };
   const names = Object.keys(values).map((column) => `"${column}"`);

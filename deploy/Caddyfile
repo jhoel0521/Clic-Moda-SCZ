@@ -4,7 +4,8 @@
 }
 
 (comun) {
-	encode zstd gzip
+	@comprimible not path_regexp ^/pedido/[^/]+/vivo$
+	encode @comprimible zstd gzip
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		-Server

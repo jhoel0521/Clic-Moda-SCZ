@@ -17,27 +17,49 @@ export class PhotoRef extends UuidValueObject {
   }
 }
 
+// Una foto del producto: la imagen y el color al que pertenece (nulo = vale para todos los colores). El color
+// es el texto de una variante; que sea de este producto lo comprueba `Product.setPhotos`.
+export class ProductPhoto extends ValueObject<{ ref: PhotoRef; color: string | null }> {
+  static of(mediaId: string, color: string | null = null): ProductPhoto {
+    const text = color?.trim() ?? '';
+    return new ProductPhoto({ ref: PhotoRef.of(mediaId), color: text === '' ? null : text });
+  }
+
+  get ref(): PhotoRef {
+    return this.props.ref;
+  }
+
+  get mediaId(): string {
+    return this.props.ref.value;
+  }
+
+  get color(): string | null {
+    return this.props.color;
+  }
+}
+
 // Fotos de un producto: de 0 a 8, sin repetidos y en orden; la primera es la principal.
-export class ProductPhotos extends ValueObject<{ refs: readonly PhotoRef[] }> {
+export class ProductPhotos extends ValueObject<{ refs: readonly ProductPhoto[] }> {
   static empty(): ProductPhotos {
     return new ProductPhotos({ refs: [] });
   }
 
-  static of(refs: readonly PhotoRef[]): ProductPhotos {
+  static of(refs: readonly ProductPhoto[]): ProductPhotos {
     if (refs.length > MAX_PHOTOS) throw new TooManyPhotosError(MAX_PHOTOS);
-    if (new Set(refs.map((ref) => ref.value)).size !== refs.length) throw new DuplicatePhotoError();
+    if (new Set(refs.map((ref) => ref.mediaId)).size !== refs.length)
+      throw new DuplicatePhotoError();
     return new ProductPhotos({ refs: [...refs] });
   }
 
-  get refs(): readonly PhotoRef[] {
+  get refs(): readonly ProductPhoto[] {
     return this.props.refs;
   }
 
   get ids(): string[] {
-    return this.props.refs.map((ref) => ref.value);
+    return this.props.refs.map((ref) => ref.mediaId);
   }
 
-  get main(): PhotoRef | null {
+  get main(): ProductPhoto | null {
     return this.props.refs[0] ?? null;
   }
 }
