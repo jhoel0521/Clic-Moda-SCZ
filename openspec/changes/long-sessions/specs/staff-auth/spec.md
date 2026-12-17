@@ -2,8 +2,8 @@
 
 ## ADDED Requirements
 
-### Requirement: A staff session lasts until someone ends it
-Una sesión del personal SHALL seguir abierta mientras se use, sin un máximo desde que se abrió, y cada uso MUST renovar su plazo. El sistema MUST cerrarla cuando pasan 90 días sin uso, con un margen de hasta 1 hora. Reiniciar o actualizar la API MUST NOT cerrar sesiones.
+### Requirement: A staff session lasts until someone ends it or 90 days without use
+Una sesión del personal SHALL seguir abierta mientras se use, sin un máximo desde que se abrió, y cada uso MUST renovar su plazo. El sistema MUST cerrarla a los 90 días sin uso: puede hacerlo hasta 1 hora antes, nunca después. Reiniciar o actualizar la API MUST NOT cerrar sesiones.
 
 #### Scenario: Used for months
 - **WHEN** una persona usa su sesión al menos una vez cada 80 días durante un año
@@ -36,11 +36,11 @@ Al salir, el sistema SHALL cerrar esa sesión en el servidor de inmediato, y su 
 Una persona del equipo SHALL poder cerrar de una vez todas sus sesiones, incluida la que usa para pedirlo. Las sesiones de otras personas MUST seguir abiertas.
 
 #### Scenario: Lost phone
-- **WHEN** una persona con sesión en dos equipos pide salir de todos desde uno de ellos
+- **WHEN** una persona con sesión en dos dispositivos pide salir de todos desde uno de ellos
 - **THEN** la API responde 401 a las dos sesiones
 
 #### Scenario: Other people unaffected
-- **WHEN** una persona sale de todos sus equipos
+- **WHEN** una persona sale de todos sus dispositivos
 - **THEN** la sesión de otra persona del equipo sigue sirviendo
 
 ### Requirement: Changing the password ends every session
@@ -53,6 +53,17 @@ Al cambiar la contraseña de una persona, el sistema SHALL cerrar todas sus sesi
 #### Scenario: Sign-in at the same time
 - **WHEN** una entrada con la contraseña anterior y el cambio de contraseña ocurren a la vez
 - **THEN** al terminar los dos no queda ninguna sesión abierta con la contraseña anterior
+
+### Requirement: Giving roles back does not reopen old sessions
+Mientras una persona no tenga ningún rol, sus sesiones MUST NOT servir. Al darle roles a quien no tenía ninguno, el sistema SHALL cerrar las sesiones que hubiera antes, de modo que tenga que entrar con su contraseña.
+
+#### Scenario: Roles removed and given back
+- **WHEN** a una persona con la sesión abierta le quitan todos los roles y después le devuelven uno
+- **THEN** la sesión de antes responde 401 en los dos momentos y la persona entra con su contraseña
+
+#### Scenario: One role changed for another
+- **WHEN** a una persona con la sesión abierta le cambian el rol de Despacho por el de Atención
+- **THEN** su sesión sigue abierta con el rol nuevo
 
 ### Requirement: Session keys are never stored in clear text
 El sistema MUST guardar de cada sesión solo una huella de su clave, que no permite reconstruirla. La clave SHALL aparecer únicamente en la respuesta que abre la sesión y MUST NOT aparecer en registros ni en otras respuestas.

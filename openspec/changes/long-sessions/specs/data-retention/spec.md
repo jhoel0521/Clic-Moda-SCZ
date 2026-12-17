@@ -1,5 +1,14 @@
 # Spec Delta
 
+## ADDED Requirements
+
+### Requirement: Using an open session records the last use of the account
+Usar una sesión abierta SHALL anotar en la cuenta la hora de la API como su último uso. Puede guardarla con hasta 1 hora de atraso, MUST NOT atrasarla nunca, y un fallo al guardarla MUST NOT impedir la petición.
+
+#### Scenario: Using an open session
+- **WHEN** una clienta con la sesión abierta hace 3 meses abre su cuenta
+- **THEN** el último uso de su cuenta es la hora de esa visita
+
 ## MODIFIED Requirements
 
 ### Requirement: An idle account is deleted when its term ends
@@ -22,7 +31,7 @@ El sistema SHALL borrar una cuenta de clienta cuyo último uso es de hace más d
 - **THEN** la cuenta sigue igual
 
 ### Requirement: Each sign-in records the last use of the account
-Abrir una sesión de clienta, con contraseña, con Google o con el enlace de contraseña, SHALL anotar en la cuenta, en la misma transacción que la sesión, la hora de la API como su último uso. Usar una sesión abierta MUST renovar esa hora, con un margen de hasta 1 hora, y un fallo al guardarla MUST NOT impedir la petición. Una cuenta que existía antes de este cambio MUST empezar con la hora de la migración.
+Abrir una sesión de clienta, con contraseña, con Google o con el enlace de contraseña, SHALL anotar en la cuenta, en la misma transacción que la sesión, la hora de la API como su último uso. Una cuenta que existía antes de este cambio MUST empezar con la hora de la migración.
 
 #### Scenario: Sign-in updates the last use
 - **WHEN** una clienta entra con su contraseña
@@ -35,10 +44,6 @@ Abrir una sesión de clienta, con contraseña, con Google o con el enlace de con
 #### Scenario: Older code still inserts
 - **WHEN** después de la migración se inserta una cuenta o una clienta sin nombrar las columnas nuevas
 - **THEN** la fila se crea con la hora de la inserción
-
-#### Scenario: Using an open session
-- **WHEN** una clienta con la sesión abierta hace 3 meses abre su cuenta
-- **THEN** su último uso es la hora de esa visita
 
 ### Requirement: The privacy page states the terms
 `/privacidad` SHALL decir, con los números de la ruta de plazos, cuántos días después de cerrarse se borra un pedido que no se pagó con el nombre, el WhatsApp y la dirección de entrega, cuántos días sin usarla borran una cuenta sin pedidos en curso y cuántos días guardan lo borrado las copias de seguridad.

@@ -8,7 +8,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Customer sessions last until sign-out or a year without use
-La sesión SHALL viajar solo en una cookie que el navegador no lee desde JavaScript y seguir abierta mientras se use; MUST vencer cuando pasan 365 días sin uso, con un margen de hasta 1 hora. Al cerrar sesión MUST dejar de valer de inmediato. Una cookie ausente, vencida o desconocida MUST tratarse como sin sesión: una ruta de sesión opcional sigue sin cuenta y una que exige sesión responde 401.
+La sesión SHALL viajar solo en una cookie que el navegador no lee desde JavaScript y seguir abierta mientras se use; MUST vencer a los 365 días sin uso: puede hacerlo hasta 1 hora antes, nunca después. Al cerrar sesión MUST dejar de valer de inmediato. Una cookie ausente, vencida o desconocida MUST tratarse como sin sesión: una ruta de sesión opcional sigue sin cuenta y una que exige sesión responde 401.
 
 #### Scenario: Sign out
 - **WHEN** la clienta cierra sesión
@@ -19,7 +19,7 @@ La sesión SHALL viajar solo en una cookie que el navegador no lee desde JavaScr
 - **THEN** su sesión sigue abierta y nunca se le pide la contraseña
 
 #### Scenario: Expired session
-- **WHEN** pasan más de 365 días y 1 hora desde el último uso de la sesión
+- **WHEN** pasan 365 días desde el último uso de la sesión
 - **THEN** `GET /customer/me` con esa cookie responde 401
 
 #### Scenario: Unknown cookie
@@ -27,7 +27,7 @@ La sesión SHALL viajar solo en una cookie que el navegador no lee desde JavaScr
 - **THEN** responde 401
 
 #### Scenario: Sessions open on deploy day
-- **WHEN** se instala este cambio y una clienta tiene una sesión que aún no venció
+- **WHEN** se instala este cambio, una clienta tiene una sesión que aún no venció y vuelve antes de que su navegador borre la cookie, 30 días después de entrar
 - **THEN** sigue dentro con la misma cookie y el plazo nuevo
 
 #### Scenario: Sessions already expired on deploy day
@@ -48,5 +48,12 @@ Con sesión, `POST /customer/auth/logout/all` SHALL cerrar todas las sesiones de
 - **THEN** recibe 204 y todas sus sesiones se cierran
 
 #### Scenario: Another account
-- **WHEN** una clienta sale de todos sus equipos
+- **WHEN** una clienta sale de todos sus dispositivos
 - **THEN** la sesión de otra clienta sigue abierta
+
+### Requirement: Using a session never blocks a password change
+Usar una sesión abierta y cambiar la contraseña de esa cuenta a la vez, con la clave actual, con un enlace o al entrar con Google, MUST NOT hacer fallar ninguna de las dos. Al terminar el cambio con un enlace, SHALL quedar cerrada toda sesión anterior.
+
+#### Scenario: Session used during a password reset
+- **WHEN** la clienta crea su contraseña nueva con un enlace mientras otro teléfono suyo usa la cuenta
+- **THEN** la contraseña cambia sin error y el otro teléfono queda fuera
