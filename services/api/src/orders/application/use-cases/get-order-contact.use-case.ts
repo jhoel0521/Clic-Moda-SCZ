@@ -7,11 +7,14 @@ import {
   CUSTOMER_DIRECTORY,
   type CustomerDirectoryPort,
 } from '../ports/customer-directory.port.js';
+import { dispatchDataOf } from '../support/dispatch-data.js';
 import { isOrderId } from './reconcile-order.use-case.js';
 
-// El contacto de un pedido (D7 «Resultados sin datos personales»): el teléfono y el nombre de la
-// clienta, del registro de clientas, y el nombre de quien recibe y la dirección de entrega, del pedido. Los demás casos de uso
-// no los devuelven; el controlador del personal los suma a la respuesta.
+// El contacto de un pedido (D7 «Resultados sin datos personales»): el teléfono y el nombre de la clienta,
+// del registro de clientas, y lo que el pedido guarda solo para el personal (quien recibe, su teléfono, la
+// dirección de entrega y la ciudad, la nota, el seguimiento, el problema, el cierre y las devoluciones, sin
+// su `lastKey`). Los demás casos de uso no los devuelven; `DescribeStaffOrderUseCase` los suma a la
+// respuesta.
 @Injectable()
 export class GetOrderContactUseCase implements UseCase<string, OrderContact> {
   constructor(
@@ -28,7 +31,6 @@ export class GetOrderContactUseCase implements UseCase<string, OrderContact> {
     // `orders.customer_id` tiene clave foránea: una clienta ausente es un fallo, no un 404.
     if (!customer) throw new Error(`La clienta ${order.customerId} del pedido no existe`);
     const { phone: customerPhone, name: customerName } = customer;
-    const { recipientName, deliveryAddress } = order;
-    return { customerPhone, customerName, recipientName, deliveryAddress };
+    return { customerPhone, customerName, dispatch: dispatchDataOf(order) };
   }
 }

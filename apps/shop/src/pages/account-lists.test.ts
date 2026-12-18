@@ -48,7 +48,33 @@ function deliveredListCases(): void {
     expect(visibleText(html)).toContain('Entregado');
     expect(visibleText(html)).not.toContain('Pagado');
   });
+}
 
+function returnedListCases(): void {
+  it('SAP Order closed with a return in the list: «Mis pedidos» dice Pedido con devolución', async () => {
+    const accountOrders = [
+      order(14, { code: 'A-0014', status: 'PAID', expiresAt: null, deliveryStatus: 'RETURNED' }),
+    ];
+    const html = await (
+      await open(Pedidos, '/cuenta/pedidos', { world: { account: account(), accountOrders } })
+    ).text();
+    expect(visibleText(html)).toContain('Pedido con devolución');
+    expect(visibleText(html)).not.toContain('Pagado');
+  });
+
+  it('un pedido con un paso que la tienda no conoce se lista como Pagado, sin fallar', async () => {
+    const accountOrders = [
+      order(15, { status: 'PAID', expiresAt: null, deliveryMode: 'DRONE', deliveryStatus: 'SENT' }),
+    ];
+    const seen = await open(Pedidos, '/cuenta/pedidos', {
+      world: { account: account(), accountOrders },
+    });
+    expect(seen.response.status).toBe(200);
+    expect(visibleText(await seen.text())).toContain('Pagado');
+  });
+}
+
+function noOrdersCases(): void {
   it('SAP No orders: dice que todavía no hay pedidos y enlaza al catálogo', async () => {
     const html = await (await open(Pedidos, '/cuenta/pedidos')).text();
     expect(visibleText(html)).toContain('Todavía no tienes pedidos');
@@ -199,6 +225,8 @@ function noticeKeepCases(): void {
 
 describe('mis pedidos', ordersCases);
 describe('mis pedidos: entregado', deliveredListCases);
+describe('mis pedidos: devolución y paso desconocido', returnedListCases);
+describe('mis pedidos: sin pedidos', noOrdersCases);
 describe('fallas de la lista', failCases);
 describe('el aviso conserva el destino', noticeKeepCases);
 describe('páginas de pedidos', pagingCases);

@@ -57,11 +57,11 @@ describe('migración de la entrega del pedido', () => {
     });
   });
 
-  it('la columna del paso solo acepta los tres pasos', async () => {
+  it('la columna del paso solo acepta sus cinco pasos', async () => {
     const id = await seed('PAID', 'PICKUP');
 
     // Con quién y cuándo lo preparó, así solo el valor del paso viola una restricción.
-    const set = `delivery_status = 'SENT', prepared_at = now(), prepared_by = $2`;
+    const set = `delivery_status = 'LOST', prepared_at = now(), prepared_by = $2`;
 
     await expect(update(id, set, randomUUID())).rejects.toThrow('CK_orders_delivery_status');
   });

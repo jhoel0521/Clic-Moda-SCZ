@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { FakeClock } from '../../../shared/testing/fake-clock.js';
 import type { Order } from '../../domain/entities/order.entity.js';
+import type { OrderRefund } from '../../domain/entities/order-refund.js';
 import {
   OrderNotFoundError,
   OrderStatusChangedError,
@@ -16,6 +17,7 @@ import {
   CUSTOMER_ID,
   ORDER_ID,
   orderIn,
+  refundOf,
   resOf,
   snap,
   typesOf,
@@ -139,9 +141,14 @@ function closedCases(): void {
       expect([after.status, after.paymentClaimedBy]).toEqual([status, CONFIRMER]);
       expect(after.attentionReason).toBe('PAYMENT_ON_CLOSED_ORDER');
       expect(typesOf(world.store.published)).toEqual(['order.attention_required']);
+      expect(after.refunds.map((r) => `${r.kind}:${r.status}:${r.amountCents}`)).toEqual([
+        'UNUSED:DUE:10000',
+      ]);
     });
   }
+}
 
+function rejectedSameCallCases(): void {
   it('OL «Confirm an order that the same call rejects»: REJECTED, 409 y el pago anotado', async () => {
     const world = setup();
     seed(world, 'RESERVING', ['REQUESTED']);
@@ -153,6 +160,76 @@ function closedCases(): void {
     expect([after.status, after.paymentClaimedBy]).toEqual(['REJECTED', CONFIRMER]);
     expect(after.attentionReason).toBe('PAYMENT_ON_CLOSED_ORDER');
     expect(typesOf(world.store.published)).toEqual(['order.rejected', 'order.attention_required']);
+  });
+}
+
+// Un pedido cancelado de Bs 280,00 con el pago anotado y su `UNUSED` en el estado dado.
+function cancelledWith(world: World, unused: Partial<OrderRefund>): void {
+  const refund = refundOf({ kind: 'UNUSED', amountCents: 28000, note: null, ...unused });
+  seed(world, 'CANCELLED', [{ status: 'RELEASED', priceCents: 28000 }], {
+    ...{ paid: true, refunds: [refund] },
+  });
+}
+
+const DONE_UNUSED: Partial<OrderRefund> = {
+  ...{
+    status: 'DONE' as const,
+    returnedCents: 28000,
+    method: 'QR' as const,
+    doneAt: BASE_TIME,
+    doneBy: CONFIRMER,
+  },
+  lastKey: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+};
+
+const statuses = (order: Order): string[] =>
+  order.refunds.map(({ kind, status }) => `${kind}:${status}`);
+
+function closedRefundCases(): void {
+  it('OR «Payment of a rejected order»: las dos confirmaciones dan 409 y queda una sola UNUSED DUE', async () => {
+    const world = setup();
+    seed(world, 'REJECTED', [{ status: 'REJECTED', priceCents: 28000 }]);
+    await expectConflict(world);
+    world.clock.advance(1000);
+    await expectConflict(world);
+
+    const after = await stored(world);
+    expect(statuses(after)).toEqual(['UNUSED:DUE']);
+    expect(after.refunds[0]?.amountCents).toBe(28000);
+  });
+
+  it('OR «Payment confirmed again after the refund»: 409, una sola UNUSED DONE y sin motivo', async () => {
+    const world = setup();
+    cancelledWith(world, DONE_UNUSED);
+    await expectConflict(world);
+
+    const after = await stored(world);
+    expect([statuses(after), after.attentionReason]).toEqual([['UNUSED:DONE'], null]);
+  });
+}
+
+function closedVoidCases(): void {
+  it('OR «Payment confirmed after the refund was removed»: 409, sin otra y con PAYMENT_ON_CLOSED_ORDER', async () => {
+    const world = setup();
+    cancelledWith(world, {
+      ...{ status: 'VOID' as const, voidNote: 'No pagó', voidedAt: BASE_TIME, voidedBy: CONFIRMER },
+    });
+    await expectConflict(world);
+
+    const after = await stored(world);
+    expect([statuses(after), after.attentionReason]).toEqual([
+      ['UNUSED:VOID'],
+      'PAYMENT_ON_CLOSED_ORDER',
+    ]);
+  });
+
+  it('OL «Confirm a closed order whose refund is registered»: 409 sin motivo y sin aviso', async () => {
+    const world = setup();
+    cancelledWith(world, DONE_UNUSED);
+    await expectConflict(world);
+
+    expect((await stored(world)).attentionReason).toBeNull();
+    expect(count(world, 'order.attention_required')).toBe(0);
   });
 }
 
@@ -315,6 +392,9 @@ describe('ConfirmPaymentUseCase', () => {
   twiceCases();
   confirmingCases();
   closedCases();
+  rejectedSameCallCases();
+  closedRefundCases();
+  closedVoidCases();
   lateCases();
   capCases();
   readFailureCases();

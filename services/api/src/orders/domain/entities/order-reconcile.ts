@@ -9,6 +9,7 @@ import {
 import type { ReservationSnapshot, SnapshotStatus } from '../reservation-snapshot.js';
 import type {
   AttentionReason,
+  DeliveryLogKind,
   ExpireReason,
   LineStatus,
   OrderRejectReason,
@@ -22,10 +23,20 @@ import {
 } from './order.entity.js';
 import type { OrderLine } from './order-line.js';
 
-// Resultado de una función pura del pedido: el estado nuevo y los eventos que acumula.
+// Una anotación del historial de entrega (D2). `detail` nunca lleva dirección, ciudad ni teléfono.
+export interface DeliveryLogEntry {
+  kind: DeliveryLogKind;
+  detail: string | null;
+  by: string;
+  at: Date;
+}
+
+// Resultado de una función pura del pedido: el estado nuevo, los eventos que acumula y, si algo de la
+// entrega cambió de verdad, sus anotaciones de historial (D2).
 export interface Change {
   props: OrderProps;
   events: PendingEvent[];
+  log?: DeliveryLogEntry[];
 }
 
 export interface ReconcileInput {

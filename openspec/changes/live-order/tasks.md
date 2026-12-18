@@ -206,7 +206,7 @@
   - Comprueba: SCP «Choose another color», «Browsing photos keeps the choice» y «Photo of the filtered color», y SC «Two colors of the same model».
   - Depende de: grupos 3 y 5, y 8.1.
 
-- [ ] 8.4 Correr todo una vez.
+- [x] 8.4 Correr todo una vez.
   - Desde la raíz: `pnpm check:full`. Después, `SITE_URL=https://tienda.example.bo pnpm --dir apps/shop build` y `pnpm --dir apps/shop check:proxy`, que no forman parte de `check:full`. Lo que falle se arregla y se repite solo lo que falló; al final, una corrida completa y un commit.
   - Comprueba: `pnpm check:full` y `check:proxy` terminan con código 0.
   - Depende de: todas las anteriores.

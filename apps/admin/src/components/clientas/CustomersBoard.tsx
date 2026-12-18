@@ -15,20 +15,51 @@ import { api } from '../../lib/client-api';
 import { dayAndTime, money, STATUS_TEXT, type Order } from '../../lib/orders';
 import { formatPhone } from '../../lib/phone';
 import { errorMessage, type Page } from '../../lib/types';
-import OrderDetail from '../pedidos/OrderDetail';
 import { Button } from '../ui/button';
 import { EmptyState } from '../ui/empty';
 import { ErrorBanner } from '../ui/alert';
 import { Field } from '../ui/field';
 
-// Lo escrito pasa a búsqueda 300 ms después de la última tecla y vuelve a la página 1.
-function useSearch() {
-  const [text, setText] = useState('');
-  const [query, setQuery] = useState('');
-  const [page, setPage] = useState(1);
+// Lo que la dirección guarda de «Clientas»: la búsqueda, la página y la ficha abierta (el id de la clienta).
+interface View {
+  q: string;
+  page: number;
+  ficha: string | null;
+}
+
+const MAX_PAGE = 10_000;
+
+function parseView(search: string): View {
+  const params = new URLSearchParams(search);
+  const page = Math.floor(Number(params.get('pagina')));
+  return {
+    q: (params.get('q') ?? '').trim().slice(0, 60),
+    page: Number.isFinite(page) ? Math.min(Math.max(1, page), MAX_PAGE) : 1,
+    ficha: params.get('ficha') || null,
+  };
+}
+
+function viewSearch(view: View): string {
+  const params = new URLSearchParams();
+  if (view.q) params.set('q', view.q);
+  if (view.page > 1) params.set('pagina', String(view.page));
+  if (view.ficha) params.set('ficha', view.ficha);
+  return params.toString();
+}
+
+// Lo escrito pasa a búsqueda 300 ms después de la última tecla y vuelve a la página 1. Si la búsqueda no cambió
+// (el primer disparo, con lo que venía en la dirección), la página se queda donde estaba.
+function useSearch(initial: View) {
+  const [text, setText] = useState(initial.q);
+  const [query, setQuery] = useState(initial.q);
+  const [page, setPage] = useState(initial.page);
+  const last = useRef(initial.q);
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setQuery(text.trim());
+      const next = text.trim();
+      if (next === last.current) return;
+      last.current = next;
+      setQuery(next);
       setPage(1);
     }, SEARCH_WAIT_MS);
     return () => window.clearTimeout(timer);
@@ -37,8 +68,8 @@ function useSearch() {
 }
 
 // La lista se conserva mientras llega la nueva; un fallo se muestra y «Reintentar» pide otra vez.
-function useCustomers() {
-  const search = useSearch();
+function useCustomers(initial: View) {
+  const search = useSearch(initial);
   const [data, setData] = useState<Page<CustomerRow> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -98,20 +129,20 @@ function Pager({ page, data, onPage }: PagerProps) {
   );
 }
 
-function OrderRows({ orders, onOpen }: { orders: Order[]; onOpen: (id: string) => void }) {
+// Cada pedido es un enlace a su página: se abre también en otra pestaña.
+function OrderRows({ orders }: { orders: Order[] }) {
   return (
     <ul className="flex flex-col gap-2">
       {orders.map((order) => (
         <li key={order.id}>
-          <button
-            type="button"
-            onClick={() => onOpen(order.id)}
+          <a
+            href={`/pedidos/${order.id}`}
             className="border-line bg-surface flex min-h-12 w-full flex-col gap-0.5 rounded-xl border p-3 text-left"
           >
             <span className="font-bold">{`${order.code} · ${money(order.totalCents)}`}</span>
             <span className="text-sm">{STATUS_TEXT[order.status]}</span>
             <span className="text-muted text-sm">{dayAndTime(order.createdAt)}</span>
-          </button>
+          </a>
         </li>
       ))}
     </ul>
@@ -141,14 +172,13 @@ interface SectionProps {
   orders: Order[] | null;
   error: string | null;
   onRetry: () => void;
-  onOpen: (id: string) => void;
 }
 
-function OrdersSection({ orders, error, onRetry, onOpen }: SectionProps) {
+function OrdersSection({ orders, error, onRetry }: SectionProps) {
   if (error) return <ErrorRetry message={error} onRetry={onRetry} />;
   if (!orders) return <p className="text-muted">Cargando…</p>;
   if (orders.length === 0) return <p className="text-muted">Esta clienta todavía no tiene pedidos</p>;
-  return <OrderRows orders={orders} onOpen={onOpen} />;
+  return <OrderRows orders={orders} />;
 }
 
 function ErrorRetry({ message, onRetry }: { message: string; onRetry: () => void }) {
@@ -164,7 +194,6 @@ function ErrorRetry({ message, onRetry }: { message: string; onRetry: () => void
 
 function SheetBody({ customer }: { customer: CustomerRow }) {
   const { orders, error, load } = useCustomerOrders(customer.phone);
-  const [orderId, setOrderId] = useState<string | null>(null);
   return (
     <>
       <h1 className="text-xl font-bold break-words">{customerName(customer)}</h1>
@@ -178,15 +207,12 @@ function SheetBody({ customer }: { customer: CustomerRow }) {
         </a>
       )}
       <h2 className="text-lg font-bold">Pedidos</h2>
-      <OrdersSection orders={orders} error={error} onRetry={() => void load()} onOpen={setOrderId} />
-      {orderId && (
-        <OrderDetail id={orderId} canOperate onClose={() => setOrderId(null)} onChanged={() => void load()} />
-      )}
+      <OrdersSection orders={orders} error={error} onRetry={() => void load()} />
     </>
   );
 }
 
-// La ficha de una clienta en una hoja: su WhatsApp, «Ver chat» y sus pedidos con el detalle de pedidos.
+// La ficha de una clienta en una hoja: su WhatsApp, «Ver chat» y sus pedidos, que abren su página.
 function CustomerSheet({ customer, onClose }: { customer: CustomerRow; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -228,10 +254,27 @@ function Results({ list, onOpen }: { list: ReturnType<typeof useCustomers>; onOp
   );
 }
 
+// La búsqueda, la página y la ficha viven en la dirección (`?q=&pagina=&ficha=`) para volver al mismo lugar. Una
+// ficha que no está en la página leída se quita, sin error.
+function useFicha(initial: View, list: ReturnType<typeof useCustomers>) {
+  const [ficha, setFicha] = useState(initial.ficha);
+  const { data, query, page } = list;
+  useEffect(() => {
+    const search = viewSearch({ q: query, page, ficha });
+    window.history.replaceState(null, '', `${window.location.pathname}${search ? `?${search}` : ''}`);
+  }, [query, page, ficha]);
+  useEffect(() => {
+    if (data && ficha && !data.items.some((customer) => customer.id === ficha)) setFicha(null);
+  }, [data, ficha]);
+  const open = data?.items.find((customer) => customer.id === ficha) ?? null;
+  return { open, setFicha };
+}
+
 // Pantalla «Clientas»: buscar por nombre o WhatsApp, abrir una y ver sus pedidos y su chat.
-export default function CustomersBoard() {
-  const list = useCustomers();
-  const [open, setOpen] = useState<CustomerRow | null>(null);
+export default function CustomersBoard({ initialSearch = '' }: { initialSearch?: string }) {
+  const [initial] = useState(() => parseView(initialSearch));
+  const list = useCustomers(initial);
+  const { open, setFicha } = useFicha(initial, list);
   return (
     <div className="flex flex-col gap-4">
       <Field
@@ -241,8 +284,8 @@ export default function CustomersBoard() {
         value={list.text}
         onChange={(e) => list.setText(e.target.value)}
       />
-      <Results list={list} onOpen={setOpen} />
-      {open && <CustomerSheet customer={open} onClose={() => setOpen(null)} />}
+      <Results list={list} onOpen={(customer) => setFicha(customer.id)} />
+      {open && <CustomerSheet customer={open} onClose={() => setFicha(null)} />}
     </div>
   );
 }

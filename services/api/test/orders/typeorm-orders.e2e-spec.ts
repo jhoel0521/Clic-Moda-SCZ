@@ -47,8 +47,12 @@ import {
   ordersCreateContract,
   ordersGuardContract,
   ordersModifyContract,
-  type OrdersWorld,
 } from '../../src/orders/testing/orders-repository.contract.js';
+import {
+  ordersDispatchContract,
+  type HistoryWorld,
+} from '../../src/orders/testing/orders-dispatch-repository.contract.js';
+import { ordersRefundsContract } from '../../src/orders/testing/orders-refunds-repository.contract.js';
 import { insertReservation } from '../inventory/inventory-sql.js';
 import { settleWaiterContract } from '../../src/orders/testing/settle-waiter.contract.js';
 import { FakeClock } from '../../src/shared/testing/fake-clock.js';
@@ -60,6 +64,8 @@ let moduleRef: TestingModule;
 
 const CONSUME = 'UPDATE carts SET consumed_at = $3, order_id = $2 WHERE code = $1';
 const ACCOUNT_OF = 'SELECT account_id FROM orders WHERE id = $1';
+const LOG_OF = `SELECT kind, detail, done_by AS by, done_at AS at FROM order_delivery_log
+  WHERE order_id = $1 ORDER BY id`;
 const EVENTS_OF = 'SELECT type, payload FROM domain_events WHERE aggregate_id = $1 ORDER BY seq';
 
 // Carritos: el consumo lo hace `OrdersRepository.create`; aquí lo imita una sentencia directa.
@@ -77,7 +83,7 @@ function cartsContract(): void {
 }
 
 // El mundo de los contratos de pedidos, con la base vacía.
-async function ordersWorld(): Promise<OrdersWorld> {
+async function ordersWorld(): Promise<HistoryWorld> {
   const db = moduleRef.get(DataSource);
   await truncateAll(db);
   return {
@@ -91,6 +97,7 @@ async function ordersWorld(): Promise<OrdersWorld> {
       return rows[0]?.account_id ?? null;
     },
     eventsOf: (orderId) => db.query(EVENTS_OF, [orderId]),
+    logOf: (orderId) => db.query(LOG_OF, [orderId]),
   };
 }
 
@@ -103,6 +110,8 @@ function ordersCreate(): void {
 // `modify` y las lecturas; incluye dos `modify` a la vez sobre la misma fila.
 function ordersModify(): void {
   ordersModifyContract('TypeORM + Postgres', ordersWorld);
+  ordersDispatchContract('TypeORM + Postgres', ordersWorld);
+  ordersRefundsContract('TypeORM + Postgres', ordersWorld);
 }
 
 // Una categoría y un producto, activos si el producto se publica; devuelve el id del producto.

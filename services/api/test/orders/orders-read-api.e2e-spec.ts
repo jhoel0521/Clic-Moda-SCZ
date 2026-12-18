@@ -8,7 +8,13 @@ import { orderBody, postOrder, unit } from '../support/orders-api.js';
 import { bringOrderTo } from '../support/orders.js';
 import { OrderCode } from '../../src/orders/domain/value-objects/order-code.vo.js';
 import { drainAll, stockedVariant } from '../support/work.js';
-import { insertDescribedVariant, seedAccountOrder } from './orders-sql.js';
+import { at, deskOrder } from '../../src/orders/testing/order-desk.reader.contract.js';
+import {
+  insertDescribedVariant,
+  insertRefund,
+  seedAccountOrder,
+  seedDeskOrder,
+} from './orders-sql.js';
 
 let app: INestApplication<App>;
 let tokens: StaffTokens;
@@ -48,7 +54,9 @@ const contactOf = {
   customerPhone: '+59170000021',
   customerName: 'Ana',
   recipientName: 'Luis',
+  recipientPhone: null,
   deliveryAddress: null,
+  city: null,
 };
 
 async function dispatchReadsPaid(): Promise<void> {
@@ -108,11 +116,13 @@ const TOP_LEVEL = [
   ...['attempt', 'totalCents', 'paymentClaimedAt', 'paymentClaimedBy', 'paidAt', 'rejectReason'],
   ...['expireReason', 'attentionReason', 'createdAt', 'updatedAt', 'lines', 'contact'],
   ...['deliveryStatus', 'preparedAt', 'preparedBy', 'deliveredAt', 'deliveredBy'],
+  ...['sentAt', 'sentBy', 'returnedAt', 'returnedBy', 'returnReason', 'returnedLines', 'pickupAt'],
+  ...['note', 'tracking', 'returnNote', 'problem', 'restock', 'refunds'],
 ];
 const LINE_KEYS = [
   ...['lineNo', 'variantId', 'sku', 'units', 'priceCents', 'status'],
   ...['reservationStatus', 'expiresAt', 'frozenUntil', 'saleFailed', 'salePending'],
-  ...['productName', 'slug', 'size', 'color', 'photo'],
+  ...['productName', 'slug', 'size', 'color', 'photo', 'location', 'outUnits'],
 ];
 
 async function myId(): Promise<string> {
@@ -122,10 +132,13 @@ async function myId(): Promise<string> {
   return me.body.id;
 }
 
-// Un pedido recién reservado: sin paso de entrega, horas ni personas, y sin dirección en la raíz.
+// Un pedido recién reservado: sin paso de entrega, horas, personas, notas ni problema, y sin dirección en la raíz.
 function expectNoDeliveryYet(body: object): void {
   expect(body).toMatchObject({ deliveryStatus: 'PENDING', preparedAt: null, preparedBy: null });
   expect(body).toMatchObject({ deliveredAt: null, deliveredBy: null });
+  expect(body).toMatchObject({ sentAt: null, returnedAt: null, pickupAt: null, returnedLines: [] });
+  expect(body).toMatchObject({ note: null, tracking: null, returnNote: null, problem: null });
+  expect(body).toMatchObject({ restock: [], refunds: [] });
   expect(body).not.toHaveProperty('deliveryAddress');
 }
 
@@ -265,4 +278,53 @@ async function confirmDescribed(): Promise<void> {
 describe('GET /orders/:id: líneas descritas', () => {
   it('OL «Read a described order»: nombre, slug, talla, color y foto', readDescribed);
   it('OL «Confirming returns the described order»: mismo código y líneas', confirmDescribed);
+});
+
+// Un pedido pagado de dos pares: la devolución 1 aparta el segundo par y lo vuelve a la venta; la 2 es un
+// pago de más ya devuelto por QR, con su nota.
+async function orderWithRefunds(): Promise<string> {
+  const pair = (sku: string) => ({
+    ...{
+      sku,
+      productName: `Producto ${sku}`,
+      units: 1,
+      priceCents: 28000,
+      status: 'SOLD' as const,
+    },
+  });
+  const lines = [pair('SAN-37'), pair('BOT-38')];
+  const spec = deskOrder({ status: 'PAID', deliveryMode: 'PICKUP', paidAt: at(0), lines });
+  const { id } = await seedDeskOrder(db(), spec);
+  const pairs = { kind: 'PAIRS' as const, amountCents: 28000, note: null };
+  // Abierta ahora: su par aún no entra, y a los 10 minutos ya sería `FAILED`.
+  await insertRefund(db(), {
+    ...{ orderId: id, no: 1, ...pairs },
+    lines: [{ lineNo: 2, units: 1, restock: true }],
+  });
+  const extra = { status: 'DONE' as const, method: 'QR' as const, doneNote: 'Devuelto por QR' };
+  await insertRefund(db(), { orderId: id, no: 2, ...extra, lastKey: randomUUID() });
+  return id;
+}
+
+async function staffReadsRefunds(): Promise<void> {
+  const id = await orderWithRefunds();
+
+  const res = await get(id, tokens.despacho).expect(200);
+
+  expect(res.body.refunds.map((refund: { no: number }) => refund.no)).toEqual([1, 2]);
+  expect(res.body.refunds[0]).toMatchObject({ kind: 'PAIRS', status: 'DUE', amountCents: 28000 });
+  expect(res.body.refunds[0].lines).toEqual([
+    { lineNo: 2, units: 1, restock: true, state: 'PENDING' },
+  ]);
+  const done = { status: 'DONE', method: 'QR', doneNote: 'Devuelto por QR' };
+  expect(res.body.refunds[1]).toMatchObject(done);
+  expect(res.body.lines.map((line: { outUnits: number }) => line.outUnits)).toEqual([0, 1]);
+  expect(JSON.stringify(res.body)).not.toContain('lastKey');
+}
+
+describe('GET /orders/:id: devoluciones', () => {
+  it(
+    'OR «Staff reads an order with two refunds»: refunds, outUnits y sin lastKey',
+    staffReadsRefunds
+  );
 });

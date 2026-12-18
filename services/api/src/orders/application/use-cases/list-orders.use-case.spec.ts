@@ -1,7 +1,13 @@
 import { FieldValidationError } from '../../../shared/domain/errors/domain.error.js';
+import { FakeClock } from '../../../shared/testing/fake-clock.js';
 import { FakeLineDescriptions } from '../../testing/fake-line-descriptions.js';
 import { InMemoryOrderDeskReader } from '../../testing/in-memory-order-desk.reader.js';
-import { at, deskOrder } from '../../testing/order-desk.reader.contract.js';
+import {
+  at,
+  DESK_BASE,
+  deskOrder,
+  type DeskRefundSpec,
+} from '../../testing/order-desk.reader.contract.js';
 import type { ListOrdersQuery } from '../dtos/desk.dtos.js';
 import type { OrderSettings } from '../ports/order-settings.js';
 import { DescribeOrderLinesUseCase } from './describe-order-lines.use-case.js';
@@ -16,17 +22,19 @@ const SETTINGS: OrderSettings = {
 function setup() {
   const reader = new InMemoryOrderDeskReader();
   const descriptions = new FakeLineDescriptions();
+  const clock = new FakeClock(DESK_BASE);
   const useCase = new ListOrdersUseCase(
     reader,
     new DescribeOrderLinesUseCase(descriptions),
-    SETTINGS
+    SETTINGS,
+    clock
   );
   const spies = {
     list: vi.spyOn(reader, 'list'),
     webHold: vi.spyOn(reader, 'webHold'),
     describe: vi.spyOn(descriptions, 'describe'),
   };
-  return { reader, descriptions, useCase, spies };
+  return { reader, descriptions, clock, useCase, spies };
 }
 type World = ReturnType<typeof setup>;
 
@@ -73,7 +81,7 @@ function validationStepCases(): void {
   it('OD «Unknown step»: 422 en delivery', async () => {
     const world = setup();
 
-    for (const delivery of ['sent', '', 'PENDING', 'constructor']) {
+    for (const delivery of ['sent', 'returned', '', 'PENDING', 'OPEN', 'constructor']) {
       expect(await fieldsOf(world, { delivery })).toEqual(['delivery']);
     }
   });
@@ -103,16 +111,16 @@ function filterCases(): void {
     expect(filters.map((filter) => filter.pageSize)).toEqual([20, 20]);
   });
 
-  it('pending, prepared y delivered llegan al lector como PENDING, PREPARED y DELIVERED', async () => {
+  it('los cinco pasos de la ruta llegan al lector como PENDING, PREPARED, DELIVERED, OPEN y CLOSED', async () => {
     const world = setup();
 
-    for (const delivery of ['pending', 'prepared', 'delivered']) {
+    for (const delivery of ['pending', 'prepared', 'delivered', 'open', 'closed']) {
       await world.useCase.execute(query({ delivery }));
     }
     await world.useCase.execute(query());
 
     const filters = world.spies.list.mock.calls.map(([filter]) => filter.delivery);
-    expect(filters).toEqual(['PENDING', 'PREPARED', 'DELIVERED', null]);
+    expect(filters).toEqual(['PENDING', 'PREPARED', 'DELIVERED', 'OPEN', 'CLOSED', null]);
   });
 
   it('el grupo y la página pedidos llegan al lector', async () => {
@@ -153,7 +161,7 @@ function rowCases(): void {
     expect(item).toMatchObject({ paidAt: null, deliveryStatus: 'PENDING' });
     expect(item?.contact).toEqual({
       ...{ phone: '+59171234567', name: 'Ana', recipientName: null },
-      deliveryAddress: null,
+      ...{ deliveryAddress: null, city: null },
     });
     expect(item?.lines[0]).toMatchObject({ productName: 'Sandalia Mia', size: '37', units: 1 });
   });
@@ -211,7 +219,110 @@ function describeCases(): void {
   });
 }
 
+function deliveredRowCases(): void {
+  it('OD «Row of a delivered order»: las horas de cada paso, la cita y la ciudad', async () => {
+    const world = setup();
+    const [paidAt, deliveredAt] = [at(15), at(30)];
+    const steps = { deliveryStatus: 'DELIVERED' as const, preparedAt: at(20), sentAt: at(25) };
+    const mode = { deliveryMode: 'TERMINAL' as const, deliveryCity: 'Cochabamba' };
+    world.reader.seed(deskOrder({ status: 'PAID', paidAt, deliveredAt, ...steps, ...mode }));
+    await describeSeeded(world);
+
+    const { items } = await world.useCase.execute(query({ delivery: 'closed' }));
+
+    expect(items[0]).toMatchObject({ preparedAt: at(20), sentAt: at(25), deliveredAt: at(30) });
+    expect(items[0]).toMatchObject({ returnedAt: null, pickupAt: null });
+    expect(items[0]?.contact.city).toBe('Cochabamba');
+  });
+}
+
+const due = (amountCents: number, openedAt: Date): DeskRefundSpec => ({
+  ...{ status: 'DUE', amountCents, openedAt },
+});
+
+function refundGroupCases(): void {
+  it('DK «Refund group»: refund es un grupo y llega al lector; la DUE más antigua primero', async () => {
+    const world = setup();
+    const newer = world.reader.seed(deskOrder({ status: 'PAID', refunds: [due(1000, at(60))] }));
+    const older = world.reader.seed(
+      deskOrder({ status: 'CANCELLED', createdAt: at(1), refunds: [due(2000, at(10))] })
+    );
+    await describeSeeded(world);
+
+    const { items, total } = await world.useCase.execute(query({ group: 'refund' }));
+
+    expect(world.spies.list.mock.calls[0]?.[0].group).toBe('refund');
+    expect([items.map((item) => item.id), total]).toEqual([[older.id, newer.id], 2]);
+  });
+}
+
+function refundsDueCases(): void {
+  it('DK «Two refunds in one order»: refundsDue cuenta pedidos, en cualquier grupo', async () => {
+    const world = setup();
+    const refunds = [due(1000, at(0)), due(2000, at(1))];
+    world.reader.seed(deskOrder({ status: 'PAID', refunds }));
+    world.reader.seed(deskOrder({ status: 'PAID', createdAt: at(1), refunds: [due(3000, at(2))] }));
+
+    const { refundsDue } = await world.useCase.execute(query({ group: 'awaiting' }));
+
+    expect(refundsDue).toBe(2);
+  });
+
+  it('DK «Dispatch»: con onlyPaid, refundsDue es null y no se lee', async () => {
+    const world = setup();
+    const spy = vi.spyOn(world.reader, 'refundsDue');
+
+    const { refundsDue } = await world.useCase.execute(query({ onlyPaid: true }));
+
+    expect(refundsDue).toBeNull();
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('DK «Server time»: serverNow es la hora del servidor, para los tres roles', async () => {
+    const world = setup();
+    world.clock.advance(90_000);
+
+    for (const onlyPaid of [false, true]) {
+      const { serverNow } = await world.useCase.execute(query({ onlyPaid }));
+      expect(serverNow).toEqual(new Date(DESK_BASE.getTime() + 90_000));
+    }
+  });
+}
+
+function refundDueCases(): void {
+  it('DK «Row with money due»: 23000 desde la más antigua; sin DUE, null', async () => {
+    const world = setup();
+    const refunds = [due(20000, at(0)), due(3000, at(120))];
+    world.reader.seed(deskOrder({ status: 'PAID', refunds }));
+    const done: DeskRefundSpec = { ...due(5000, at(0)), status: 'DONE' };
+    world.reader.seed(deskOrder({ status: 'PAID', createdAt: at(1), refunds: [done] }));
+    await describeSeeded(world);
+
+    const { items } = await world.useCase.execute(query({ group: 'paid' }));
+
+    expect(items.map((item) => item.refundDue)).toEqual([null, { cents: 23000, since: at(0) }]);
+  });
+
+  it('DK «Row read by Dispatch»: un pedido pagado con una DUE trae refundDue null', async () => {
+    const world = setup();
+    world.reader.seed(deskOrder({ status: 'PAID', refunds: [due(20000, at(0))] }));
+    await describeSeeded(world);
+
+    const { items } = await world.useCase.execute(query({ onlyPaid: true }));
+
+    expect(items).toHaveLength(1);
+    expect(items[0]?.refundDue).toBeNull();
+  });
+}
+
+describe('ListOrdersUseCase: devoluciones', () => {
+  refundGroupCases();
+  refundsDueCases();
+  refundDueCases();
+});
+
 describe('ListOrdersUseCase', () => {
+  deliveredRowCases();
   validationCases();
   validationStepCases();
   filterCases();

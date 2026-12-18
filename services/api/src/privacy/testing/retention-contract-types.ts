@@ -21,6 +21,8 @@ export interface SeedOrder {
   customer?: string;
   // La cuenta a la que pertenece el pedido.
   account?: string;
+  // Cuántas anotaciones del historial de entrega tiene (cada una, un cambio de modalidad).
+  deliveryLog?: number;
 }
 
 export interface SeedConversation {
@@ -35,6 +37,8 @@ export interface SeedAccount {
   lastSignInAt: Date;
   orderStatus?: SeedOrderStatus;
   attention?: string;
+  // Una devolución en ese estado en su pedido, que queda pagado y entregado (order-refunds D6).
+  refund?: 'DUE' | 'DONE';
 }
 
 // Lo que el contrato necesita para sembrar y leer, sea con el fake o con Postgres. Todo id es un uuid.
@@ -52,6 +56,8 @@ export interface RetentionHarness {
   read: {
     orderExists(id: string): Promise<boolean>;
     linesOf(orderId: string): Promise<number>;
+    // Cuántas anotaciones del historial de entrega le quedan al pedido.
+    logOf(orderId: string): Promise<number>;
     stockReservationExists(orderId: string): Promise<boolean>;
     customerExists(id: string): Promise<boolean>;
     addressExists(text: string): Promise<boolean>;

@@ -10,7 +10,7 @@ import {
 import { FALLBACK_SETTINGS, settingsStore, type StoreSettings } from '../lib/settings';
 import { forgetMaps } from '../lib/maps';
 import { rulesStore, type CheckoutRules } from '../lib/checkout-rules';
-import type { PublicOrder } from '../lib/orders';
+import type { PublicOrder, PublicRefund } from '../lib/orders';
 import type { PrivacyTerms } from '../lib/privacy-terms';
 import { optionsStore, type Account } from '../lib/account-api';
 import type { CartLine } from '../lib/cart';
@@ -135,6 +135,14 @@ function reply(value: unknown): Response {
   if (value === null || value === undefined) return new Response(null, { status: 404 });
   return Response.json(value);
 }
+
+// Una devolución como la sirve la API en la vista pública (`refunds` de un pedido). Sin argumentos, una por
+// devolver; con monto y día, una devuelta. El sembrado la pone en `orders[id].refunds` y el resto lo sirve tal cual.
+export const refundOf = (cents: number | null = null, at: string | null = null): PublicRefund => ({
+  status: cents === null ? 'DUE' : 'DONE',
+  cents,
+  at,
+});
 
 export const card = (over: Partial<CardProduct> = {}): CardProduct => ({
   slug: 'bota-andes',

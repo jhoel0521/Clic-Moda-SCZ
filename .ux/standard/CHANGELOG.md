@@ -2,6 +2,20 @@
 
 The version of the standard increases with every change to `.ux/standard/`. Reports record the version they were made against.
 
+## [0.8.0] — 2026-12-17
+- `components.md`: sección nueva «Tablero y página de un registro en el celular» y tres filas en la tabla de piezas: pestañas con columnas deslizables (de a una en el teléfono, las tres desde 1024 px), barra de acción fija abajo con una sola acción principal, y mensaje breve único (`single`, con tono `done` o `warning`), que nunca cambia bajo el dedo.
+- `components.md`: el detalle del pedido sale de la lista de ventanas pendientes de «Página o ventana»: ya es una página (`/pedidos/<id>`). Quedan el detalle del caso y la ficha de la clienta.
+- No cambia colores, marca ni tokens.
+- Requested by: equipo (change `dispatch-board`) · Reason: la pantalla «Despacho» y la página del pedido necesitan estas piezas, y el dueño pidió que se vea bien en el celular y que no haya ventanas para ver información.
+
+## [0.7.0] — 2026-12-17
+- `components.md`: regla nueva «Página o ventana». Ver información va en una página propia; una ventana solo sirve para decidir algo que no se puede deshacer o que mueve dinero, o para una tarea corta. Nombra las tres pantallas que todavía no la cumplen.
+- `components.md`: regla nueva «Armonía primero». Celular primero; los tamaños mínimos son secundarios frente a las proporciones y a los textos en una línea, con un piso de 24 px.
+- `users.md`: primer perfil real, «equipo»: celular casi siempre, 3 iPhone y 2 Android.
+- `config.yaml`: `input: both`, densidad compacta en el panel; `touch-target-platform` y `fitts-spacing` pasan a sugerencia y `oversized-ui` a mayor.
+- ux-kit 0.2.1 (conocimiento y scripts) y modern-web-guidance 1.0.5. No cambia colores, marca ni tokens.
+- Requested by: dueño · Reason: el detalle del pedido en una ventana es incómodo; casi todo el uso es por celular, y los mínimos rígidos daban controles grandes y textos en dos líneas.
+
 ## [0.6.0] — 2026-12-17
 - Glosario de `users.md`: se suma «Dispositivo» (celular o computadora con una sesión abierta), con «equipo» como término que no se debe usar para esto: en el panel «equipo» es el personal. No cambia colores, marca ni tokens.
 - Requested by: equipo (change `long-sessions`, diálogo «¿Salir del panel?» y avisos de la entrada) · Reason: el panel y la tienda ahora hablan de «salir de este dispositivo» y «salir de todos mis dispositivos»; sin glosario cada pantalla podía decirlo distinto.

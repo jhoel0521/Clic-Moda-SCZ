@@ -17,12 +17,54 @@ export const OPEN_STATUSES = ['RESERVING', 'RESERVED', 'CONFIRMING'] as const;
 export const ORDER_SOURCES = ['AGENT', 'STAFF', 'WEB'] as const;
 export type OrderSource = (typeof ORDER_SOURCES)[number];
 
-export const DELIVERY_MODES = ['DELIVERY', 'PICKUP'] as const;
+// `TERMINAL` solo lo pone el equipo en un pedido que ya existe (D1): no se pide al crear.
+export const DELIVERY_MODES = ['DELIVERY', 'PICKUP', 'TERMINAL'] as const;
 export type DeliveryMode = (typeof DELIVERY_MODES)[number];
 
+// Las modalidades que se aceptan al crear un pedido, y lo que valida `order-request.ts` (D1).
+export const REQUEST_MODES = ['DELIVERY', 'PICKUP'] as const;
+export type RequestMode = (typeof REQUEST_MODES)[number];
+
 // El paso de entrega de un pedido, aparte de su estado: solo sale de PENDING con el pedido PAID.
-export const DELIVERY_STATUSES = ['PENDING', 'PREPARED', 'DELIVERED'] as const;
+// `RETURNED` es el cierre con devolución: un paso final, no un estado del pedido (D1).
+export const DELIVERY_STATUSES = ['PENDING', 'PREPARED', 'SENT', 'DELIVERED', 'RETURNED'] as const;
 export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
+
+// Los pasos desde los que se puede volver uno atrás (D1).
+export const STEP_BACK_FROM = ['PREPARED', 'SENT', 'DELIVERED'] as const;
+export type StepBackFrom = (typeof STEP_BACK_FROM)[number];
+
+// Tipos de problema abierto en un pedido por entregar.
+export const PROBLEM_KINDS = ['PAIR_MISSING', 'PAIR_DAMAGED', 'NOT_RECEIVED', 'OTHER'] as const;
+export type ProblemKind = (typeof PROBLEM_KINDS)[number];
+
+// Motivos de cierre con devolución.
+export const RETURN_REASONS = [
+  'PAIR_MISSING',
+  'PAIR_DAMAGED',
+  'NOT_DELIVERED',
+  'CUSTOMER_DECLINED',
+  'OTHER',
+] as const;
+export type ReturnReason = (typeof RETURN_REASONS)[number];
+
+// Las clases de anotación del historial de entrega (D2). El pago no es una: lo lee el lector.
+export const DELIVERY_LOG_KINDS = [
+  'PREPARED',
+  'SENT',
+  'DELIVERED',
+  'STEP_BACK',
+  'DELIVERY_CHANGED',
+  'PROBLEM',
+  'PROBLEM_SOLVED',
+  'RETURNED',
+  // Cada cambio de una devolución (D4): se abre, se registra, se corrige o se quita.
+  'REFUND_DUE',
+  'REFUND_DONE',
+  'REFUND_BACK',
+  'REFUND_VOID',
+] as const;
+export type DeliveryLogKind = (typeof DELIVERY_LOG_KINDS)[number];
 
 // Estado de la reserva de una línea, visto desde el pedido (D6 «Líneas»).
 export const LINE_STATUSES = [

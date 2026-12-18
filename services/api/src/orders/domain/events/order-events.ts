@@ -8,6 +8,8 @@ export const ORDER_CANCELLED = 'order.cancelled';
 export const ORDER_REJECTED = 'order.rejected';
 export const ORDER_EXPIRED = 'order.expired';
 export const ORDER_ATTENTION_REQUIRED = 'order.attention_required';
+export const ORDER_RETURNED = 'order.returned';
+export const ORDER_PAIRS_RETURNED = 'order.pairs_returned';
 
 export type OrderEventType =
   | typeof ORDER_PLACED
@@ -17,7 +19,9 @@ export type OrderEventType =
   | typeof ORDER_CANCELLED
   | typeof ORDER_REJECTED
   | typeof ORDER_EXPIRED
-  | typeof ORDER_ATTENTION_REQUIRED;
+  | typeof ORDER_ATTENTION_REQUIRED
+  | typeof ORDER_RETURNED
+  | typeof ORDER_PAIRS_RETURNED;
 
 // Lo común a todo evento del pedido. A propósito no lleva teléfono ni nombres (D6, eventos del pedido).
 export interface OrderEventFields {
@@ -48,6 +52,19 @@ export type OrderPaymentConfirmedPayload = OrderEventFields & {
 export type OrderReleasePayload = OrderEventFields & { release: ReservationRef[] };
 export type OrderExpiredPayload = OrderReleasePayload & { reason: ExpireReason };
 export type OrderAttentionPayload = OrderEventFields & { reason: AttentionReason };
+
+// Un par que vuelve a la venta al cerrar con devolución: la línea, su variante y las unidades.
+export interface ReturnedLine {
+  lineNo: number;
+  variantId: string;
+  units: number;
+}
+export type OrderReturnedPayload = OrderEventFields & {
+  returnedBy: string;
+  lines: ReturnedLine[];
+};
+// Los pares que vuelven a la venta con una devolución `PAIRS` (D5): su número y quién la abrió.
+export type OrderPairsReturnedPayload = OrderReturnedPayload & { refundNo: number };
 
 // Hecho consumado sobre un pedido; el agregado es el propio pedido.
 abstract class AbstractOrderEvent<Payload extends OrderEventFields> {
@@ -196,6 +213,50 @@ export class OrderAttentionRequired extends AbstractOrderEvent<OrderAttentionPay
   }
 }
 
+// Cierre con devolución (D6). A propósito sin dirección, ciudad, teléfono, notas ni guía: solo quién
+// lo cerró y los pares que vuelven a la venta.
+export class OrderReturned extends AbstractOrderEvent<OrderReturnedPayload> {
+  readonly type = ORDER_RETURNED;
+
+  constructor(
+    fields: OrderEventFields,
+    private readonly returnedBy: string,
+    private readonly lines: readonly ReturnedLine[],
+    occurredAt: Date
+  ) {
+    super(fields, occurredAt);
+  }
+
+  toPayload(): OrderReturnedPayload {
+    const { returnedBy } = this;
+    const lines = this.lines.map((line) => ({ ...line }));
+    return { ...copyFields(this.fields), returnedBy, lines };
+  }
+}
+
+// Pares que vuelven a la venta al abrir una devolución `PAIRS` (D5). Es un evento propio porque
+// `order.returned` significa «el pedido se cerró». Solo quién abrió la devolución y los pares con
+// `restock`: sin notas, medio, motivo ni datos de la clienta.
+export class OrderPairsReturned extends AbstractOrderEvent<OrderPairsReturnedPayload> {
+  readonly type = ORDER_PAIRS_RETURNED;
+
+  constructor(
+    fields: OrderEventFields,
+    private readonly refundNo: number,
+    private readonly returnedBy: string,
+    private readonly lines: readonly ReturnedLine[],
+    occurredAt: Date
+  ) {
+    super(fields, occurredAt);
+  }
+
+  toPayload(): OrderPairsReturnedPayload {
+    const { refundNo, returnedBy } = this;
+    const lines = this.lines.map((line) => ({ ...line }));
+    return { ...copyFields(this.fields), refundNo, returnedBy, lines };
+  }
+}
+
 export type OrderEvent =
   | OrderPlaced
   | OrderReserved
@@ -204,4 +265,6 @@ export type OrderEvent =
   | OrderCancelled
   | OrderRejected
   | OrderExpired
-  | OrderAttentionRequired;
+  | OrderAttentionRequired
+  | OrderReturned
+  | OrderPairsReturned;

@@ -3,6 +3,7 @@ import { FakeClock } from '../../../shared/testing/fake-clock.js';
 import type { Order } from '../../domain/entities/order.entity.js';
 import {
   DeliveryAddressMissingError,
+  DeliveryProblemOpenError,
   OrderNotFoundError,
   OrderTransitionConflictError,
 } from '../../domain/errors/order.errors.js';
@@ -216,12 +217,90 @@ function responseCases(): void {
 
     const result = await advance(world, 'PREPARED');
 
-    expect(result.deliveryAddress).toBe('Calle Sucre 123');
+    expect(result.dispatch.deliveryAddress).toBe('Calle Sucre 123');
     expect(Object.keys(result.order)).not.toContain('deliveryAddress');
   });
 }
 
+const ROAD = { deliveryMode: 'DELIVERY' as const, deliveryAddress: 'Calle Sucre 123' };
+
+function sentCases(): void {
+  it('OD «Handed to Yango»: de PREPARED pasa a SENT con su hora y su persona', async () => {
+    const world = setup();
+    seed(world, 'PAID', { ...ROAD, ...preparedOptions() });
+    world.clock.advance(3_600_000);
+
+    const { order } = await advance(world, 'SENT', { by: OTHER_ID });
+
+    expect(order).toMatchObject({ status: 'PAID', deliveryStatus: 'SENT' });
+    expect([order.sentBy, order.sentAt]).toEqual([OTHER_ID, world.clock.now()]);
+  });
+
+  it('OD «Pickup never leaves»: un recojo PREPARED y uno DELIVERED dan conflicto y nada cambia', async () => {
+    for (const options of [preparedOptions(), deliveredOptions()]) {
+      const world = setup();
+      const before = seed(world, 'PAID', options);
+
+      await expect(advance(world, 'SENT')).rejects.toBeInstanceOf(OrderTransitionConflictError);
+      expect((await stored(world)).snapshot()).toEqual(before.snapshot());
+    }
+  });
+
+  it('OD «Two people at the same time»: las dos reciben 200 y hay una sola entrada', async () => {
+    const world = setup();
+    seed(world, 'PAID', { ...ROAD, ...preparedOptions() });
+
+    await Promise.all([advance(world, 'SENT'), advance(world, 'SENT', { by: OTHER_ID })]);
+
+    expect(world.store.deliveryLog.filter((entry) => entry.kind === 'SENT')).toHaveLength(1);
+  });
+}
+
+function roadCases(): void {
+  it('OD «Home delivery goes through the road»: preparado, salió y entregado a las 10, 11 y 12', async () => {
+    const world = setup();
+    seed(world, 'PAID', ROAD);
+
+    for (const step of ['PREPARED', 'SENT', 'DELIVERED'] as const) {
+      await advance(world, step);
+      world.clock.advance(3_600_000);
+    }
+
+    expect(await stored(world)).toMatchObject({ deliveryStatus: 'DELIVERED' });
+    expect((await stored(world)).sentAt).toEqual(new Date(BASE_TIME.getTime() + 3_600_000));
+  });
+
+  it('OD «Delivered» desde SENT: un domicilio en camino se entrega y entregar dos veces no cambia nada', async () => {
+    const world = setup();
+    const onRoad = { deliveryStatus: 'SENT' as const, sentAt: BASE_TIME, sentBy: OTHER_ID };
+    seed(world, 'PAID', { ...ROAD, ...preparedOptions(), ...onRoad });
+
+    const first = await advance(world, 'DELIVERED');
+    const second = await advance(world, 'DELIVERED', { by: OTHER_ID });
+
+    expect(second.order).toEqual(first.order);
+  });
+}
+
+function problemCases(): void {
+  it('OD «Pair not found»: con un problema abierto avanzar da DeliveryProblemOpenError y el paso sigue', async () => {
+    const world = setup();
+    const problem = {
+      problemKind: 'PAIR_MISSING' as const,
+      problemAt: BASE_TIME,
+      problemBy: OTHER_ID,
+    };
+    seed(world, 'PAID', problem);
+
+    await expect(advance(world, 'PREPARED')).rejects.toBeInstanceOf(DeliveryProblemOpenError);
+    expect((await stored(world)).deliveryStatus).toBe('PENDING');
+  });
+}
+
 describe('AdvanceDeliveryUseCase', () => {
+  sentCases();
+  roadCases();
+  problemCases();
   preparedCases();
   preparedLateCases();
   refusedCases();

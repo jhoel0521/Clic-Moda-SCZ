@@ -29,6 +29,18 @@ async function pressLogoutChoice(page: Page, choice: string): Promise<void> {
   await page.getByRole('button', { name: choice }).click();
 }
 
+// La pantalla abierta pide datos sola (el aviso de casos consulta la API cada pocos segundos) y puede haber ido ya a
+// la entrada; si sigue en «Pedidos», la búsqueda los pide. En los dos casos termina en la entrada.
+async function expectOpenScreenSignsIn(page: Page): Promise<void> {
+  const search = page.getByLabel('Buscar por código, teléfono, nombre o producto');
+  await expect(search.or(page.getByRole('button', { name: 'Entrar' }))).toBeVisible();
+  if (await search.isVisible()) {
+    await search.fill('A-0001');
+    await page.getByRole('button', { name: 'Buscar' }).click();
+  }
+  await expect(page).toHaveURL(/\/login/);
+}
+
 test.afterAll(async () => {
   for (const context of opened) await context.close();
 });
@@ -61,9 +73,7 @@ test('AS «Everywhere succeeds» y «Tab open when the session ends»: salir de 
 
   await expect(second).toHaveURL(/\/login\?aviso=salio-de-todos/);
   await expect(second.getByRole('status')).toHaveText('Cerraste la sesión en todos tus dispositivos.');
-  await firstScreen.getByLabel('Buscar por código, teléfono, nombre o producto').fill('A-0001');
-  await firstScreen.getByRole('button', { name: 'Buscar' }).click();
-  await expect(firstScreen).toHaveURL(/\/login/);
+  await expectOpenScreenSignsIn(firstScreen);
 });
 
 test('AS «Leaving this device» y «Back after signing out»: sale, y «Atrás» no muestra pedidos', async ({

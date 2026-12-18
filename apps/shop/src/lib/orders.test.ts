@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { stubApi } from '../test/api-stub';
+import { refundOf, stubApi } from '../test/api-stub';
 import {
   OrdersUnavailableError,
   getPublicOrder,
@@ -92,5 +92,16 @@ describe('getPublicOrder', () => {
   it('una API caída lanza OrdersUnavailableError', async () => {
     stubApi({ orders: { abc: new Error('caída') } });
     await expect(getPublicOrder('abc', null)).rejects.toBeInstanceOf(OrdersUnavailableError);
+  });
+});
+
+describe('getPublicOrder con devoluciones', () => {
+  it('SK API without refunds: la vista trae `refunds` tal cual y sin ellas no inventa ninguna', async () => {
+    const refunds = [refundOf(28000, '2026-12-17T15:00:00Z'), refundOf()];
+    stubApi({ orders: { abc: { ...ORDER, refunds }, sin: ORDER } });
+    const withRefunds = await getPublicOrder('abc', null);
+    expect(withRefunds?.ok && withRefunds.order.refunds).toEqual(refunds);
+    const without = await getPublicOrder('sin', null);
+    expect(without?.ok && without.order.refunds).toBeUndefined();
   });
 });

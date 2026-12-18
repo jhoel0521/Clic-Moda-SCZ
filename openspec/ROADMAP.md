@@ -61,6 +61,13 @@ Una a la vez. Cada una sale terminada y en uso, y su propuesta se archiva en el 
 - La sesión larga está propuesta en `openspec/changes/long-sessions`: el panel y la tienda dejan la sesión abierta hasta 90 y 365 días sin uso, y se puede cerrar en todos los dispositivos. Falta construirla y archivarla.
 - El dueño quiere avisos por navegador (nuevo pedido, nuevo mensaje). Se proponen con la parte 3. Salir los apaga en ese dispositivo y no llevan nombre ni teléfono.
 
+### Parte 2: almacén y despacho (2026-12-17)
+
+- **Estado:** propuesta en `openspec/changes/dispatch-board`. El código se está escribiendo en la rama local `dev`; todavía no se probó ni se publicó, y el cambio no se archivó.
+- Se publica junto con el cambio de devoluciones, para que un cierre con devolución no quede sin su devolución.
+- Las devoluciones son siempre en dinero, de un pedido entero o de un par: no hay saldo, crédito ni nota a favor (el dueño, 2026-12-17). Van en `openspec/changes/order-refunds`, propuesto y sin archivar. El borrado de datos a pedido va en su propio cambio, aún sin crear.
+- La ficha de la clienta y el detalle del caso pasan a página con la parte 3.
+
 ### Ideas para más adelante
 
 - Recibir llamadas por la API de WhatsApp. Meta pide un límite diario de al menos 2.000 destinatarios.

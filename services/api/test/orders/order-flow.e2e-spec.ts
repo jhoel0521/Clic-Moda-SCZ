@@ -95,7 +95,7 @@ function cancelCases(): void {
     const [reservationId] = await reservationsOf(app, orderId);
     expect(await reservedOf(variantId)).toBe(1);
 
-    await app.get(CancelOrderUseCase).execute({ orderId });
+    await app.get(CancelOrderUseCase).execute({ orderId, by: randomUUID() });
     await drainAll(app);
 
     expect((await orderRow(orderId)).status).toBe('CANCELLED');
@@ -115,7 +115,7 @@ function cancelQueuedCases(): void {
     const [reservationId] = await reservationsOf(app, orderId);
     expect(await commandOf(reservationId!, 'RESERVE')).toEqual({ status: 'PENDING' });
 
-    await app.get(CancelOrderUseCase).execute({ orderId });
+    await app.get(CancelOrderUseCase).execute({ orderId, by: randomUUID() });
     await drainAll(app);
 
     expect((await orderRow(orderId)).status).toBe('CANCELLED');

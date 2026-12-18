@@ -88,23 +88,28 @@ async function publicNeverHasTheAddress(id: string): Promise<void> {
 
 async function fullDelivery(): Promise<void> {
   const id = await paidHomeOrder();
-  await listsHold(id, { pending: ['ID'], prepared: [], delivered: [] });
+  const advance = (path: string) => call(app, 'post', `/orders/${id}/${path}`, tokens.despacho);
+  await listsHold(id, { pending: ['ID'], prepared: [], open: ['ID'], delivered: [], closed: [] });
 
-  const refused = await call(app, 'post', `/orders/${id}/prepared`, tokens.despacho).expect(409);
+  const refused = await advance('prepared').expect(409);
   expect(refused.body).toMatchObject({ statusCode: 409, error: 'DELIVERY_ADDRESS_MISSING' });
   const body = { deliveryMode: 'DELIVERY', address: ADDRESS };
   await call(app, 'put', `/orders/${id}/delivery`, tokens.despacho, body).expect(200);
-  await call(app, 'post', `/orders/${id}/prepared`, tokens.despacho).expect(200);
-  await listsHold(id, { pending: [], prepared: ['ID'], delivered: [] });
+  await advance('prepared').expect(200);
+  await listsHold(id, { pending: [], prepared: ['ID'], open: ['ID'], delivered: [], closed: [] });
 
-  await call(app, 'post', `/orders/${id}/delivered`, tokens.despacho).expect(200);
-  await listsHold(id, { pending: [], prepared: [], delivered: ['ID'] });
+  await advance('delivered').expect(409);
+  await advance('sent').expect(200);
+  await listsHold(id, { pending: [], prepared: [], open: ['ID'], delivered: [], closed: [] });
+
+  await advance('delivered').expect(200);
+  await listsHold(id, { pending: [], prepared: [], open: [], delivered: ['ID'], closed: ['ID'] });
   await publicNeverHasTheAddress(id);
 }
 
 describe('recorrido de entrega en la API', () => {
   it(
-    'DL «Prepared then delivered» y WC «Delivery step»: de «por preparar» a «entregado»',
+    'DL «Home delivery goes through the road» y WC «Delivery step»: de «por preparar» a «entregado» pasando por «salió»',
     fullDelivery
   );
 });

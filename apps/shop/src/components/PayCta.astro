@@ -15,8 +15,8 @@ const { order, whatsapp, link } = Astro.props;
 const retry = ['EXPIRED', 'REJECTED', 'CANCELLED'].includes(order.status);
 ---
 
-<!-- Solo un pedido apartado se paga; los que terminaron sin pago llevan al catálogo; sin número, la clienta recibe el código y el enlace a Contacto. -->
-<div data-live="pay" class="flex flex-col gap-2">
+<!-- Solo un pedido apartado se paga; los que terminaron sin pago llevan al catálogo; sin número, la clienta recibe el código y el enlace a Contacto. Vacío no ocupa lugar (`empty:hidden`): si no, suma un hueco doble entre «Actualizar estado» y los pares. -->
+<div data-live="pay" class="flex flex-col gap-2 empty:hidden">
   {order.status === 'RESERVED' && whatsapp && (
     <a
       href={whatsappLink(whatsapp, orderMessage(order, link))}

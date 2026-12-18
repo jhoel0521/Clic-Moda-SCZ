@@ -27,7 +27,8 @@ export interface CreatedProduct {
 export async function createProduct(api: APIRequestContext, name: string): Promise<CreatedProduct> {
   const categoryName = `Cat ${name}`;
   const category = await (await api.post('/api/catalog/categories', { data: { name: categoryName } })).json();
-  const variants = [{ size: '38', color: 'Negro', price: '250.00' }];
+  // SKU escrito y único: el generado («BOT-38-NEG», «SAN-38-NEG»…) solo tiene 50 sufijos por nombre.
+  const variants = [{ sku: `E2E-${randomUUID().slice(0, 13)}`, size: '38', color: 'Negro', price: '250.00' }];
   const response = await api.post('/api/catalog/products', { data: { categoryId: category.id, name, variants } });
   const [first] = (await response.json()).variants;
   return { categoryName, sku: first.sku, variantId: first.id };

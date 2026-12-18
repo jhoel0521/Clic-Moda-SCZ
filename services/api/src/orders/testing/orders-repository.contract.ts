@@ -55,7 +55,7 @@ export interface PlaceSpec {
 }
 
 // Un pedido nuevo `RESERVING` de una línea, con ids que la base acepta.
-async function placed(world: OrdersWorld, spec: PlaceSpec): Promise<Order> {
+export async function placed(world: OrdersWorld, spec: PlaceSpec): Promise<Order> {
   const line = {
     ...{ lineNo: 1, variantId: await world.newVariant(), sku: 'SKU-1', priceCents: 35000 },
     ...{ units: spec.units ?? 1, reservationId: randomUUID() },
@@ -70,7 +70,7 @@ async function placed(world: OrdersWorld, spec: PlaceSpec): Promise<Order> {
   );
 }
 
-interface CreateSpec {
+export interface CreateSpec {
   key?: string;
   content?: string;
   pairLimit?: number | null;
@@ -80,7 +80,7 @@ interface CreateSpec {
 }
 
 // `create` con la clave y el contenido dados (el contenido da la huella).
-function createWith(world: OrdersWorld, order: Order, spec: CreateSpec = {}) {
+export function createWith(world: OrdersWorld, order: Order, spec: CreateSpec = {}) {
   const key = spec.key ?? newKey();
   const idempotency = { key, requestHash: hashOf(spec.content ?? key) };
   const guard = {
@@ -248,7 +248,7 @@ const MOVES: Partial<Record<SeedStatus, (order: Order, reservationId: string) =>
   RESERVED: (o, r) => o.reconcile([snap(r, 1, 'ACTIVE')], NOW, NOW, 120),
   PAID: (o, r) => o.reconcile([snap(r, 1, 'SOLD')], NOW, NOW, 120),
   EXPIRED: (o, r) => o.reconcile([snap(r, 1, 'EXPIRED')], NOW, NOW, 120),
-  CANCELLED: (o) => o.cancel([], NOW),
+  CANCELLED: (o) => o.cancel([], STAFF_ID, NOW),
   CONFIRMING: toConfirming,
   REJECTED: (o, r) =>
     o.reconcile([snap(r, 1, 'REJECTED', { rejectReason: 'INSUFFICIENT_STOCK' })], NOW, NOW, 120),
@@ -725,7 +725,7 @@ function modifyFailureCases(make: Factory): void {
     const fails = world.orders.modify(
       order.id,
       (o) => {
-        o.cancel([], NOW);
+        o.cancel([], STAFF_ID, NOW);
         throw new Error('fn falla');
       },
       NOW
@@ -742,7 +742,8 @@ function modifySavedCases(make: Factory): void {
     const world = await make();
     const order = await created(world);
     const useCase = async () => {
-      const done = await world.orders.modify(order.id, (o) => o.cancel([], NOW), NOW);
+      const cancel = (o: Order) => o.cancel([], STAFF_ID, NOW);
+      const done = await world.orders.modify(order.id, cancel, NOW);
       if (done.result === 'DONE') throw new Error('el caso de uso falla después');
     };
 
@@ -763,7 +764,7 @@ function modifyClockCases(make: Factory): void {
     expect(await run(20, (o) => o.reconcile([activeOf(o)], at(20), at(20), 120))).toBe(
       at(10).getTime()
     );
-    expect(await run(30, (o) => o.cancel([], at(30)))).toBe(at(30).getTime());
+    expect(await run(30, (o) => o.cancel([], STAFF_ID, at(30)))).toBe(at(30).getTime());
   });
 }
 
@@ -807,7 +808,7 @@ function readOneCases(make: Factory): void {
     const world = await make();
     const order = await created(world);
     const found = (await world.orders.findById(order.id)) as Order;
-    found.cancel([], NOW);
+    found.cancel([], STAFF_ID, NOW);
 
     expect(found.status).toBe('CANCELLED');
     expect(await statusOf(world, order)).toBe('RESERVING');
@@ -851,7 +852,7 @@ function reconciliationCasesB(make: Factory): void {
     }
     const held = await seeded(world, 'RESERVED', { customerId });
     const read = [snap(reservationOf(held), 1, 'ACTIVE')];
-    await world.orders.modify(held.id, (o) => o.cancel(read, NOW), NOW);
+    await world.orders.modify(held.id, (o) => o.cancel(read, STAFF_ID, NOW), NOW);
     const ids = await world.orders.findForReconciliation(null, 100);
 
     expect(ids).toContain(held.id);
@@ -893,6 +894,12 @@ function readCases(make: Factory): void {
 const ADDRESS = DeliveryAddress.parse('Calle Sucre 123, Equipetrol') as DeliveryAddress;
 const OTHER_ID = '44444444-4444-4444-8444-444444444444';
 
+// Pasa el pedido a domicilio, con su dirección, o a recojo (que la borra aunque llegue una).
+const toHome = (o: Order, now: Date) =>
+  o.setDelivery({ mode: 'DELIVERY', address: ADDRESS }, STAFF_ID, now);
+const toPickup = (o: Order, address: DeliveryAddress | null, now: Date) =>
+  o.setDelivery({ mode: 'PICKUP', address }, STAFF_ID, now);
+
 const NO_DELIVERY = {
   ...{ deliveryStatus: 'PENDING', preparedAt: null, preparedBy: null },
   ...{ deliveredAt: null, deliveredBy: null, deliveryAddress: null },
@@ -931,7 +938,7 @@ function deliveryReadCases(make: Factory): void {
 // Un PAID a domicilio con dirección ya preparado por `STAFF_ID` a las 2 h.
 async function preparedHome(world: OrdersWorld): Promise<Order> {
   const order = await paidOrder(world);
-  await world.orders.modify(order.id, (o) => o.setDelivery('DELIVERY', ADDRESS, at(60)), at(60));
+  await world.orders.modify(order.id, (o) => toHome(o, at(60)), at(60));
   await world.orders.modify(order.id, (o) => o.markPrepared(STAFF_ID, at(120)), at(120));
   return order;
 }
@@ -949,9 +956,10 @@ function deliveryStepCases(make: Factory): void {
     });
   });
 
-  it('y marcado entregado, se lee igual con las dos personas', async () => {
+  it('y marcado salió y entregado, se lee igual con las dos personas', async () => {
     const world = await make();
     const order = await preparedHome(world);
+    await world.orders.modify(order.id, (o) => o.markSent(STAFF_ID, at(150)), at(150));
     await world.orders.modify(order.id, (o) => o.markDelivered(OTHER_ID, at(180)), at(180));
     const found = (await world.orders.findById(order.id)) as Order;
 
@@ -966,7 +974,7 @@ function deliverySaveCases(make: Factory): void {
   it('modify de PICKUP a DELIVERY con dirección se lee igual, también antes del pago', async () => {
     const world = await make();
     const order = await seeded(world, 'RESERVED', { customerId: await world.newCustomer() });
-    await world.orders.modify(order.id, (o) => o.setDelivery('DELIVERY', ADDRESS, NOW), NOW);
+    await world.orders.modify(order.id, (o) => toHome(o, NOW), NOW);
     const found = (await world.orders.findById(order.id)) as Order;
 
     expect([found.status, found.deliveryMode, found.deliveryAddress]).toEqual([
@@ -977,8 +985,8 @@ function deliverySaveCases(make: Factory): void {
   it('modify a PICKUP borra la dirección guardada', async () => {
     const world = await make();
     const order = await paidOrder(world);
-    await world.orders.modify(order.id, (o) => o.setDelivery('DELIVERY', ADDRESS, NOW), NOW);
-    await world.orders.modify(order.id, (o) => o.setDelivery('PICKUP', ADDRESS, NOW), NOW);
+    await world.orders.modify(order.id, (o) => toHome(o, NOW), NOW);
+    await world.orders.modify(order.id, (o) => toPickup(o, ADDRESS, NOW), NOW);
     const found = (await world.orders.findById(order.id)) as Order;
 
     expect([found.deliveryMode, found.deliveryAddress]).toEqual(['PICKUP', null]);
@@ -1008,13 +1016,9 @@ function deliveryPickupRaceCases(make: Factory): void {
   it('preparar y pasar a recojo a la vez nunca deja un paso imposible', async () => {
     const world = await make();
     const order = await paidOrder(world);
-    await world.orders.modify(order.id, (o) => o.setDelivery('DELIVERY', ADDRESS, NOW), NOW);
+    await world.orders.modify(order.id, (o) => toHome(o, NOW), NOW);
     const prepare = world.orders.modify(order.id, (o) => o.markPrepared(STAFF_ID, at(60)), at(60));
-    const pickup = world.orders.modify(
-      order.id,
-      (o) => o.setDelivery('PICKUP', null, at(60)),
-      at(60)
-    );
+    const pickup = world.orders.modify(order.id, (o) => toPickup(o, null, at(60)), at(60));
     await Promise.all([prepare, pickup]);
     const found = (await world.orders.findById(order.id)) as Order;
 

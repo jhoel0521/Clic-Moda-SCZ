@@ -22,6 +22,10 @@ export interface FakeOrder {
   stockReservation: string | null;
   pendingCommand: boolean;
   lines: number;
+  // Las anotaciones de su historial de entrega: se van con el pedido, como la cascada de la base.
+  log: number;
+  // Tiene una devolución `DUE`: dinero por devolver.
+  refundDue: boolean;
 }
 
 export interface FakeCustomer {
@@ -180,7 +184,8 @@ export class InMemoryRetentionRepository implements RetentionRepository {
   }
 
   private idleIds(cutoffs: RetentionCutoffs): string[] {
-    const blocks = (o: FakeOrder): boolean => OPEN.includes(o.status) || o.attention !== null;
+    const blocks = (o: FakeOrder): boolean =>
+      OPEN.includes(o.status) || o.attention !== null || o.refundDue;
     const idle = [...this.book.accounts.entries()].filter(
       ([id, account]) =>
         account.lastSignInAt < cutoffs.accounts &&

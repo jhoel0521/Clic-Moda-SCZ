@@ -34,15 +34,17 @@ export interface NavLink {
   priority?: number; // orden en el menú del teléfono cuando hay «Más»
 }
 
-// Todos los enlaces del panel. Atención y el Gerente ven «Casos», «Pedidos», «Inventario» y «Clientas» en el teléfono.
+// Todos los enlaces del panel. Atención y el Gerente ven «Casos», «Pedidos», «Despacho» e «Inventario» en el teléfono
+// (y «Clientas» dentro de «Más»); Despacho ve sus 5 enlaces sin «Más». «Despacho» va antes que «Pedidos».
 export const NAV_LINKS: NavLink[] = [
   { href: '/', label: 'Inicio', icon: 'home' },
   { href: '/casos', label: 'Casos', icon: 'inbox', permission: 'chats:work', priority: 1 },
+  { href: '/despacho', label: 'Despacho', icon: 'truck', priority: 3 },
   { href: '/pedidos', label: 'Pedidos', icon: 'receipt', priority: 2 },
-  { href: '/productos', label: 'Inventario', icon: 'warehouse', priority: 3 },
-  { href: '/clientas', label: 'Clientas', icon: 'users', permission: 'chats:work', priority: 4 },
-  { href: '/categorias', label: 'Categorías', icon: 'tag', priority: 5 },
-  { href: '/cuentas', label: 'Cuentas', icon: 'key', permission: 'accounts:manage', priority: 6 },
+  { href: '/productos', label: 'Inventario', icon: 'warehouse', priority: 4 },
+  { href: '/clientas', label: 'Clientas', icon: 'users', permission: 'chats:work', priority: 5 },
+  { href: '/categorias', label: 'Categorías', icon: 'tag', priority: 6 },
+  { href: '/cuentas', label: 'Cuentas', icon: 'key', permission: 'accounts:manage', priority: 7 },
   { href: '/agente', label: 'Agente', icon: 'bot', permission: 'texts:edit' },
   { href: '/simulador', label: 'Simulador', icon: 'chat', permission: 'chats:simulate' },
   { href: '/imagenes', label: 'Imágenes', icon: 'image', managerOnly: true },

@@ -1,8 +1,8 @@
-import { useEffect, useRef } from 'react';
-import { openModal } from '../../lib/modal';
+import type { MouseEvent } from 'react';
 import { money } from '../../lib/orders';
 import Icon from '../comunes/Icon';
 import { Button } from '../ui/button';
+import { Dialog } from '../ui/dialog';
 
 interface Props {
   title: string;
@@ -48,16 +48,14 @@ function ErrorLine({ text }: { text?: string | null }) {
   );
 }
 
-// Pregunta antes de una acción que cambia el pedido: muestra el código y el total. <dialog> modal nativo;
-// el foco empieza en «Volver», la opción segura, para que un toque o una tecla de más no confirme.
+// «Volver» cierra el <dialog> de verdad (no solo lo quita), para que el foco regrese a quien lo abrió.
+const closeDialog = (event: MouseEvent<HTMLButtonElement>) => event.currentTarget.closest('dialog')?.close();
+
+// Pregunta antes de una acción que mueve dinero o no se deshace: muestra el código y el total. Va sobre `Dialog`
+// (<dialog> modal nativo); el foco empieza en «Volver», la opción segura, para que un toque o una tecla de más no confirme.
 export default function ConfirmDialog(props: Props) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    openModal(ref.current);
-  }, []);
-  const style = 'bg-surface m-auto w-[min(92vw,26rem)] rounded-3xl p-0 backdrop:bg-black/40';
   return (
-    <dialog ref={ref} onClose={props.onClose} aria-label={props.title} className={style}>
+    <Dialog label={props.title} onClose={props.onClose}>
       <div className="flex flex-col gap-4 p-5">
         <h1 className="text-xl font-bold">{props.title}</h1>
         <Figures code={props.code} totalCents={props.totalCents} message={props.message} />
@@ -65,10 +63,10 @@ export default function ConfirmDialog(props: Props) {
         <Button variant={props.tone ?? 'primary'} block disabled={props.busy || props.locked} onClick={props.onConfirm}>
           {props.busy ? 'Enviando…' : props.confirmLabel}
         </Button>
-        <Button variant="secondary" block data-safe onClick={() => ref.current?.close()}>
+        <Button variant="secondary" block data-safe onClick={closeDialog}>
           Volver
         </Button>
       </div>
-    </dialog>
+    </Dialog>
   );
 }

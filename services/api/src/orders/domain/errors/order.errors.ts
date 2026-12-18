@@ -82,11 +82,37 @@ export class OrderTransitionConflictError extends ConflictError {
   }
 }
 
+// La devolución cambió o el número ya es de otra (D2, D4): quien llama relee el pedido.
+export class OrderRefundConflictError extends ConflictError {
+  readonly code: string = 'ORDER_REFUND_CONFLICT';
+
+  constructor() {
+    super('La devolución ya cambió: vuelve a leer el pedido');
+  }
+}
+
+export class OrderRefundNotFoundError extends NotFoundError {
+  readonly code: string = 'ORDER_REFUND_NOT_FOUND';
+
+  constructor() {
+    super('La devolución no existe');
+  }
+}
+
 export class DeliveryAddressMissingError extends ConflictError {
   readonly code: string = 'DELIVERY_ADDRESS_MISSING';
 
   constructor() {
     super('Falta la dirección de entrega: escríbela antes de marcar el pedido preparado');
+  }
+}
+
+// Avanzar de paso con un problema abierto (409): primero se resuelve o se cierra con devolución.
+export class DeliveryProblemOpenError extends ConflictError {
+  readonly code: string = 'DELIVERY_PROBLEM_OPEN';
+
+  constructor() {
+    super('El pedido tiene un problema abierto: resuélvelo antes de cambiar su paso');
   }
 }
 

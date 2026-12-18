@@ -15,11 +15,12 @@ function orderOf(spec: SeedOrder, customerId: string): FakeOrder {
     ...{ id: randomUUID(), customerId, accountId: spec.account ?? null, status: spec.status },
     ...{ statusSince: spec.statusSince, paid: spec.paid ?? false, claimed: spec.claimed ?? false },
     ...{ attention: spec.attention ?? null, deliveryAddress: spec.deliveryAddress ?? null },
-    ...{ lineStatus: spec.lineReservation ?? 'EXPIRED', lines: 1 },
+    ...{ lineStatus: spec.lineReservation ?? 'EXPIRED', lines: 1, log: spec.deliveryLog ?? 0 },
     ...{
       stockReservation: spec.stockReservation ?? null,
       pendingCommand: spec.pendingCommand ?? false,
     },
+    refundDue: false,
   };
 }
 
@@ -49,7 +50,7 @@ function accountSeeder(repo: InMemoryRetentionRepository, customer: Customer) {
     const customerId = await customer({ seenAt: spec.lastSignInAt });
     const { orderStatus: status, lastSignInAt: statusSince, attention } = spec;
     const order = orderOf({ status, statusSince, attention, account: id }, customerId);
-    repo.orders.set(order.id, order);
+    repo.orders.set(order.id, { ...order, refundDue: spec.refund === 'DUE' });
     return id;
   };
 }
@@ -97,6 +98,7 @@ function readersOf(repo: InMemoryRetentionRepository): RetentionHarness['read'] 
   return {
     orderExists: async (id) => repo.orders.has(id),
     linesOf: async (id) => repo.orders.get(id)?.lines ?? 0,
+    logOf: async (id) => repo.orders.get(id)?.log ?? 0,
     stockReservationExists: async (id) => repo.orders.get(id)?.stockReservation != null,
     customerExists: async (id) => repo.customers.has(id),
     addressExists: async (text) => hasAddress(text),

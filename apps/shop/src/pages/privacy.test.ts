@@ -26,11 +26,11 @@ function contentCases(): void {
       'Tu nombre y tu WhatsApp.',
       'Lo que Google nos entrega',
       'Tus pedidos, tu carrito y tu lista de deseos',
-      'La dirección de entrega de un pedido a domicilio',
+      'Para entregar un pedido: la dirección o la ciudad',
       'Tus chats con la tienda por WhatsApp',
       'Para atender tus pedidos y tu cuenta',
       'Solo el equipo de la tienda',
-      'No vendemos tus datos ni los compartimos con nadie',
+      'No vendemos tus datos.',
     ]) {
       expect(html).toContain(text);
     }
@@ -39,8 +39,25 @@ function contentCases(): void {
   it('SAP Privacy page content: el borrado en 7 días y los pedidos que quedan sin la cuenta', async () => {
     const html = await render();
     expect(html).toContain('Escríbenos por WhatsApp. Borramos tu cuenta en 7 días.');
-    expect(html).toContain('Tus pedidos quedan como registro de venta, sin tu cuenta');
+    expect(html).toContain('Tus pedidos pagados quedan como registro de venta, sin tu cuenta');
     expect(html).toContain('wa.me/59171234567');
+  });
+}
+
+function shippingCases(): void {
+  it('SAP Shipping data in the privacy page: qué se guarda, qué recibe quien lleva el paquete y qué queda', async () => {
+    const text = plain(await render());
+    for (const part of [
+      'Para entregar un pedido: la dirección o la ciudad, el nombre y el teléfono de quien lo recibe, la cita del recojo y notas del equipo.',
+      'Solo los compartimos con quien lleva el paquete, y solo para entregarlo: le damos el nombre, el teléfono y la dirección o la ciudad de quien lo recibe.',
+      'con el nombre y el WhatsApp con que los hiciste y los datos de entrega que guardamos',
+    ]) {
+      expect(text).toContain(part);
+    }
+  });
+
+  it('ninguna frase vieja dice que no se comparte con nadie', async () => {
+    expect(plain(await render())).not.toContain('ni los compartimos con nadie');
   });
 }
 
@@ -93,7 +110,7 @@ function browserOrdersCases(): void {
       'recuerda cada pedido que haces ahí durante 30 días, hasta 20 pedidos',
       'se suman a la cuenta con la que entres o crees en ese navegador',
       '«Cerrar sesión» los olvida',
-      'Quien tiene el enlace de un pedido puede ver qué se pidió y en qué estado está, sin nombre, sin teléfono y sin dirección',
+      'Quien tiene el enlace de un pedido puede ver qué se pidió, en qué estado está y, si se te devolvió dinero, cuánto y cuándo, sin nombre, sin teléfono y sin dirección',
     ]) {
       expect(html).toContain(text);
     }
@@ -125,6 +142,26 @@ function sessionCases(): void {
     const text = termsSection(await render());
     expect(text).toContain('Si no usas tu cuenta en 365 días');
     expect(text).not.toContain('Si no entras a tu cuenta');
+  });
+}
+
+function refundDataCases(): void {
+  it('SAP The privacy page names the refund data: qué se guarda de una devolución y que queda con el pedido', async () => {
+    expect(plain(await render())).toContain(
+      'Si te devolvemos dinero: cuánto, cuándo, por qué medio y una nota del equipo. Queda con el pedido.'
+    );
+  });
+
+  it('SAP The privacy page names the refund data: la cuenta con dinero por devolver no se borra', async () => {
+    expect(termsSection(await render())).toContain(
+      'Si no usas tu cuenta en 365 días y no tienes un pedido en curso ni dinero por devolver, la borramos.'
+    );
+  });
+
+  it('SAP The privacy page names the refund data: el enlace del pedido muestra cuánto y cuándo', async () => {
+    expect(plain(await render())).toContain(
+      'si se te devolvió dinero, cuánto y cuándo, sin nombre, sin teléfono y sin dirección'
+    );
   });
 }
 
@@ -168,9 +205,11 @@ function withoutTermsCases(): void {
 describe('/privacidad', () => {
   contentCases();
   pageCases();
+  shippingCases();
   termsCases();
   browserOrdersCases();
   sessionCases();
   placementCases();
+  refundDataCases();
   withoutTermsCases();
 });

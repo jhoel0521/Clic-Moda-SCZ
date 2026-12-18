@@ -9,14 +9,14 @@ const VALUE_KEYS = ['colors', 'dark', 'radius', 'duration', 'fontFamily', 'space
 const SECTIONS = { radius: ['radius', 'dimension'], duration: ['duration', 'duration'], fontFamily: ['font-family', 'fontFamily'],
   space: ['space', 'dimension'], fontSize: ['font-size', 'dimension'] };
 const ROLES = {
-  bg: ['bg', 'bg-default', 'background', 'background-default'],
+  bg: ['bg', 'bg-default', 'background', 'background-default', 'canvas'],
   surface: ['surface', 'card', 'paper', 'background-paper'],
   text: ['text-primary', 'text', 'text-default', 'foreground'],
   'text-secondary': ['text-secondary'],
   'text-muted': ['text-muted', 'muted-foreground', 'text-tertiary'],
   border: ['border', 'border-default', 'divider'],
-  action: ['action', 'primary', 'brand', 'primary-main', 'primary-600', 'brand-600', 'primary-500', 'brand-500'],
-  'on-action': ['on-action', 'on-primary', 'on-brand', 'primary-foreground', 'brand-foreground', 'primary-contrastText', 'text-inverse'],
+  action: ['action', 'primary', 'brand', 'primary-main', 'primary-600', 'brand-600', 'primary-500', 'brand-500', 'accent'],
+  'on-action': ['on-action', 'on-primary', 'on-brand', 'primary-foreground', 'brand-foreground', 'primary-contrastText', 'text-inverse', 'on-accent', 'accent-foreground'],
   danger: ['danger', 'error', 'destructive', 'error-main'],
   success: ['success', 'success-main'],
   warning: ['warning', 'warning-main'],
@@ -199,6 +199,7 @@ function themeStart(src) {
 export function fromTailwind(file) {
   const src = readFileSync(file, 'utf8');
   const start = themeStart(src);
+  if (start < 0 && (/@theme\b/.test(src) || /\.css$/i.test(file))) return fromCss(file); // Tailwind v4 keeps the theme in CSS
   if (start < 0) throw new Error(`no theme object found in ${file}`);
   const theme = deref(src, parseLiteral(src, start));
   const out = { ...empty(), source: basename(file) };
@@ -340,5 +341,6 @@ export function buildTokens(sources, existing = null) {
 
   const count = VALUE_KEYS.reduce((sum, k) => sum + Object.keys(x[k]).length, 0);
   const missingRoles = hasLight ? Object.keys(ROLES).filter((r) => !light.found.includes(r)) : [];
+  if (missingRoles.length) ext['ux-kit.roles-pending'] = missingRoles; else delete ext['ux-kit.roles-pending'];
   return { tokens: out, report: { count, missingRoles, unresolved: x.unresolved, placeholders, ignored: x.ignored, removedDark: Boolean(existing?.semantic?.dark) && hasColors && !hasDark } };
 }

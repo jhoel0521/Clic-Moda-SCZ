@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, ApiError } from '../../lib/client-api';
+import { clearPlaces } from '../../lib/return-place';
 import { Button } from '../ui/button';
 import { ErrorBanner } from '../ui/alert';
 import { Dialog } from '../ui/dialog';
@@ -23,6 +24,8 @@ function useSignOut() {
     setError(null);
     try {
       const result = await api<{ aviso?: string } | null>('POST', 'logout', { everywhere: choice === 'everywhere' });
+      // Las alturas guardadas de las listas no deben sobrevivir a quien se fue.
+      clearPlaces();
       window.location.assign(result?.aviso ? `/login?aviso=${result.aviso}` : '/login');
     } catch (failure) {
       setError(failureMessage(failure));

@@ -5,8 +5,10 @@ import type { IconName } from '@/lib/icons';
 import Icon from '../comunes/Icon';
 
 // Botón principal de la interfaz. Objetivo táctil de 48 px, texto de 16 px; un solo botón «primary» por región.
+// El tamaño es una variante y no parte de la base: `cn` no deja que una clase anule a otra, así que un botón que
+// pasa su propio `className` de tamaño no puede arrastrar el de `default`.
 export const buttonVariants = cva(
-  'inline-flex min-h-12 select-none items-center justify-center gap-2 rounded-xl px-5 text-base font-semibold transition-[background-color,transform,box-shadow] duration-150 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none aria-busy:cursor-progress',
+  'inline-flex select-none items-center justify-center gap-2 rounded-xl font-semibold transition-[background-color,transform,box-shadow] duration-150 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none aria-busy:cursor-progress',
   {
     variants: {
       variant: {
@@ -16,8 +18,14 @@ export const buttonVariants = cva(
         ghost: 'text-link underline underline-offset-4 hover:bg-tint active:bg-tint',
       },
       block: { true: 'w-full', false: '' },
+      size: {
+        default: 'min-h-12 px-5 text-base',
+        // El de una tarjeta de una lista: se ve de 36 px, la zona de toque llega a 44 y queda encima del enlace
+        // que cubre la tarjeta (`relative z-10`).
+        card: 'relative z-10 min-h-9 px-4 text-sm after:absolute after:inset-x-0 after:-inset-y-1',
+      },
     },
-    defaultVariants: { variant: 'primary', block: false },
+    defaultVariants: { variant: 'primary', block: false, size: 'default' },
   }
 );
 
@@ -28,14 +36,17 @@ type ButtonProps = ComponentProps<'button'> &
     loading?: boolean;
   };
 
-export function Button({ variant, block, icon, loading, className, children, disabled, ...props }: ButtonProps) {
+export function Button({ variant, block, size, icon, loading, className, children, disabled, ...props }: ButtonProps) {
+  // Un botón que espera sin bloquearse (`aria-disabled`) pasa su propio `aria-busy`: no se pisa.
+  const asked = props['aria-busy'] === true || props['aria-busy'] === 'true';
+  const busy = loading || asked || undefined;
   return (
     <button
       type="button"
       {...props}
       disabled={disabled || loading}
-      aria-busy={loading || undefined}
-      className={cn(buttonVariants({ variant, block }), className)}
+      aria-busy={busy}
+      className={cn(buttonVariants({ variant, block, size }), className)}
     >
       {loading ? <Spinner /> : icon && <Icon name={icon} />}
       {children}

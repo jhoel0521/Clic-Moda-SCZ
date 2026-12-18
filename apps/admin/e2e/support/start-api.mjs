@@ -35,6 +35,8 @@ const env = {
   // Las pruebas crean varias cuentas desde la misma IP.
   CUSTOMER_AUTH_LIMIT: '1000',
   CUSTOMER_LOGIN_LIMIT: '1000',
+  // Y muchos pedidos web: con el límite normal (20 cada 10 minutos) la API respondería 429 a mitad de la corrida.
+  WEB_ORDER_LIMIT: '1000',
 };
 
 function run(command, args, options = {}) {

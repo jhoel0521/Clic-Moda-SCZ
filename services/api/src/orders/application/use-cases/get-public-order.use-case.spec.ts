@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { FakeClock } from '../../../shared/testing/fake-clock.js';
+import { Order } from '../../domain/entities/order.entity.js';
 import { OrderNotFoundError } from '../../domain/errors/order.errors.js';
 import type { OrderSource } from '../../domain/value-objects/order-values.js';
 import { FakeCatalogPricing } from '../../testing/fake-catalog-pricing.js';
@@ -10,7 +11,7 @@ import { ImmediateSettleWaiter } from '../../testing/immediate-settle-waiter.js'
 import { InMemoryCartsRepository } from '../../testing/in-memory-carts.repository.js';
 import { InMemoryOrdersRepository } from '../../testing/in-memory-orders.repository.js';
 import { InMemoryOrdersStore } from '../../testing/in-memory-orders-store.js';
-import { STAFF_ID } from '../../testing/order-builders.js';
+import { refundOf, STAFF_ID } from '../../testing/order-builders.js';
 import type { OrderSettings } from '../ports/order-settings.js';
 import { DescribeOrderLinesUseCase } from './describe-order-lines.use-case.js';
 import { GetPublicOrderUseCase } from './get-public-order.use-case.js';
@@ -40,7 +41,7 @@ function setup() {
     describe: vi.spyOn(descriptions, 'describe'),
     modify: vi.spyOn(orders, 'modify'),
   };
-  return { pricing, descriptions, place, useCase, spies };
+  return { store, pricing, descriptions, place, useCase, spies };
 }
 type World = ReturnType<typeof setup>;
 
@@ -127,8 +128,50 @@ function readOnlyCases(): void {
   });
 }
 
+const DONE_AT = new Date('2026-12-17T15:00:00.000Z');
+
+// Las tres devoluciones del escenario: una `DUE`, una `DONE` por QR con nota y una `VOID`.
+const REFUNDS = [
+  refundOf({ no: 1, amountCents: 20000, note: 'Pagó dos veces' }),
+  refundOf({
+    ...{ no: 2, kind: 'RETURN', note: null, status: 'DONE', amountCents: 28000 },
+    ...{ returnedCents: 25000, method: 'QR', doneNote: 'Pagó 250 por la rebaja' },
+    ...{ doneAt: DONE_AT, doneBy: STAFF_ID, lastKey: randomUUID() },
+  }),
+  refundOf({
+    ...{ no: 3, status: 'VOID', voidNote: 'No era de ella', voidedAt: DONE_AT },
+    ...{ voidedBy: STAFF_ID, lastKey: randomUUID() },
+  }),
+];
+
+// Le pone al pedido guardado las devoluciones del escenario.
+function withRefunds(world: World, orderId: string): void {
+  const stored = world.store.orders.get(orderId) as Order;
+  world.store.orders.set(orderId, Order.restore({ ...stored.snapshot(), refunds: REFUNDS }));
+}
+
+function refundCases(): void {
+  it('WC «Refund in the public view»: la DUE y la DONE, sin la VOID, sin motivo, medio, notas ni personas', async () => {
+    const world = setup();
+    const orderId = await placed(world, 'WEB');
+    withRefunds(world, orderId);
+
+    const view = await world.useCase.execute({ orderId });
+
+    expect(view.refunds).toEqual([
+      { status: 'DUE', cents: null, at: null },
+      { status: 'DONE', cents: 25000, at: DONE_AT },
+    ]);
+    const text = JSON.stringify(view);
+    for (const secret of ['RETURN', 'EXTRA', '"QR"', 'Pagó', 'No era de ella', STAFF_ID]) {
+      expect(text).not.toContain(secret);
+    }
+  });
+}
+
 describe('GetPublicOrderUseCase', () => {
   viewCases();
+  refundCases();
   linkCodeCases();
   notPublicCases();
   readOnlyCases();

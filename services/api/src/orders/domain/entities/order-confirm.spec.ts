@@ -8,16 +8,19 @@ import {
   CUSTOMER_ID,
   ORDER_ID,
   PAYMENT_AT,
+  refundOf,
   STAFF_ID,
 } from '../../testing/order-builders.js';
 import { OrderLinkCode } from '../value-objects/order-link-code.vo.js';
 import type { ReservationSnapshot } from '../reservation-snapshot.js';
 import { Order } from './order.entity.js';
+import type { OrderRefund } from './order-refund.js';
 
 const BY = '44444444-4444-4444-8444-444444444444';
 const NOW = at(300);
 const TIMEOUT = 120;
 const newIds = (lineNo: number): string => `new-${lineNo}`;
+const CONFLICT_STEP = { kind: 'CONFLICT' };
 
 const reconcile = (order: Order, snapshots: ReservationSnapshot[], now = NOW) =>
   order.reconcile(snapshots, now, now, TIMEOUT);
@@ -58,8 +61,92 @@ function closedCases(): void {
         ['order.attention_required'],
         'PAYMENT_ON_CLOSED_ORDER',
       ]);
+      expect(order.refunds).toEqual([unusedDue()]);
     }
   );
+}
+
+// La `UNUSED` que abre confirmar el pago de un pedido cerrado: por devolver, Bs 100,00, de quien confirma.
+function unusedDue(): unknown {
+  return expect.objectContaining({
+    kind: 'UNUSED',
+    status: 'DUE',
+    amountCents: 10000,
+    openedBy: BY,
+  });
+}
+
+// Un pedido cerrado de Bs 280,00 con el pago ya anotado y su `UNUSED` en el estado dado.
+function closedWith(status: 'CANCELLED' | 'REJECTED', unused: Partial<OrderRefund>): Order {
+  return orderIn(status, [{ status: 'RELEASED', priceCents: 28000 }], {
+    paid: true,
+    refunds: [refundOf({ kind: 'UNUSED', amountCents: 28000, note: null, ...unused })],
+  });
+}
+
+const DONE_UNUSED: Partial<OrderRefund> = {
+  ...{
+    status: 'DONE' as const,
+    returnedCents: 28000,
+    method: 'QR' as const,
+    doneAt: at(100),
+    doneBy: STAFF_ID,
+  },
+  lastKey: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+};
+
+function closedRefundCases(): void {
+  it('OR «Payment of a rejected order»: dos confirmaciones, las dos CONFLICT y una sola UNUSED DUE', () => {
+    const order = orderIn('REJECTED', [{ status: 'REJECTED', priceCents: 28000 }]);
+
+    expect([confirm(order), confirm(order, [], at(400))]).toEqual([CONFLICT_STEP, CONFLICT_STEP]);
+    expect(
+      order.refunds.map(({ kind, status, amountCents }) => [kind, status, amountCents])
+    ).toEqual([['UNUSED', 'DUE', 28000]]);
+    expect(typesOf(pulled(order))).toEqual(['order.attention_required']);
+  });
+
+  it('OR «Payment confirmed again after the refund»: con la UNUSED DONE, sin otra ni motivo', () => {
+    const order = closedWith('CANCELLED', DONE_UNUSED);
+
+    expect(confirm(order)).toEqual(CONFLICT_STEP);
+    expect(order.refunds.map((refund) => refund.status)).toEqual(['DONE']);
+    expect([order.attentionReason, pulled(order)]).toEqual([null, []]);
+  });
+}
+
+function closedVoidCases(): void {
+  it('OR «Payment confirmed after the refund was removed»: con la UNUSED VOID abre el caso, sin otra', () => {
+    const gone = {
+      status: 'VOID' as const,
+      voidNote: 'No pagó',
+      voidedAt: at(100),
+      voidedBy: STAFF_ID,
+    };
+    const order = closedWith('CANCELLED', gone);
+
+    expect(confirm(order)).toEqual(CONFLICT_STEP);
+    expect(order.refunds.map((refund) => refund.status)).toEqual(['VOID']);
+    expect(order.attentionReason).toBe('PAYMENT_ON_CLOSED_ORDER');
+    expect(typesOf(pulled(order))).toEqual(['order.attention_required']);
+  });
+
+  it('OL «Confirm a closed order whose refund is registered»: CONFLICT, sin motivo ni aviso', () => {
+    const order = closedWith('CANCELLED', DONE_UNUSED);
+
+    expect(confirm(order)).toEqual(CONFLICT_STEP);
+    expect([order.attentionReason, typesOf(pulled(order))]).toEqual([null, []]);
+  });
+}
+
+function closedDueCases(): void {
+  it('con la UNUSED DUE tampoco abre otra ni toca el caso que tiene', () => {
+    const order = closedWith('REJECTED', {});
+    const withCase = Order.restore({ ...order.snapshot(), attentionReason: 'SALE_AFTER_CLOSE' });
+
+    expect(confirm(withCase)).toEqual(CONFLICT_STEP);
+    expect([withCase.refunds.length, withCase.attentionReason]).toEqual([1, 'SALE_AFTER_CLOSE']);
+  });
 }
 
 function reservingCases(): void {
@@ -274,6 +361,9 @@ function updatedAtCases(): void {
 describe('Order.confirmPayment: filas de «Confirmar pago»', () => {
   settledCases();
   closedCases();
+  closedRefundCases();
+  closedVoidCases();
+  closedDueCases();
   reservingCases();
   reservedCases();
   expiredCases();

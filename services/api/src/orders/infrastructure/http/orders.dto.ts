@@ -1,11 +1,9 @@
 import { z } from 'zod';
 import type { OrderStatus } from '../../domain/value-objects/order-values.js';
 import type {
-  DescribedLine,
-  OrderContact,
-  OrderLineResult,
   OrderResult,
   PlaceOrderCommand,
+  StaffOrderView,
 } from '../../application/dtos/order.dtos.js';
 
 // Solo la forma (D11 «400 o 422»): tipos y listas. Toda regla de negocio (E.164, largos, máximos,
@@ -34,12 +32,72 @@ export const listOrdersQuerySchema = z.object({
 });
 export type ListOrdersQueryDto = z.infer<typeof listOrdersQuerySchema>;
 
-// Cambiar la entrega: solo la forma (D4). La modalidad y la dirección las valida el caso de uso con 422.
+// Cambiar la entrega: solo la forma (D5). Cada dato es texto, null o ausente: el controlador lo pasa tal
+// cual, porque ausente no toca el dato y null lo borra. Las reglas las valida el caso de uso con 422.
 export const setDeliverySchema = z.object({
   deliveryMode: z.string().nullish(),
   address: z.string().nullish(),
+  city: z.string().nullish(),
+  recipientName: z.string().nullish(),
+  recipientPhone: z.string().nullish(),
+  pickupAt: z.string().nullish(),
 });
 export type SetDeliveryDto = z.infer<typeof setDeliverySchema>;
+
+// Los cuerpos de las acciones nuevas: solo la forma. Un campo que falta es un 422 en su campo, y lo responde
+// el caso de uso; solo un tipo equivocado es 400 (D5).
+export const stepBackSchema = z.object({ from: z.string().nullish(), at: z.string().nullish() });
+export type StepBackDto = z.infer<typeof stepBackSchema>;
+
+export const problemSchema = z.object({ kind: z.string().nullish(), note: z.string().nullish() });
+export type ProblemDto = z.infer<typeof problemSchema>;
+
+export const returnSchema = z.object({
+  reason: z.string().nullish(),
+  note: z.string().nullish(),
+  restockLines: z.array(z.number()).nullish(),
+});
+export type ReturnDto = z.infer<typeof returnSchema>;
+
+// Los cuerpos de las cuatro rutas de una devolución (order-refunds D4): solo la forma, y todo `nullish`,
+// también dentro de `lines`. Lo que falta, un monto que no es entero o una `key` que no es uuid es un 422
+// en su campo, y lo responde el caso de uso; solo un tipo equivocado es 400.
+const refundLineSchema = z.object({
+  lineNo: z.number().nullish(),
+  units: z.number().nullish(),
+  restock: z.boolean().nullish(),
+});
+
+export const openRefundSchema = z.object({
+  no: z.number().nullish(),
+  kind: z.string().nullish(),
+  lines: z.array(refundLineSchema).nullish(),
+  amountCents: z.number().nullish(),
+  note: z.string().nullish(),
+});
+export type OpenRefundDto = z.infer<typeof openRefundSchema>;
+
+export const settleRefundSchema = z.object({
+  amountCents: z.number().nullish(),
+  method: z.string().nullish(),
+  note: z.string().nullish(),
+  key: z.string().nullish(),
+});
+export type SettleRefundDto = z.infer<typeof settleRefundSchema>;
+
+export const reopenRefundSchema = z.object({ at: z.string().nullish() });
+export type ReopenRefundDto = z.infer<typeof reopenRefundSchema>;
+
+export const voidRefundSchema = z.object({ note: z.string().nullish(), key: z.string().nullish() });
+export type VoidRefundDto = z.infer<typeof voidRefundSchema>;
+
+// `note` y `tracking` son la excepción: sin la clave es 400, para que un cuerpo vacío no borre el texto.
+// Null o un texto vacío sí lo borran.
+export const noteSchema = z.object({ note: z.string().nullable() });
+export type NoteDto = z.infer<typeof noteSchema>;
+
+export const trackingSchema = z.object({ tracking: z.string().nullable() });
+export type TrackingDto = z.infer<typeof trackingSchema>;
 
 // Arma el comando de un pedido del personal (D7 «HTTP»): origen `STAFF` y `createdBy` la persona.
 export function toPlaceOrderCommand(
@@ -57,29 +115,8 @@ export function toPlaceOrderCommand(
   };
 }
 
-// El pedido de las rutas del personal: el resultado del caso de uso con el contacto bajo `contact` y
-// cada línea con su descripción (D11).
-export type OrderResponseDto = Omit<OrderResult, 'lines' | 'linkCode'> & {
-  readonly contact: OrderContact;
-  readonly lines: readonly (OrderLineResult & DescribedLine)[];
-};
-
-export const toOrderResponse = (
-  order: OrderResult,
-  contact: OrderContact,
-  descriptions: ReadonlyMap<string, DescribedLine>
-): OrderResponseDto => {
-  // El código de enlace no sale en las respuestas del personal (D8).
-  const { linkCode: _linkCode, ...rest } = order;
-  return {
-    ...rest,
-    contact,
-    lines: order.lines.map((line) => ({
-      ...line,
-      ...(descriptions.get(line.variantId) as DescribedLine),
-    })),
-  };
-};
+// El pedido de las rutas del personal: lo arma `DescribeStaffOrderUseCase` y no lleva el código de enlace.
+export type OrderResponseDto = StaffOrderView;
 
 const IN_TRANSIT = new Set(['RESERVING', 'CONFIRMING']);
 

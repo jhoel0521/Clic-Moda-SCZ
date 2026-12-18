@@ -16,6 +16,7 @@ import {
   orderIn,
   resOf,
   snap,
+  STAFF_ID,
   typesOf,
   type LineSpec,
   type OrderOptions,
@@ -48,7 +49,7 @@ function seed(world: World, status: OrderStatus, lines: LineSpec[], options: Ord
 }
 
 const stored = async (world: World): Promise<Order> => (await world.orders.findById(ORDER_ID))!;
-const cancelIt = (world: World) => world.cancel.execute({ orderId: ORDER_ID });
+const cancelIt = (world: World, by = STAFF_ID) => world.cancel.execute({ orderId: ORDER_ID, by });
 
 function cancelCases(): void {
   it('OL «Cancel twice»: la segunda vez devuelve el pedido CANCELLED sin cambios', async () => {
@@ -111,7 +112,7 @@ function readFailureCases(): void {
 
   it('OL «Order id that is not a uuid» (cancelar): OrderNotFoundError sin leer reservas', async () => {
     const world = setup();
-    await expect(world.cancel.execute({ orderId: 'abc' })).rejects.toBeInstanceOf(
+    await expect(world.cancel.execute({ orderId: 'abc', by: STAFF_ID })).rejects.toBeInstanceOf(
       OrderNotFoundError
     );
 
@@ -201,7 +202,41 @@ function paidCases(): void {
   });
 }
 
+const LUIS = '44444444-4444-4444-8444-444444444444';
+
+function refundCases(): void {
+  it('OR «Cancelled after a late payment»: queda CANCELLED con una UNUSED DUE a nombre de quien cancela', async () => {
+    const world = setup();
+    const late = { paid: true, attentionReason: 'LATE_PAYMENT_NO_STOCK' as const };
+    seed(world, 'EXPIRED', [{ status: 'EXPIRED', priceCents: 28000 }], late);
+    world.reservations.set(ORDER_ID, [snap(resOf(1), 1, 'EXPIRED')]);
+
+    const result = await cancelIt(world, LUIS);
+
+    expect(result.status).toBe('CANCELLED');
+    expect((await stored(world)).refunds).toEqual([
+      expect.objectContaining({
+        kind: 'UNUSED',
+        status: 'DUE',
+        amountCents: 28000,
+        openedBy: LUIS,
+      }),
+    ]);
+  });
+
+  it('OR «Cancelled without a payment»: un RESERVED sin pago no tiene ninguna devolución', async () => {
+    const world = setup();
+    seed(world, 'RESERVED', ['ACTIVE']);
+    world.reservations.set(ORDER_ID, [snap(resOf(1), 1, 'ACTIVE')]);
+
+    await cancelIt(world, LUIS);
+
+    expect((await stored(world)).refunds).toEqual([]);
+  });
+}
+
 describe('CancelOrderUseCase y GetOrderUseCase', () => {
+  refundCases();
   cancelCases();
   reconcileFirstCases();
   readFailureCases();

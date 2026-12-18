@@ -7,8 +7,12 @@ import {
   ordersCreateContract,
   ordersGuardContract,
   ordersModifyContract,
-  type OrdersWorld,
 } from './orders-repository.contract.js';
+import {
+  ordersDispatchContract,
+  type HistoryWorld,
+} from './orders-dispatch-repository.contract.js';
+import { ordersRefundsContract } from './orders-refunds-repository.contract.js';
 
 function cartsWorld(): CartsWorld {
   const store = new InMemoryOrdersStore();
@@ -18,7 +22,7 @@ function cartsWorld(): CartsWorld {
   };
 }
 
-function ordersWorld(): OrdersWorld {
+function ordersWorld(): HistoryWorld {
   const store = new InMemoryOrdersStore();
   return {
     orders: new InMemoryOrdersRepository(store),
@@ -31,6 +35,10 @@ function ordersWorld(): OrdersWorld {
       store.published
         .filter((event) => event.aggregateId === orderId)
         .map((event) => ({ type: event.type, payload: { ...event.toPayload() } })),
+    logOf: async (orderId) =>
+      store.deliveryLog
+        .filter((entry) => entry.orderId === orderId)
+        .map(({ kind, detail, by, at }) => ({ kind, detail, by, at })),
   };
 }
 
@@ -38,3 +46,5 @@ cartsRepositoryContract('fake en memoria', cartsWorld);
 ordersCreateContract('fake en memoria', ordersWorld);
 ordersGuardContract('fake en memoria', ordersWorld);
 ordersModifyContract('fake en memoria', ordersWorld);
+ordersDispatchContract('fake en memoria', ordersWorld);
+ordersRefundsContract('fake en memoria', ordersWorld);

@@ -1,4 +1,4 @@
-import type { DeskRowLine } from '../../domain/order-desk.reader.port.js';
+import type { DeskRefundDue, DeskRowLine } from '../../domain/order-desk.reader.port.js';
 import type {
   AttentionReason,
   DeliveryMode,
@@ -13,7 +13,7 @@ import type { DescribedLine } from './order.dtos.js';
 export interface ListOrdersQuery {
   readonly group: string | null;
   readonly q: string | null;
-  // `pending`, `prepared` o `delivered`: solo pedidos `PAID` en ese paso de entrega (D5).
+  // `pending`, `prepared`, `delivered`, `open` o `closed`: solo pedidos `PAID` en esos pasos de entrega (D5).
   readonly delivery: string | null;
   readonly page: string | null;
   // Despacho: solo ve pedidos `PAID` y no recibe `webHold`.
@@ -25,8 +25,9 @@ export interface ListedContact {
   readonly phone: string;
   readonly name: string | null;
   readonly recipientName: string | null;
-  // Un dato personal del personal: solo en las rutas del personal.
+  // Datos personales de la entrega: solo en las rutas del personal. Sin el teléfono de quien recibe.
   readonly deliveryAddress: string | null;
+  readonly city: string | null;
 }
 
 export interface ListedOrder {
@@ -43,8 +44,17 @@ export interface ListedOrder {
   readonly paymentClaimedAt: Date | null;
   readonly paidAt: Date | null;
   readonly deliveryStatus: DeliveryStatus;
+  // La hora de cada paso (nula si no lo hizo) y la cita del recojo.
+  readonly preparedAt: Date | null;
+  readonly sentAt: Date | null;
+  readonly deliveredAt: Date | null;
+  readonly returnedAt: Date | null;
+  readonly pickupAt: Date | null;
   readonly contact: ListedContact;
   readonly lines: readonly (DeskRowLine & DescribedLine)[];
+  // Lo que debe (order-refunds D4): la suma de sus devoluciones `DUE` y desde cuándo, la más antigua.
+  // Null si no debe nada o si lee Despacho.
+  readonly refundDue: DeskRefundDue | null;
 }
 
 // Los pares y los pedidos `WEB` sin pago, y el tope global de la web (D4).
@@ -60,4 +70,8 @@ export interface ListOrdersResult {
   readonly page: number;
   readonly pageSize: number;
   readonly webHold: WebHoldResult | null;
+  // Cuántos pedidos tienen al menos una devolución `DUE`, sin filtro; null para Despacho (order-refunds D4).
+  readonly refundsDue: number | null;
+  // La hora del servidor, de la que el panel saca «desde hoy» o «hace N días».
+  readonly serverNow: Date;
 }

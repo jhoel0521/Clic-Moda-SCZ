@@ -111,9 +111,11 @@ export class InMemoryOrdersRepository implements OrdersRepository {
       .slice(0, limit);
   }
 
-  // Guarda una copia del pedido y publica los eventos que acumuló.
+  // Guarda una copia del pedido, publica los eventos que acumuló y anota su historial de entrega.
   private save(order: Order): void {
     this.store.published.push(...order.pullEvents());
+    const log = order.pullLog().map((entry) => ({ ...entry, orderId: order.id }));
+    this.store.deliveryLog.push(...log);
     this.store.orders.set(order.id, copyOf(order));
   }
 

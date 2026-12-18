@@ -10,7 +10,15 @@ import type {
   OrderRejectReason,
   OrderSource,
   OrderStatus,
+  ProblemKind,
+  ReturnReason,
 } from '../../domain/value-objects/order-values.js';
+import type { RestockState } from '../../domain/restock-state.js';
+import type {
+  RefundKind,
+  RefundMethod,
+  RefundStatus,
+} from '../../domain/value-objects/refund-values.js';
 
 export interface PlaceOrderLine {
   readonly variantId: string;
@@ -45,9 +53,11 @@ export interface ConfirmPaymentCommand {
   readonly maxWaitMs?: number;
 }
 
-// Comando de «Cancelar» (D6).
+// Comando de «Cancelar» (D6). `by` es quien cancela: con el pago anotado, la devolución `UNUSED` queda a
+// su nombre (order-refunds D2, D4).
 export interface CancelOrderCommand {
   readonly orderId: string;
+  readonly by: string;
 }
 
 // Consulta de un pedido. Con `onlyPaid` (Despacho), un pedido que no está PAID no existe (D11).
@@ -56,14 +66,63 @@ export interface GetOrderQuery {
   readonly onlyPaid: boolean;
 }
 
-// El contacto de un pedido, solo para las rutas del personal (D7): el único resultado con datos
-// personales.
+// El problema abierto de un pedido, tal como lo ve el personal (D1).
+export interface OrderProblemView {
+  readonly kind: ProblemKind;
+  readonly note: string | null;
+  readonly at: Date;
+}
+
+// Una línea de una devolución `PAIRS` (order-refunds D4): los pares que salen y si vuelven a la venta.
+export interface RefundLineView {
+  readonly lineNo: number;
+  readonly units: number;
+  readonly restock: boolean;
+}
+
+// Una devolución tal como la ve el personal (order-refunds D4): las claves de «Pedido del personal», sin
+// `lastKey`, que no sale en ninguna respuesta. Lo que no aplica a su estado es null. Las personas son ids.
+export interface RefundView {
+  readonly no: number;
+  readonly kind: RefundKind;
+  readonly status: RefundStatus;
+  readonly amountCents: number;
+  readonly note: string | null;
+  readonly openedAt: Date;
+  readonly openedBy: string | null;
+  readonly afterDelivery: boolean;
+  readonly returnedCents: number | null;
+  readonly method: RefundMethod | null;
+  readonly doneNote: string | null;
+  readonly doneAt: Date | null;
+  readonly doneBy: string | null;
+  readonly voidNote: string | null;
+  readonly voidedAt: Date | null;
+  readonly voidedBy: string | null;
+  readonly lines: readonly RefundLineView[];
+}
+
+// Lo que el pedido guarda solo para el personal (D5): la entrega, las notas, el problema abierto y las
+// devoluciones (order-refunds D4), en orden de `no`. Nunca entra en `OrderResult`: `dispatchDataOf` lo arma
+// aparte y `order-results-whitelist.spec.ts` lo cuida.
+export interface OrderDispatchData {
+  readonly recipientName: string | null;
+  readonly recipientPhone: string | null;
+  readonly deliveryAddress: string | null;
+  readonly city: string | null;
+  readonly note: string | null;
+  readonly tracking: string | null;
+  readonly returnNote: string | null;
+  readonly problem: OrderProblemView | null;
+  readonly refunds: readonly RefundView[];
+}
+
+// El contacto de un pedido, solo para las rutas del personal (D7): el teléfono y el nombre de la clienta,
+// y lo que el propio pedido guarda para el personal.
 export interface OrderContact {
   readonly customerPhone: string;
   readonly customerName: string | null;
-  readonly recipientName: string | null;
-  // La dirección de entrega es un dato personal: solo viaja en el contacto del personal.
-  readonly deliveryAddress: string | null;
+  readonly dispatch: OrderDispatchData;
 }
 
 // Una línea del resultado. `reservationStatus`, `expiresAt` y `frozenUntil` salen de la lectura de las
@@ -85,7 +144,7 @@ export interface OrderLineResult {
 
 // El pedido tal como lo devuelven los casos de uso: los campos de la respuesta de D11 menos el
 // contacto. A propósito lleva a la clienta solo por su id y no lleva teléfono ni nombres (D7). El
-// `linkCode` es solo para la vista pública: `toOrderResponse` lo quita de las respuestas del personal.
+// `linkCode` es solo para la vista pública: `toStaffOrderView` lo quita de las respuestas del personal.
 export interface OrderResult {
   readonly id: string;
   readonly number: number;
@@ -110,6 +169,14 @@ export interface OrderResult {
   readonly preparedBy: string | null;
   readonly deliveredAt: Date | null;
   readonly deliveredBy: string | null;
+  readonly sentAt: Date | null;
+  readonly sentBy: string | null;
+  readonly returnedAt: Date | null;
+  readonly returnedBy: string | null;
+  readonly returnReason: ReturnReason | null;
+  // Números de línea (desde 1) cuyo par volvió a la venta; vacía si el pedido no se cerró con devolución.
+  readonly returnedLines: readonly number[];
+  readonly pickupAt: Date | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
   readonly lines: readonly OrderLineResult[];
@@ -154,6 +221,9 @@ export function toOrderResult(
     ...{ attentionReason: order.attentionReason, deliveryStatus: order.deliveryStatus },
     ...{ preparedAt: order.preparedAt, preparedBy: order.preparedBy },
     ...{ deliveredAt: order.deliveredAt, deliveredBy: order.deliveredBy },
+    ...{ sentAt: order.sentAt, sentBy: order.sentBy, pickupAt: order.pickupAt },
+    ...{ returnedAt: order.returnedAt, returnedBy: order.returnedBy },
+    ...{ returnReason: order.returnReason, returnedLines: [...(order.returnedLines ?? [])] },
     ...{ createdAt: order.createdAt, updatedAt: order.updatedAt },
     lines: lineResults(order, snapshots),
   };
@@ -167,4 +237,50 @@ export interface DescribedLine {
   readonly size: string | null;
   readonly color: string | null;
   readonly photo: { readonly id: string; readonly revision: number; readonly alt: string } | null;
+}
+
+// Una línea de la respuesta del personal: la del pedido, su descripción, el estante de su variante y sus
+// pares apartados en devoluciones `PAIRS` que no son `VOID` (`outUnits`, order-refunds D4).
+export type StaffLine = OrderLineResult &
+  DescribedLine & { readonly location: string | null; readonly outUnits: number };
+
+// El contacto de la respuesta del personal (D5): la clienta y los datos de entrega.
+export interface StaffContact {
+  readonly customerPhone: string;
+  readonly customerName: string | null;
+  readonly recipientName: string | null;
+  readonly recipientPhone: string | null;
+  readonly deliveryAddress: string | null;
+  readonly city: string | null;
+}
+
+// Si el par de una línea cerrada con devolución ya volvió a Inventario (D3).
+export interface RestockEntry {
+  readonly lineNo: number;
+  readonly state: RestockState;
+}
+
+// Una línea de una devolución en la respuesta del personal: con `state`, si el par ya volvió a Inventario
+// (`APPLIED`, `PENDING` o `FAILED`, con las reglas del cierre), o null si no vuelve a la venta.
+export type StaffRefundLine = RefundLineView & { readonly state: RestockState | null };
+
+// Una devolución en la respuesta del personal (order-refunds D4).
+export type StaffRefund = Omit<RefundView, 'lines'> & {
+  readonly lines: readonly StaffRefundLine[];
+};
+
+// Lo que `DescribeStaffOrderUseCase` arma (D5). No lleva `linkCode`, que abre la página pública.
+export type StaffOrderView = Omit<OrderResult, 'lines' | 'linkCode'> &
+  Pick<OrderDispatchData, 'note' | 'tracking' | 'returnNote' | 'problem'> & {
+    readonly contact: StaffContact;
+    readonly restock: readonly RestockEntry[];
+    readonly refunds: readonly StaffRefund[];
+    readonly lines: readonly StaffLine[];
+  };
+
+// Lo que pide `DescribeStaffOrderUseCase` (D3): el pedido y, si quien llama es una acción, lo que ella misma
+// guardó para el personal. Sin `dispatch`, el caso de uso lo lee.
+export interface DescribeStaffOrderCommand {
+  readonly order: OrderResult;
+  readonly dispatch?: OrderDispatchData;
 }

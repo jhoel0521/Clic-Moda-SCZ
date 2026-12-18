@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { fakeApi } from '../../test/fake-api';
+import { readPlace, savePlace } from '../../lib/return-place';
 import LogoutButton from './LogoutButton';
 import SignOutDialog from './SignOutDialog';
 
@@ -80,6 +81,34 @@ function leaveCases() {
     press('Salir de este dispositivo');
 
     await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('/login?aviso=salio-sin-confirmar'));
+  });
+}
+
+function placesCases() {
+  it('DB Session ended — al salir se borran las alturas guardadas de las listas', async () => {
+    sessionStorage.clear();
+    savePlace('/pedidos', 'lista', 300);
+    const assign = leaveTo();
+    fakeApi({ 'POST logout': { body: { ok: true } } });
+    render(<SignOutDialog onClose={vi.fn()} />);
+
+    press('Salir de este dispositivo');
+
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('/login'));
+    expect(readPlace('/pedidos', 'lista', 999)).toBeNull();
+  });
+
+  it('si no se pudo salir, las alturas se conservan', async () => {
+    sessionStorage.clear();
+    savePlace('/pedidos', 'lista', 300);
+    leaveTo();
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    render(<SignOutDialog onClose={vi.fn()} />);
+
+    press('Salir de este dispositivo');
+
+    await screen.findByRole('alert');
+    expect(readPlace('/pedidos', 'lista', 999)).toBe(300);
   });
 }
 
@@ -172,6 +201,7 @@ function buttonCases() {
 openCases();
 touchedCases();
 leaveCases();
+placesCases();
 everywhereCases();
 failureCases();
 panelFailureCases();

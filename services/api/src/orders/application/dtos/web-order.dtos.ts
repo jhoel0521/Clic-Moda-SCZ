@@ -1,4 +1,4 @@
-import type { PublicOrderResult } from './public-order.dtos.js';
+import type { PublicOrderView } from './public-order.dtos.js';
 
 // Comando de «crear pedido web» (D3). Los textos llegan tal como los mandó la tienda: el caso de uso
 // limpia el nombre y el de pedido valida el resto.
@@ -12,9 +12,10 @@ export interface PlaceWebOrderCommand {
   readonly accountId?: string | null;
 }
 
-// El pedido web ya como lo ve la clienta, y si fue una repetición de la clave (D3, D5).
+// El pedido web ya como lo ve la clienta, y si fue una repetición de la clave (D3, D5). Un pedido recién
+// creado no tiene devoluciones: `refunds` va vacía (order-refunds D4).
 export interface PlaceWebOrderResult {
-  readonly order: PublicOrderResult;
+  readonly order: PublicOrderView;
   readonly replayed: boolean;
 }
 

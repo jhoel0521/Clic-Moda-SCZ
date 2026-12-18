@@ -14,7 +14,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type { Observable } from 'rxjs';
-import type { PublicOrderResult } from '../../application/dtos/public-order.dtos.js';
+import type { PublicOrderView } from '../../application/dtos/public-order.dtos.js';
 import { GetPublicOrderUseCase } from '../../application/use-cases/get-public-order.use-case.js';
 import { PlaceWebOrderUseCase } from '../../application/use-cases/place-web-order.use-case.js';
 import {
@@ -52,21 +52,22 @@ export class PublicOrdersController {
     @Headers('idempotency-key') idempotencyKey: string | undefined,
     @CurrentUser() user: CustomerPrincipal | null | undefined,
     @Res({ passthrough: true }) res: Response
-  ): Promise<PublicOrderResult> {
+  ): Promise<PublicOrderView> {
     const command = toPlaceWebOrderCommand(body, idempotencyKey, accountIdOf(user));
     const result = await this.placeWebOrder.execute(command);
     res.status(createStatusCode(result));
     return result.order;
   }
 
-  // La vista pública del pedido para quien tiene su enlace (D5): nunca se guarda en caché.
+  // La vista pública del pedido para quien tiene su enlace (D5), con sus devoluciones sin las `VOID`
+  // (order-refunds D4): nunca se guarda en caché.
   @Public()
   @UseGuards(PublicOrderReadThrottlerGuard)
   @Get(':id')
   async read(
     @Param('id') id: string,
     @Res({ passthrough: true }) res: Response
-  ): Promise<PublicOrderResult> {
+  ): Promise<PublicOrderView> {
     res.setHeader('Cache-Control', 'no-store');
     return this.getPublicOrder.execute({ orderId: id });
   }

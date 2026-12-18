@@ -118,8 +118,10 @@ describe('SA «Stored session»', () => {
     return found;
   }
 
+  // Otra persona: los intentos de arriba ya agotaron el límite de inicios de sesión de ana.
   it('la clave no está en ninguna tabla de la base: solo su huella SHA-256', async () => {
-    const key = (await post({ email: 'ana@tienda.com', password: STAFF_PASSWORD })).body
+    await seedStaff(app, 'bea@tienda.com', [Role.GERENTE]);
+    const key = (await post({ email: 'bea@tienda.com', password: STAFF_PASSWORD }).expect(200)).body
       .accessToken as string;
     const [row] = await db().query('SELECT key_hash FROM staff_sessions ORDER BY created_at DESC');
 

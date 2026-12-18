@@ -3,8 +3,10 @@ import type { INestApplication } from '@nestjs/common';
 import type { App } from 'supertest/types.js';
 import { AdvanceDeliveryUseCase } from '../../src/orders/application/use-cases/advance-delivery.use-case.js';
 import { GetOrderUseCase } from '../../src/orders/application/use-cases/get-order.use-case.js';
+import { OpenRefundUseCase } from '../../src/orders/application/use-cases/open-refund.use-case.js';
 import { ReconcileOrderUseCase } from '../../src/orders/application/use-cases/reconcile-order.use-case.js';
 import { SetDeliveryUseCase } from '../../src/orders/application/use-cases/set-delivery.use-case.js';
+import { SettleRefundUseCase } from '../../src/orders/application/use-cases/settle-refund.use-case.js';
 import {
   ORDERS_REPOSITORY,
   type OrdersRepository,
@@ -54,7 +56,10 @@ const step = (orderId: string, to: 'PREPARED' | 'DELIVERED') =>
   app.get(AdvanceDeliveryUseCase).execute({ orderId, step: to, by: randomUUID(), onlyPaid: false });
 
 const setMode = (orderId: string, deliveryMode: 'PICKUP' | 'DELIVERY') =>
-  app.get(SetDeliveryUseCase).execute({ orderId, deliveryMode, address: ADDRESS, onlyPaid: false });
+  app.get(SetDeliveryUseCase).execute({
+    ...{ orderId, deliveryMode, address: ADDRESS },
+    ...{ by: randomUUID(), onlyPaid: false },
+  });
 
 const read = (orderId: string) => app.get(GetOrderUseCase).execute({ orderId, onlyPaid: false });
 
@@ -142,7 +147,24 @@ async function twoAtOnce(): Promise<void> {
   expect(await read(id)).toMatchObject({ deliveryStatus: 'PREPARED', deliveryMode: 'DELIVERY' });
 }
 
+// Abrir una devolución y registrarla son dos cambios guardados del pedido: dos avisos a la página
+// abierta (order-refunds D4).
+async function refundRegistered(): Promise<void> {
+  const id = await orderIn('PAID');
+  const received = watch(id);
+  const by = randomUUID();
+  const extra = { no: 1, kind: 'EXTRA', amountCents: 5000, note: 'Pagó dos veces' };
+
+  await app.get(OpenRefundUseCase).execute({ orderId: id, by, ...extra });
+  expect(received).toHaveLength(1);
+  const done = { amountCents: 5000, method: 'QR', key: randomUUID() };
+  await app.get(SettleRefundUseCase).execute({ orderId: id, no: '1', by, ...done });
+
+  expect(received).toHaveLength(2);
+}
+
 describe('avisos al guardar un pedido (live-updates)', () => {
+  it('OR registrar una devolución avisa a la página abierta', refundRegistered);
   it('LU «Order marked prepared»: avisa en 2 segundos o menos', markedPrepared);
   it(
     'LU «Order marked prepared»: con el id en mayúsculas avisa a quien mira el id en minúsculas',

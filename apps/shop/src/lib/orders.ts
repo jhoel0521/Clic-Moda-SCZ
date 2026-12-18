@@ -1,6 +1,6 @@
 import { apiCookieHeader } from './account-cookies';
 import { apiBase } from './api-server';
-import type { DeliveryStatus, OrderStatus } from './order-status';
+import type { OrderStatus } from './order-status';
 
 // Vista pública de un pedido (GET /public/orders/:id): sin teléfono, nombres ni datos del pago.
 export interface PublicOrderLine {
@@ -16,19 +16,30 @@ export interface PublicOrderLine {
   photo: { alt: string; thumb: string; card: string } | null;
 }
 
+// Una devolución de dinero, sin personas, medio ni notas. Las quitadas no llegan. `cents` y `at` son lo devuelto y
+// el día en que se registró: null mientras está por devolver.
+export interface PublicRefund {
+  status: 'DUE' | 'DONE';
+  cents: number | null;
+  at: string | null;
+}
+
 export interface PublicOrder {
   id: string;
   code: string;
   // El código del enlace corto (`/pedido/<linkCode>`): no se puede adivinar.
   linkCode: string;
   status: OrderStatus;
-  deliveryMode: 'DELIVERY' | 'PICKUP';
+  // Texto abierto: la API puede traer una modalidad o un paso que esta tienda no conoce (ver order-status.ts).
+  deliveryMode: string;
   // Opcional para leer una API anterior; ausente = por preparar.
-  deliveryStatus?: DeliveryStatus;
+  deliveryStatus?: string;
   totalCents: number;
   expiresAt: string | null;
   createdAt: string;
   lines: PublicOrderLine[];
+  // Opcional para leer una API anterior, que no las manda: ausente = ninguna. «Mis pedidos» no las lleva.
+  refunds?: PublicRefund[];
 }
 
 export interface WebOrderBody {

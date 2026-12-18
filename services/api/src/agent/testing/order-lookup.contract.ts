@@ -16,7 +16,15 @@ export type OrderFactory = () => Promise<OrderHarness>;
 const FORBIDDEN_KEYS = [
   ...['id', 'orderId', 'phone', 'name', 'customerId', 'customerPhone', 'customerName'],
   ...['recipientName', 'deliveryAddress', 'photo', 'number', 'ref'],
+  ...['city', 'recipientPhone', 'note', 'tracking', 'problem', 'returnNote', 'location', 'restock'],
+  // Las devoluciones no salen en la consulta del agente (order-refunds D4).
+  ...['refunds', 'refundDue', 'refundsDue', 'amountCents', 'returnedCents', 'method', 'doneNote'],
+  ...['voidNote', 'openedBy', 'doneBy', 'voidedBy', 'afterDelivery', 'outUnits'],
 ];
+
+// Lo que el pedido `A-0002` puede tener sembrado en sus devoluciones (en Postgres: una `EXTRA` `DUE` con
+// su nota y otra `EXTRA` `DONE` por `CASH` con su nota de registro). Nada de eso sale al agente.
+export const REFUND_SECRETS = ['Pagó dos veces', 'Devuelto en la tienda', 'EXTRA', 'CASH'];
 const keysOf = (value: unknown): string[] => {
   if (Array.isArray(value)) return value.flatMap(keysOf);
   if (value === null || typeof value !== 'object') return [];
@@ -153,19 +161,22 @@ function limitCases(make: OrderFactory): void {
 }
 
 function privacyCases(make: OrderFactory): void {
-  it('ningún resultado trae id, teléfono ni nombres', async () => {
+  // OR «Refund notes never leave the staff routes»: `A-0002` es el pedido con devoluciones.
+  it('ningún resultado trae id, teléfono, nombres ni devoluciones', async () => {
     const { lookup, hold } = await make();
     const held = await hold(request({ lines: one('TIT-36-BEI') }));
 
     const results = [
-      await lookup.find('A-0001', OWNER.phone),
-      await lookup.list(OWNER.phone),
-      held,
+      ...[await lookup.find('A-0001', OWNER.phone), await lookup.list(OWNER.phone), held],
+      ...[await lookup.find('A-0002', OTHER.phone), await lookup.list(OTHER.phone)],
     ];
     const text = JSON.stringify(results);
 
+    expect(results[3]).toMatchObject({ code: 'A-0002' });
     expect(keysOf(results).filter((key) => FORBIDDEN_KEYS.includes(key))).toEqual([]);
-    for (const secret of ['71234567', 'López', 'Ana ']) expect(text).not.toContain(secret);
+    for (const secret of ['71234567', 'López', 'Ana ', ...REFUND_SECRETS]) {
+      expect(text).not.toContain(secret);
+    }
   });
 }
 

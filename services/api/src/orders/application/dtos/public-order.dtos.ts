@@ -42,3 +42,20 @@ export interface PublicOrderResult {
   readonly createdAt: Date;
   readonly lines: readonly PublicOrderLineResult[];
 }
+
+// Una devolución en la vista pública (order-refunds D4): solo su estado y, si ya se devolvió, cuánto y
+// cuándo. Sin motivo, medio, notas ni personas; las `VOID` no salen.
+export interface PublicRefundResult {
+  readonly status: 'DUE' | 'DONE';
+  // Lo devuelto (`returnedCents`); null mientras esté por devolver.
+  readonly cents: number | null;
+  // La hora del registro (`doneAt`); null mientras esté por devolver.
+  readonly at: Date | null;
+}
+
+// La vista pública de un pedido con sus devoluciones (order-refunds D4): la lee la página del pedido y la
+// devuelve `POST /public/orders`, con `refunds` vacía. «Mis pedidos» y la consulta del agente siguen con
+// `PublicOrderResult`, sin devoluciones.
+export type PublicOrderView = PublicOrderResult & {
+  readonly refunds: readonly PublicRefundResult[];
+};

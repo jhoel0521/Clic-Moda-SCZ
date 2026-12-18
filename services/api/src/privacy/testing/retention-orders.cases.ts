@@ -42,6 +42,11 @@ export function seedAndReadCases(make: RetentionFactory): void {
 }
 
 export function expiredOrderCases(make: RetentionFactory): void {
+  expiredRowCases(make);
+  expiredDetailCases(make);
+}
+
+function expiredRowCases(make: RetentionFactory): void {
   // DR «Expired order past the term»
   it.each(['EXPIRED', 'CANCELLED', 'REJECTED'] as const)(
     'un pedido %s de 91 días con plazo de 90 se borra con sus líneas',
@@ -56,7 +61,9 @@ export function expiredOrderCases(make: RetentionFactory): void {
       expect(await read.linesOf(id)).toBe(0);
     }
   );
+}
 
+function expiredDetailCases(make: RetentionFactory): void {
   // DR «The delivery address goes with the order»
   it('la dirección de entrega se va con el pedido', async () => {
     const { repo, seed, read } = await make();
@@ -65,6 +72,18 @@ export function expiredOrderCases(make: RetentionFactory): void {
     await repo.purgeOrders(CUTOFFS);
 
     expect(await read.addressExists('Calle Los Pinos 123')).toBe(false);
+  });
+
+  // OD «Deleted with its order»: el historial de entrega se va con el pedido que nunca se pagó
+  it('el historial de entrega se va con el pedido', async () => {
+    const { repo, seed, read } = await make();
+    const id = await seed.order(expired({ status: 'CANCELLED', deliveryLog: 2 }));
+    expect(await read.logOf(id)).toBe(2);
+
+    await repo.purgeOrders(CUTOFFS);
+
+    expect(await read.orderExists(id)).toBe(false);
+    expect(await read.logOf(id)).toBe(0);
   });
 
   // DR «Order inside the term»
@@ -108,6 +127,16 @@ function keptOrderCasesPart2(make: RetentionFactory): void {
     expect(await read.orderExists(id)).toBe(true);
     expect(await read.linesOf(id)).toBe(1);
     expect(await read.customerExists(customer)).toBe(true);
+  });
+
+  it('el historial de entrega de un pedido PAID sigue con él', async () => {
+    const { repo, seed, read } = await make();
+    const old = { status: 'PAID' as const, statusSince: daysAgo(900), paid: true, deliveryLog: 3 };
+    const id = await seed.order(old);
+
+    await repo.purgeOrders(CUTOFFS);
+
+    expect(await read.logOf(id)).toBe(3);
   });
 }
 

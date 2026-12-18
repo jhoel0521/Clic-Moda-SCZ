@@ -3,10 +3,14 @@
 // Usage:
 //   node scan.mjs <paths...> [--json] [--platform web|mobile|desktop] [--fail-on blocker|major] [--max-per-rule 8]
 //   node scan.mjs --changed [git-ref] [paths...]   scan visual files changed vs ref (default HEAD, plus untracked), only
-//                                       inside paths when given; only findings on changed lines are shown
-//                                       (--all-lines to include pre-existing ones)
+//                                       inside paths when given; only findings on changed lines are shown,
+//                                       and not on lines that were only moved (the same text removed elsewhere
+//                                       in the diff, ignoring indentation); --all-lines shows everything
 //   node scan.mjs --list-changed [ref] [paths...]  only print the changed visual files (any language), one per line
 //   Any mode: --include <glob> / --exclude <glob> (repeatable, relative to the current directory; exclude wins).
+//   Inside a git repository a folder is scanned through git: files ignored by .gitignore are skipped (a file passed
+//   explicitly is always scanned). Libraries copied by hand (jquery-ui/, bootstrap*/ folders, or a library banner at
+//   the top of the file) are skipped and listed as third-party; --include-vendor scans them too.
 //   An argument after --changed that is both a ref and a path is an error: write ./name (path) or refs/heads/name (ref).
 // Covers HTML, JSX/TSX, Vue, Svelte, Astro, Blade/Twig/Razor/JSP, CSS/SCSS, Jetpack Compose (.kt), Android XML,
 // SwiftUI (.swift), Flutter (.dart), React Native, XAML, QML, Java Swing/JavaFX.
@@ -17,6 +21,7 @@ import { readdirSync, readFileSync, statSync, existsSync, realpathSync } from 'n
 import { join, relative, extname, basename, resolve, dirname, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { isMain } from './is-main.mjs';
+import { thirdPartyReason } from './third-party.mjs';
 
 const SKIP = new Set(['node_modules', '.git', 'dist', 'build', '.next', 'out', 'vendor', 'Pods', '.gradle', 'target',
   '.dart_tool', 'coverage', '.venv', 'venv', '__pycache__', '.idea', '.turbo', 'storybook-static', 'DerivedData',
@@ -34,6 +39,20 @@ const SEV = { blocker: 0, major: 1, minor: 2, suggestion: 3 };
 const ICON = { blocker: '❌', major: '🟠', minor: '🟡', suggestion: '💡' };
 const TOKEN_FILE = /(theme|tokens?|colou?rs?|palette|tailwind\.config|variables|design[-_]?system|typography|Type\.kt|Color\.kt|Theme\.kt|styles\.xml|colors\.xml|\.tokens\.json|globals?\.css|app\.css|index\.css)/i;
 const isTokenFile = (p) => TOKEN_FILE.test(basename(p)) || /[\/\\](theme|tokens|design-system)[\/\\]/i.test(p);
+// CSS named colors (CSS Color 4). transparent, currentColor and inherit are left out: they are not literal design values.
+const NAMED_COLORS = ('aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood ' +
+  'cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey ' +
+  'darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey ' +
+  'darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite ' +
+  'gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon ' +
+  'lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue ' +
+  'lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid ' +
+  'mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin ' +
+  'navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff ' +
+  'peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver ' +
+  'skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen').split(' ');
+// A color property — in a stylesheet, a <style> block or a style="…" attribute — and the literal color in its value.
+const CSS_COLOR = new RegExp(String.raw`(?:^|[;{\s"'])((?:background|border(?:-(?:top|right|bottom|left))?|outline|text-decoration)(?:-color)?|color|fill|stroke)\s*:\s*[^;}"'<>]*?(#[0-9a-fA-F]{3,8}\b|(?:rgba?|hsla?)\([^)]*\)|(?<![\w./-])(?:${NAMED_COLORS.join('|')})(?![\w./-]))`, 'gi'); // ./ keep url(img/red.png) out
 
 const lineOf = (t, i) => t.slice(0, i).split('\n').length;
 const snippetAt = (t, i) => { const s = t.lastIndexOf('\n', i - 1) + 1; const e = t.indexOf('\n', i); return t.slice(s, e === -1 ? t.length : e).trim().slice(0, 160); };
@@ -82,7 +101,7 @@ function auditWeb(path, text, ctx, out) {
   for (const m of text.matchAll(/<meta[^>]+name=["']viewport["'][^>]*>/gi))
     if (/user-scalable\s*=\s*(no|0)|maximum-scale\s*=\s*1(\.0)?\b/i.test(m[0])) F('WEB-ZOOM', 'blocker', m.index, 'Viewport blocks zoom', 'WCAG 1.4.4');
   for (const m of text.matchAll(/<html\b([^>]*)>/gi)) if (!/\blang\s*=/.test(m[1])) F('WEB-LANG', 'major', m.index, '<html> without lang', 'WCAG 3.1.1');
-  if (CSS.has(ext) || text.includes('<style')) {
+  if (CSS.has(ext) || text.includes('<style') || /\bstyle\s*=\s*["']/.test(text)) {
     // a :focus rule only counts when it draws something; `:focus{outline:none}` alone is the problem, not the fix
     const hasFocus = [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].some((r) => /:focus/.test(r[1]) &&
       /outline(?:-width|-style|-color)?\s*:(?!\s*(?:none|0)\b)|box-shadow\s*:(?!\s*none\b)|border(?:-\w+)?\s*:(?!\s*(?:none|0)\b)|background(?:-color)?\s*:|text-decoration\s*:(?!\s*none\b)/.test(r[2]));
@@ -90,7 +109,7 @@ function auditWeb(path, text, ctx, out) {
       F('WEB-FOCUS', hasFocus ? 'minor' : 'blocker', m.index, hasFocus ? 'Outline removed; verify the :focus/:focus-visible style replaces it with ≥3:1' : 'Outline removed and no visible :focus/:focus-visible replacement in this file', 'WCAG 2.4.7');
     for (const m of text.matchAll(/font-size\s*:\s*(\d+(?:\.\d+)?)px/g)) if (+m[1] < 12) F('WEB-FONT-SMALL', 'minor', m.index, `Text ${m[1]}px (<12px)`, 'Legibility');
     for (const m of text.matchAll(/z-index\s*:\s*(\d{4,})/g)) F('WEB-ZINDEX', 'minor', m.index, `z-index ${m[1]}: use layer tokens`, 'Visual system');
-    if (!isTokenFile(path)) for (const m of text.matchAll(/(?:^|[;{\s])((?:background-)?color|border(?:-color)?|fill|stroke)\s*:\s*[^;}]*?(#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)|hsla?\([^)]*\))/g))
+    if (!isTokenFile(path)) for (const m of text.matchAll(CSS_COLOR))
       F('WEB-CSS-LITERAL', 'minor', m.index, `Literal color ${m[2]} in ${m[1]}: use a token/variable (verify contrast)`, 'literal-design-values');
   }
   if (!markup) return;
@@ -296,16 +315,29 @@ function auditJava(path, text, ctx, out) {
   for (const m of text.matchAll(/new\s+(?:java\.awt\.)?Color\(\s*\d+\s*,\s*\d+\s*,\s*\d+/g)) if (!isTokenFile(path)) F('JAVA-COLOR-LITERAL', 'minor', m.index, 'Literal Color in UI code: use L&F/theme', 'literal-design-values');
 }
 
+const SKIP_FILE = /\.(min\.js|min\.css|map|d\.ts|lock)$/;
+
 function walk(roots) {
   const out = [];
   for (const r of roots) {
     if (!existsSync(r)) continue;
     if (statSync(r).isFile()) { out.push(r); continue; }
+    // in a git repository, list the folder through git so .gitignore applies (tracked + untracked, not ignored)
+    const top = gitTop(r);
+    const listed = top && git(['ls-files', '--cached', '--others', '--exclude-standard', '--full-name', '-z', '--', '.'], r);
+    if (listed != null) {
+      for (const f of nulList(listed)) {
+        const p = join(top, f), parts = relative(r, p).split(sep);
+        if (parts.slice(0, -1).some((s) => SKIP.has(s) || s.startsWith('.')) || SKIP_FILE.test(parts.at(-1)) || !existsSync(p)) continue;
+        out.push(p);
+      }
+      continue;
+    }
     const st = [r];
     while (st.length) { const d = st.pop(); let ents; try { ents = readdirSync(d, { withFileTypes: true }); } catch { continue; }
       for (const e of ents) { const p = join(d, e.name);
         if (e.isDirectory()) { if (!SKIP.has(e.name) && !e.name.startsWith('.')) st.push(p); }
-        else if (!/\.(min\.js|min\.css|map|d\.ts|lock)$/.test(e.name)) out.push(p); } }
+        else if (!SKIP_FILE.test(e.name)) out.push(p); } }
   }
   return out;
 }
@@ -315,13 +347,18 @@ const gitTop = (cwd) => (git(['rev-parse', '--show-toplevel'], cwd) || '').trim(
 const nulList = (s) => (s || '').split('\0').filter(Boolean); // -z output: names are never quoted (accents, spaces…)
 const UNTRACKED = ['ls-files', '--others', '--exclude-standard', '--full-name', '-z'];
 
+// Lines compared without indentation; short or punctuation-only lines (`}`, `</div>`) are too common to call "moved".
+const movedKey = (s) => { const t = s.replace(/\s+/g, ' ').trim().slice(0, 160); return t.length >= 12 && /[a-z0-9]{3}/i.test(t) ? t : null; };
+
 export function changedLines(ref = 'HEAD', cwd = '.') {
   // map absolute file -> Set of changed line numbers (null = whole file is new/untracked)
   const top = gitTop(cwd); if (!top) return null;
   const map = new Map(); let cur = null;
+  map.removed = new Set(); // normalized text of every removed line: a finding on an added line equal to one of them was moved, not written
   const diff = git(['-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', '-U0', ref], top);
   for (const line of (diff || '').split('\n')) {
-    if (line.startsWith('+++ ')) { const f = line.slice(4).replace(/\t$/, '').replace(/^"(.*)"$/, '$1').replace(/^b\//, ''); cur = f === '/dev/null' ? null : join(top, f); if (cur && !map.has(cur)) map.set(cur, new Set()); }
+    if (line.startsWith('-') && !line.startsWith('--- ')) { const t = movedKey(line.slice(1)); if (t) map.removed.add(t); }
+    else if (line.startsWith('+++ ')) { const f = line.slice(4).replace(/\t$/, '').replace(/^"(.*)"$/, '$1').replace(/^b\//, ''); cur = f === '/dev/null' ? null : join(top, f); if (cur && !map.has(cur)) map.set(cur, new Set()); }
     else if (cur && line.startsWith('@@')) { const m = line.match(/\+(\d+)(?:,(\d+))?/); const a = +m[1], n = m[2] == null ? 1 : +m[2]; for (let i = a; i < a + n; i++) map.get(cur).add(i); }
   }
   for (const f of nulList(git(UNTRACKED, top))) map.set(join(top, f), null);
@@ -335,8 +372,11 @@ export function changedFiles(ref = 'HEAD', cwd = '.') {
     .map((f) => join(top, f)).filter((f) => existsSync(f));
 }
 
-export function run(paths, { platform = 'auto', maxPerRule = 8, lineFilter = null, fileFilter = null } = {}) {
+export function run(paths, { platform = 'auto', maxPerRule = 8, lineFilter = null, fileFilter = null, includeVendor = false, explicit = null } = {}) {
   const roots = paths.map((p) => resolve(p));
+  // files the user named are always scanned; files found by walking a folder skip third-party libraries
+  const named = explicit ?? new Set(roots.filter((r) => existsSync(r) && statSync(r).isFile()));
+  const thirdParty = [];
   let base = roots.length === 1 ? roots[0] : roots.reduce((a, b) => { while (!b.startsWith(a)) a = dirname(a); return a; });
   if (existsSync(base) && statSync(base).isFile()) base = dirname(base);
   const cwd = process.cwd();
@@ -349,6 +389,10 @@ export function run(paths, { platform = 'auto', maxPerRule = 8, lineFilter = nul
     let ext = extname(p).toLowerCase(); if (p.endsWith('.blade.php')) ext = '.php';
     if (!(WEB.has(ext) || CSS.has(ext) || OTHER.has(ext))) continue;
     let text; try { if (statSync(p).size > 1_500_000) continue; text = readFileSync(p, 'utf8'); } catch { continue; }
+    if (!includeVendor && !named.has(p)) {
+      const why = thirdPartyReason(ctx.rel(p), text);
+      if (why) { thirdParty.push({ file: ctx.rel(p), reason: why }); continue; }
+    }
     n++;
     if (WEB.has(ext) || CSS.has(ext)) auditWeb(p, text, ctx, findings);
     else if (ext === '.kt') auditKotlin(p, text, ctx, findings);
@@ -360,12 +404,14 @@ export function run(paths, { platform = 'auto', maxPerRule = 8, lineFilter = nul
     else if (ext === '.java') auditJava(p, text, ctx, findings);
     inventory(p, text, inv, lineFilter ? lineFilter.get(p) ?? undefined : null);
   }
-  let preexisting = 0;
+  let preexisting = 0, moved = 0;
   if (lineFilter) {
     const byRel = new Map([...lineFilter].map(([abs, set]) => [ctx.rel(abs), set]));
+    const removed = lineFilter.removed ?? new Set();
     for (let i = findings.length - 1; i >= 0; i--) {
       const f = findings[i]; if (!byRel.has(f.file)) continue; const set = byRel.get(f.file);
       if (set && !set.has(f.line)) { findings.splice(i, 1); preexisting++; }
+      else if (f.line && removed.has(movedKey(f.snippet || ''))) { findings.splice(i, 1); moved++; }
     }
   }
   if (inv.animations.size && !inv.reducedMotion)
@@ -380,14 +426,17 @@ export function run(paths, { platform = 'auto', maxPerRule = 8, lineFilter = nul
   kept.sort((a, b) => SEV[a.sev] - SEV[b.sev] || a.file.localeCompare(b.file) || a.line - b.line);
   const top = (o) => Object.fromEntries(Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 40));
   const counts = Object.fromEntries(Object.keys(SEV).map((s) => [s, findings.filter((f) => f.sev === s).length]));
-  return { filesScanned: n, counts, preexistingNotShown: preexisting, findings: kept, omittedByCap: omitted,
+  return { filesScanned: n, counts, preexistingNotShown: preexisting, movedNotShown: moved, thirdPartySkipped: thirdParty, findings: kept, omittedByCap: omitted,
     inventory: { colors: top(inv.colors), fontSizes: top(inv.fontSizes), tailwindArbitrary: top(inv.tailwindArbitrary), important: inv.important } };
 }
 
 function toMd(r) {
   const c = r.counts; const out = ['# Static scan (candidates to confirm)', '',
     `Files scanned: ${r.filesScanned} · ❌ ${c.blocker} · 🟠 ${c.major} · 🟡 ${c.minor} · 💡 ${c.suggestion}` +
-    (r.preexistingNotShown ? ` · ${r.preexistingNotShown} pre-existing finding(s) on unchanged lines not shown (use --all-lines)` : '')];
+    (r.preexistingNotShown ? ` · ${r.preexistingNotShown} pre-existing finding(s) on unchanged lines not shown (use --all-lines)` : '') +
+    (r.movedNotShown ? ` · ${r.movedNotShown} finding(s) on lines moved from elsewhere in the diff not shown (use --all-lines)` : '')];
+  if (r.thirdPartySkipped.length) out.push('', `Skipped ${r.thirdPartySkipped.length} third-party file(s) (use --include-vendor to scan them): ` +
+    r.thirdPartySkipped.slice(0, 10).map((t) => `\`${t.file}\` (${t.reason})`).join(', ') + (r.thirdPartySkipped.length > 10 ? ', …' : ''));
   let cur = null;
   for (const f of r.findings) {
     if (f.sev !== cur) { cur = f.sev; out.push('', `## ${ICON[cur]} ${cur}`, ''); }
@@ -405,7 +454,7 @@ function toMd(r) {
 }
 
 function main(argv) {
-  let json = false, platform = 'auto', failOn = null, max = 8, changed = null, changedArg = null, listOnly = false, allLines = false;
+  let json = false, platform = 'auto', failOn = null, max = 8, changed = null, changedArg = null, listOnly = false, allLines = false, includeVendor = false;
   const paths = [], include = [], exclude = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -414,6 +463,7 @@ function main(argv) {
     else if (a === '--fail-on') failOn = argv[++i];
     else if (a === '--max-per-rule') max = +argv[++i];
     else if (a === '--all-lines') allLines = true;
+    else if (a === '--include-vendor') includeVendor = true;
     else if (a === '--include') include.push(argv[++i]);
     else if (a === '--exclude') exclude.push(argv[++i]);
     else if (a === '--changed' || a === '--list-changed') { listOnly = a === '--list-changed'; changed = 'HEAD'; if (argv[i + 1] && !argv[i + 1].startsWith('--')) changedArg = argv[++i]; }
@@ -442,8 +492,9 @@ function main(argv) {
     if (!allLines) lineFilter = changedLines(changed, cwd);
     paths.splice(0, paths.length, ...files);
   }
-  if (!paths.length) { console.error('usage: node scan.mjs <paths...> [--json] [--platform web|mobile|desktop] [--fail-on blocker|major] [--include glob] [--exclude glob] | --changed [ref] [paths...] | --list-changed [ref] [paths...]'); return 2; }
-  const r = run(paths, { platform, maxPerRule: max, lineFilter, fileFilter });
+  if (!paths.length) { console.error('usage: node scan.mjs <paths...> [--json] [--platform web|mobile|desktop] [--fail-on blocker|major] [--include glob] [--exclude glob] [--include-vendor] | --changed [ref] [paths...] | --list-changed [ref] [paths...]'); return 2; }
+  // in --changed mode the files come from git, not from the user: third-party ones are still skipped
+  const r = run(paths, { platform, maxPerRule: max, lineFilter, fileFilter, includeVendor, explicit: changed ? new Set() : null });
   console.log(json ? JSON.stringify(r, null, 2) : toMd(r));
   if (failOn && Object.entries(r.counts).some(([s, n]) => SEV[s] <= SEV[failOn] && n)) return 1;
   return 0;

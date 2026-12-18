@@ -196,6 +196,14 @@ function creatorCases(): void {
     expect(keys.filter((key) => [...FORBIDDEN, 'attentionReason'].includes(key))).toEqual([]);
     expect(keys).toContain('code');
   });
+
+  it('WC «New order»: la respuesta trae refunds vacía', async () => {
+    const world = setup();
+
+    const { order } = await world.useCase.execute(command(one(product(world, 'SAN-37'))));
+
+    expect(order.refunds).toEqual([]);
+  });
 }
 
 function retryCases(): void {

@@ -167,6 +167,23 @@ deploy/check.sh --tienda https://<dominio> --panel https://panel.<dominio>
 
 `install.sh` reconstruye y aplica las migraciones nuevas; las imágenes del volumen `media` no se tocan.
 
+**La pantalla «Despacho».** Antes de publicarla, `live-order` y `long-sessions` deben estar probados y archivados. El orden es el de siempre, y `install.sh` lo cumple solo:
+
+1. Corre la migración y levanta la API. La tienda y el panel esperan a que la API esté sana.
+2. Levanta la tienda y el panel nuevos, juntos. Hasta que estén los dos, nadie puede crear un envío por terminal ni un pedido «En camino»: solo el panel nuevo los ofrece.
+3. **Recarga el panel** en cada dispositivo del equipo que lo tenía abierto. Una pestaña abierta desde antes no conoce «Salió»: al entregar un pedido por Yango recibe un error 409 y no avanza. Al recargarla, ofrece «Salió».
+
+Los pedidos a domicilio de antes aparecen como Yango, en el mismo paso. Los que ya se entregaron en la realidad y siguen «Por preparar» se marcan una vez a mano.
+
+**Las devoluciones.** Se publican con «Despacho», con el mismo orden: no se publican sin él, porque sus cierres con devolución quedarían sin devolución. La tienda y el panel salen juntos, después de la API. Si «Despacho» ya estuviera publicado, el orden es el mismo; una pestaña vieja del panel sigue funcionando sin mostrar las devoluciones, y el equipo la recarga.
+
+Justo después de publicar, el equipo revisa «Por devolver», porque ahí aparecen los pedidos cancelados y rechazados con pago de antes. Hasta que se revisa, la clienta de uno que ya se le devolvió lee «te lo devolvemos»:
+
+- Los que aún se deben se registran cuando se devuelvan.
+- De los que ya se devolvieron, los **rechazados** se registran, con el monto, el medio y la nota «Devuelto antes del cambio, el <fecha>», y los **cancelados** se quitan, con la nota «Ya devuelto antes del cambio».
+- Un rechazado se quita solo si el pago no era de ella.
+- En los rechazados registrados así, la clienta lee «Te devolvimos Bs X el <día>» con el día del registro, no con el día en que se le devolvió. La nota guarda la fecha real.
+
 **Vuelta atrás.** Si la versión anterior no trae alguna de las migraciones que ya corrieron, no puede trabajar con sus tablas, y ningún script las deshace. Antes de volver el código hay que deshacer, con la versión nueva, **cada migración que la anterior no trae**. `migration:revert` deshace una por vez, empezando por la última.
 
 | Se vuelve a una versión que… | Cuántas | Cuáles |
@@ -174,7 +191,24 @@ deploy/check.sh --tienda https://<dominio> --panel https://panel.<dominio>
 | ya tenía `live-order` | 2 | `1795600000002`, `1795600000001` |
 | no tenía `live-order` (si los dos se publicaron juntos) | 4 | además `1795500000002` y `1795500000001` |
 
+El cuadro cuenta desde `live-order` hacia atrás. Si «Despacho» y «Devoluciones» ya están publicados, se deshacen antes, en este orden: `1795800000001` y `1795700000001`; el siguiente párrafo dice cómo.
+
 En el segundo caso se pierden los enlaces cortos de pedidos ya enviados; los enlaces largos siguen sirviendo. Dejar esas dos migraciones puestas no es opción: `orders.link_code` es obligatoria y el código anterior no la llena, así que nadie podría pedir.
+
+**Si ya se publicó «Devoluciones».** Se publica junto con «Despacho» y va encima de él: su migración, `1795800000001`, es la última, así que se deshace primero. La versión anterior no conoce sus dos tablas (`order_refunds` y `order_refund_lines`). Antes de deshacerla:
+
+1. En el panel, abre «Pedidos» y la pestaña «Por devolver», y anota el código de cada pedido y lo que se debe. La versión anterior no las muestra.
+2. Abre los pedidos «Por preparar» que tengan un par apartado («No sale: va con devolución») y anota su código y qué par es. La versión anterior los muestra enteros y el almacén prepararía todos los pares.
+
+Deshacer la migración borra las dos tablas y las anotaciones `REFUND_*` del historial, y nada más. Al volver a subir, las devoluciones que se abrieron después del despliegue no vuelven solas: cada cierre se anota otra vez como «Otro motivo», con su monto. Una `SALE_AFTER_CLOSE` que ya se había devuelto vuelve a «Por devolver»: si el pedido está rechazado, se registra con la nota «Devuelto antes del cambio, el <fecha>», y si está cancelado, se quita con la nota «Ya devuelto antes del cambio».
+
+**Si ya se publicó «Despacho».** La versión anterior tampoco conoce `1795700000001`: suma una migración a cada fila de la tabla y deshazla primero, porque `migration:revert` empieza por la última. Para volver solo a antes de «Despacho», es esa sola, y si «Devoluciones» ya está publicada, se deshace antes `1795800000001`. Antes de deshacerla:
+
+1. En el panel, abre «Pedidos», filtro «Pagados» y «Entregados y cerrados», y anota el código de cada pedido «Cerrado con devolución». La versión anterior los muestra «Entregado» y nada los distingue.
+2. Detén la tienda, el panel y la API, como en los comandos de abajo, y deshaz la migración con la imagen nueva de la API.
+3. Levanta las tres versiones anteriores, juntas.
+
+La reversa no pierde pedidos: «Terminal» pasa a Yango con la dirección de entrega «Terminal · <ciudad>», «En camino» pasa a «Listo» y «Cerrado con devolución» pasa a «Entregado». Se pierden el historial, las notas, las citas y los seguimientos. Los pares que ya volvieron a Inventario se quedan ahí.
 
 ```bash
 COMPOSE stop shop admin api
@@ -329,3 +363,35 @@ No reemplaza fotos que ya existen (agrega `--force` para hacerlo; `--dry` solo m
 **Borrar la demo.** En Coolify, «Delete» del recurso con la casilla de borrar volúmenes marcada (así se van la base y las fotos); después, si el proyecto `clic-moda-demo` queda vacío, bórralo.
 
 **Si algo falla.** Estado y registros de cada servicio en la pestaña «Logs» del recurso. Si la API no arranca, el motivo está en las últimas líneas de su registro (migración, `INITIAL_MANAGER_PASSWORD` de menos de 12 caracteres o `SEED_WHATSAPP` inválido).
+
+## 22. Despacho
+
+La pantalla «Despacho» (en el celular, en el menú de abajo) ordena el trabajo del almacén en tres columnas: «Por preparar», «Listos» y «En camino». Cada pedido pagado es una tarjeta, con la foto, la talla, el color y el estante.
+
+- **Un toque, un paso.** El botón de la tarjeta dice «Listo», después «Salió» y por último «Entregado». El recojo pasa directo de «Listo» a «Entregado». Un mensaje abajo ofrece «Deshacer» durante unos segundos; después, desde la página del pedido, «Volver a…».
+- **Terminal.** Los pedidos de terminal salen juntos: marca los que van y toca «Llevar los N». El que no va se desmarca y queda para mañana.
+- **Atención.** Lo que necesita atención sale arriba: una cita que pasó, un envío que nadie confirmó o un par que no aparece. Toca «ver» para llegar a ese pedido.
+- **Un problema.** En la página del pedido, «Tengo un problema» lo detiene hasta que alguien lo resuelve.
+- **Cerrar con devolución.** Es lo último de la página, y solo lo hacen Atención y el Gerente. Se marcan los pares que están en buen estado y vuelven solos a Inventario, sin contar los que ya se apartaron. El cierre deja el dinero «Por devolver» (ver abajo). El cierre no se deshace: si fue un error, se quita la devolución con una nota y se hace un pedido nuevo con el mismo pago; en Inventario el par tiene que quedar una vez (si al cerrar se marcó «Vuelve a la venta», no se toca; si no, se suma antes de hacer el pedido nuevo).
+- **Si no hay señal.** La tarjeta queda con «Reintentar». Repetir un toque no duplica nada.
+
+**Los pares que vuelven.** Si un par no entra al inventario, la página del pedido dice «No volvió a Inventario» y una persona lo registra como «Devolución de cliente». Para no sumarlo dos veces:
+
+- Antes de registrar a mano un par que no volvió, mira en Inventario si ya está.
+- Antes de reintentar una entrega `order.returned`, mira en Inventario si el par ya se registró a mano.
+- No cuentes un modelo mientras su par diga «Registrándose…».
+
+Un par que no volvió sigue diciéndolo aunque ya lo hayas registrado a mano: la página no lee esos movimientos.
+
+**Devolver dinero y apartar un par.** Solo Atención y el Gerente; Despacho lo ve. En el sistema no se mueve dinero: lo devuelve una persona, por QR, transferencia o efectivo, y después lo registra.
+
+- **Dónde se ve.** En «Pedidos», la pestaña «Por devolver» trae el número de pedidos que deben dinero, el más viejo primero, y cada fila dice cuánto y desde cuándo. En la página del pedido, el bloque «Devolución». Se avisa por la fecha que se debe, pero no hay plazo prometido a la clienta.
+- **Cuándo nace sola.** Al cerrar con devolución, al cancelar un pedido con pago anotado y al confirmar un pago en un pedido cancelado o rechazado. Un pedido vencido con pago sigue en «Atención»: todavía se puede revivir.
+- **Registrar.** Primero devuelve el dinero y después toca «Registrar devolución»: pone el monto, el medio y, si es menos de lo que se debía, una nota (la rebaja acordada en el chat). Para pedirle su QR, el bloque abre el chat. Si dos personas la registran, la segunda lee que ya estaba registrada y avisa al Gerente si también devolvió el dinero.
+- **Un registro equivocado.** «Corregir» (o el «Deshacer» del mensaje) lo vuelve a «Por devolver». Si no había nada que devolver, «No hay nada que devolver» lo quita, con el motivo. Todo queda en el historial.
+- **Apartar un par.** Si pagó dos pares y aparece uno, o si devuelve uno que ya recibió, toca «Anotar dinero por devolver», elige los pares y, si el par está en buen estado, «Vuelve a la venta»: sube solo a Inventario. El pedido sin entregar sale con los pares que quedan; si el almacén ya lo está empacando, avísale. Un pedido entregado sigue «Entregado». Un par apartado no se puede volver a poner en el pedido: se quita la devolución, y si ya se había devuelto, se abre otra.
+- **Otro motivo.** Pagó dos veces, una rebaja por un detalle, o el resto de una devolución enviada en dos partes: se anota con «Otro motivo», el monto y una nota, también en un pedido cancelado o rechazado con pago.
+- **Quitar una devolución de un par no descuenta el stock.** Si ese par ya volvió a la venta, la ventana lo dice y enlaza a Inventario: si se vendió, el equipo lo descuenta; si no, queda uno de más.
+- **Sin saldo.** Toda devolución es en dinero: no hay saldo, crédito ni nota a favor. Si quiere otro par, hace un pedido nuevo.
+- **Una cuenta con dinero por devolver no se borra** por falta de uso.
+- **Las notas** no llevan cuentas ni teléfonos: no salen de las pantallas del equipo, pero se guardan con el pedido.

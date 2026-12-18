@@ -9,6 +9,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  window.history.replaceState(null, '', '/');
 });
 
 const JOSE: CustomerRow = {
@@ -39,7 +40,7 @@ function search(request: FakeRequest) {
   return page(hit ? [JOSE] : []);
 }
 
-function start(routes: Record<string, unknown> = {}) {
+function start(routes: Record<string, unknown> = {}, initialSearch = '') {
   const calls = fakeApi({
     'GET customers': search,
     'GET orders': {
@@ -51,7 +52,7 @@ function start(routes: Record<string, unknown> = {}) {
     },
     ...routes,
   });
-  render(<CustomersBoard />);
+  render(<CustomersBoard initialSearch={initialSearch} />);
   return calls;
 }
 
@@ -73,7 +74,7 @@ it('AC Open a customer — al abrirla ve sus pedidos del más nuevo al más viej
 
   const sheet = await screen.findByRole('dialog', { name: 'Ficha de la clienta' });
 
-  const rows = await within(sheet).findAllByRole('button', { name: /A-00/ });
+  const rows = await within(sheet).findAllByRole('link', { name: /A-00/ });
   expect(rows.map((r) => r.textContent?.slice(0, 6))).toEqual(['A-0012', 'A-0001']);
   expect(rows[0]).toHaveTextContent('Pagado');
   expect(within(sheet).getByRole('link', { name: 'Ver chat' })).toHaveAttribute('href', '/casos?caso=c1');
@@ -161,4 +162,87 @@ it('el nombre se pinta como texto, nunca como HTML', async () => {
   const name = await screen.findByText('<b>José</b>');
 
   expect(name.querySelector('b')).toBeNull();
+});
+
+it('AO Open from the customer — los pedidos de la ficha son enlaces a /pedidos/<id>, no una ventana', async () => {
+  start();
+  fireEvent.click(await screen.findByRole('button', { name: /José Pérez/ }));
+  const sheet = await screen.findByRole('dialog', { name: 'Ficha de la clienta' });
+
+  const link = await within(sheet).findByRole('link', { name: /A-0012/ });
+
+  expect(link).toHaveAttribute('href', '/pedidos/o2');
+  expect(within(link).queryByRole('button')).not.toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: 'Detalle del pedido' })).not.toBeInTheDocument();
+});
+
+it('AO Back to the customer — abrir la ficha deja ?ficha=<id> en la dirección y cerrarla lo quita', async () => {
+  start();
+  fireEvent.click(await screen.findByRole('button', { name: /José Pérez/ }));
+  await screen.findByRole('dialog', { name: 'Ficha de la clienta' });
+  expect(window.location.search).toBe('?ficha=k1');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+
+  await waitFor(() => expect(window.location.search).toBe(''));
+});
+
+it('AO Back to the customer — la búsqueda y la página quedan en la dirección', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  start({ 'GET customers': () => page([JOSE], 45) });
+  await flushEffects();
+
+  type('jose');
+  await advance(300);
+  expect(window.location.search).toBe('?q=jose');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+  await flushEffects();
+  expect(window.location.search).toBe('?q=jose&pagina=2');
+});
+
+it('AO Back to the customer — con ?q=&pagina=&ficha= pide esa página y abre esa ficha', async () => {
+  const calls = start({ 'GET customers': () => page([JOSE], 45) }, '?q=jose&pagina=2&ficha=k1');
+
+  expect(await screen.findByRole('dialog', { name: 'Ficha de la clienta' })).toBeInTheDocument();
+
+  const first = calls.find((call) => call.path === 'customers');
+  expect(first?.query.get('q')).toBe('jose');
+  expect(first?.query.get('page')).toBe('2');
+  expect(screen.getByLabelText('Nombre o WhatsApp')).toHaveValue('jose');
+});
+
+it('AO Back to the customer — el primer disparo de la búsqueda no vuelve a la página 1', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const calls = start({ 'GET customers': () => page([JOSE], 45) }, '?q=jose&pagina=2');
+  await flushEffects();
+
+  await advance(300);
+
+  const sent = calls.filter((call) => call.path === 'customers');
+  expect(sent.map((call) => call.query.get('page'))).toEqual(['2']);
+  expect(window.location.search).toBe('?q=jose&pagina=2');
+});
+
+it('AO Customer no longer on that page — una ficha que no está en la página leída se quita, sin ficha y sin error', async () => {
+  start({}, '?ficha=otra-clienta');
+
+  expect(await screen.findByRole('button', { name: /José Pérez/ })).toBeInTheDocument();
+
+  await waitFor(() => expect(window.location.search).toBe(''));
+  expect(screen.queryByRole('dialog', { name: 'Ficha de la clienta' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('AO Back to the customer — escribir una búsqueda nueva vuelve a la página 1', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const calls = start({ 'GET customers': () => page([JOSE], 45) }, '?q=jose&pagina=2');
+  await flushEffects();
+
+  type('rosa');
+  await advance(300);
+
+  const last = calls.filter((call) => call.path === 'customers').at(-1);
+  expect(last?.query.get('q')).toBe('rosa');
+  expect(last?.query.get('page')).toBe('1');
 });

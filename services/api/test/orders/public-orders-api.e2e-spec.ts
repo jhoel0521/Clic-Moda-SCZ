@@ -9,7 +9,7 @@ import { newKey } from '../support/orders-api.js';
 import { bringOrderTo, placeTestOrder } from '../support/orders.js';
 import { drainAll, stockedVariant } from '../support/work.js';
 import { ORDER_RESERVATIONS } from '../../src/orders/application/ports/order-reservations.port.js';
-import { insertDescribedVariant } from './orders-sql.js';
+import { insertDescribedVariant, insertRefund } from './orders-sql.js';
 
 let app: INestApplication<App>;
 let tokens: StaffTokens;
@@ -82,7 +82,20 @@ async function wrongShape(): Promise<void> {
   await nothingCreated();
 }
 
+async function terminalAtCreation(): Promise<void> {
+  const res = await postWeb(webBody(await skuWithStock(), { deliveryMode: 'TERMINAL' })).expect(
+    422
+  );
+
+  expect(issuesOf(res)).toEqual(['deliveryMode']);
+  await nothingCreated();
+}
+
 function shapeCases(): void {
+  it(
+    'OD «Terminal at creation»: POST /public/orders con TERMINAL da 422 en deliveryMode',
+    terminalAtCreation
+  );
   it('WC «Web order still in transit»: 202 RESERVING con su código', inTransit);
   it('WC «Missing idempotency key»: 422 en idempotencyKey', missingKey);
   it('WC «Body with the wrong shape»: 400 y nada creado', wrongShape);
@@ -239,6 +252,8 @@ const ALLOWED = new Set([
   ...['createdAt', 'lines'],
   ...['lineNo', 'productName', 'slug', 'size', 'color', 'sku', 'units', 'priceCents', 'photo'],
   ...['alt', 'thumb', 'card'],
+  // Las devoluciones, solo con su estado, lo devuelto y la hora (order-refunds D4).
+  ...['refunds', 'cents', 'at'],
 ]);
 
 // Todas las claves de un valor JSON, también las de objetos y listas anidados.
@@ -254,7 +269,12 @@ const getPublic = (id: string, ip?: string) => {
 };
 
 // Claves que la vista pública nunca lleva, aunque el pedido las tenga.
-const PRIVATE_KEYS = ['deliveryAddress', 'preparedAt', 'preparedBy', 'deliveredAt', 'deliveredBy'];
+const PRIVATE_KEYS = [
+  ...['deliveryAddress', 'preparedAt', 'preparedBy', 'deliveredAt', 'deliveredBy'],
+  ...['sentAt', 'sentBy', 'returnedAt', 'returnedBy', 'returnReason', 'returnedLines'],
+  ...['pickupAt', 'city', 'recipientName', 'recipientPhone', 'tracking', 'note', 'problem'],
+  ...['returnNote', 'location', 'restock', 'contact'],
+];
 const ADDRESS = 'Calle Sucre 123, Equipetrol';
 
 const putDelivery = (id: string, body: object) =>
@@ -316,18 +336,76 @@ async function deliveryStepInPublicView(): Promise<void> {
   await putDelivery(id, { deliveryMode: 'DELIVERY', address: ADDRESS }).expect(200);
 
   const steps = [await step()];
-  await advance('prepared').expect(200);
-  steps.push(await step());
-  await advance('delivered').expect(200);
-  steps.push(await step());
+  for (const path of ['prepared', 'sent', 'delivered']) {
+    await advance(path).expect(200);
+    steps.push(await step());
+  }
 
-  expect(steps).toEqual(['PENDING', 'PREPARED', 'DELIVERED']);
+  expect(steps).toEqual(['PENDING', 'PREPARED', 'SENT', 'DELIVERED']);
   const events = await db().query(
     'SELECT payload::text AS text FROM domain_events WHERE aggregate_id = $1',
     [id]
   );
   expect(events.length).toBeGreaterThan(0);
   expect(JSON.stringify(events)).not.toContain(ADDRESS);
+}
+
+// Mañana a las 15:00 de La Paz (19:00 UTC): dentro del horario y de los 14 días de una cita.
+function tomorrowAtThree(): string {
+  const now = new Date();
+  return new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 19)
+  ).toISOString();
+}
+
+const NEW_PRIVATE_TEXT = ['Cochabamba', 'Luis Rojas', '+59170000099', 'TB-88123', 'llamar antes'];
+
+// Un pedido web de terminal con ciudad, quien recibe, teléfono, guía, nota y problema abierto.
+async function terminalWithEverything(): Promise<string> {
+  const id = await paidWebOrder('DELIVERY');
+  const terminal = {
+    ...{ deliveryMode: 'TERMINAL', city: 'Cochabamba', recipientName: 'Luis Rojas' },
+    recipientPhone: '+59170000099',
+  };
+  await putDelivery(id, terminal).expect(200);
+  for (const path of ['prepared', 'sent']) {
+    await call(app, 'post', `/orders/${id}/${path}`, tokens.despacho).expect(200);
+  }
+  await call(app, 'put', `/orders/${id}/tracking`, tokens.despacho, {
+    tracking: 'TB-88123',
+  }).expect(200);
+  await call(app, 'put', `/orders/${id}/note`, tokens.despacho, { note: 'llamar antes' }).expect(
+    200
+  );
+  const problem = { kind: 'NOT_RECEIVED', note: 'no contesta' };
+  await call(app, 'post', `/orders/${id}/problem`, tokens.despacho, problem).expect(200);
+  return id;
+}
+
+async function expectNoNewData(id: string): Promise<void> {
+  const read = await getPublic(id).expect(200);
+  const events = await db().query('SELECT payload::text AS text FROM domain_events');
+
+  expect(read.body.deliveryStatus).toBe('SENT');
+  expect(keysOf(read.body).filter((key) => !ALLOWED.has(key))).toEqual([]);
+  expect(keysOf(read.body).filter((key) => PRIVATE_KEYS.includes(key))).toEqual([]);
+  for (const text of [...NEW_PRIVATE_TEXT, 'no contesta']) {
+    expect(JSON.stringify(read.body)).not.toContain(text);
+    expect(JSON.stringify(events)).not.toContain(text);
+  }
+}
+
+async function newDataNeverLeaves(): Promise<void> {
+  const terminalId = await terminalWithEverything();
+  await expectNoNewData(terminalId);
+
+  const pickupId = await paidWebOrder('PICKUP');
+  const cita = { deliveryMode: 'PICKUP', pickupAt: tomorrowAtThree() };
+  await putDelivery(pickupId, cita).expect(200);
+  const read = await getPublic(pickupId).expect(200);
+
+  expect(keysOf(read.body)).not.toContain('pickupAt');
+  expect(JSON.stringify(read.body)).not.toContain(cita.pickupAt);
 }
 
 async function followOrder(): Promise<void> {
@@ -375,6 +453,42 @@ async function tooManyReads(): Promise<void> {
   await getPublic(created.body.id).expect(200);
 }
 
+// Un pedido web pagado con tres devoluciones: una por devolver, una devuelta por efectivo con su nota y
+// una quitada. La clienta ve las dos primeras, sin motivo, medio, notas ni personas.
+async function refundsInPublicView(): Promise<void> {
+  const id = await paidWebOrder('PICKUP');
+  const doneAt = new Date('2026-12-02T11:00:00.000Z');
+  await insertRefund(db(), { orderId: id, no: 1, amountCents: 5000, note: 'Pagó dos veces' });
+  await insertRefund(db(), {
+    ...{ orderId: id, no: 2, status: 'DONE', amountCents: 8000, returnedCents: 7000 },
+    ...{ method: 'CASH', doneNote: 'Le faltaba el cambio', at: doneAt },
+    openedAt: new Date('2026-12-02T10:00:00.000Z'),
+  });
+  await insertRefund(db(), { orderId: id, no: 3, status: 'VOID', voidNote: 'Era otro pedido' });
+
+  const read = await getPublic(id).expect(200);
+
+  expect(read.body.refunds).toEqual([
+    { status: 'DUE', cents: null, at: null },
+    { status: 'DONE', cents: 7000, at: doneAt.toISOString() },
+  ]);
+  const text = JSON.stringify(read.body);
+  for (const secret of ['Pagó dos veces', 'Le faltaba', 'Era otro', 'CASH', 'EXTRA', 'VOID']) {
+    expect(text).not.toContain(secret);
+  }
+}
+
+async function newWebOrderHasNoRefunds(): Promise<void> {
+  const created = await postWeb(webBody(await skuWithStock())).expect(202);
+
+  expect(created.body.refunds).toEqual([]);
+}
+
+describe('GET /public/orders/:id: devoluciones', () => {
+  it('WC «Refund in the public view»: DUE y DONE, sin las VOID ni sus datos', refundsInPublicView);
+  it('WC «New order»: el POST trae refunds vacío', newWebOrderHasNoRefunds);
+});
+
 describe('GET /public/orders/:id', () => {
   it('WC «Allowed keys only»: solo claves permitidas en el POST y en el GET', allowedKeysOnly);
   it(
@@ -387,6 +501,11 @@ describe('GET /public/orders/:id', () => {
   );
   it('WC «Line photo»: la línea «Beige» muestra la foto «Beige» que no es la principal', linePhoto);
   it('WC «Follow a web order»: 200 con no-store, también en tránsito', followOrder);
+  it(
+    'OD «The new data never leaves staff routes»: ciudad, teléfono, guía, nota, problema y cita',
+    newDataNeverLeaves,
+    60_000
+  );
   it('WC «Staff order is not public»: 404 igual que un id ajeno y abc', staffNotPublic);
   it('WC «Too many reads from one IP»: la lectura 121 recibe 429', tooManyReads, 60_000);
 });

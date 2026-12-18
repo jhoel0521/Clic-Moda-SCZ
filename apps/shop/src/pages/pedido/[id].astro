@@ -11,6 +11,7 @@ import { contextOf } from '../../lib/account-page';
 import { formatBs } from '../../lib/format';
 import { addOrder, afterAdd, orderLinkState } from '../../lib/order-account';
 import { centsToDecimal } from '../../lib/order-message';
+import { deliveryModeLabel } from '../../lib/order-status';
 import { OrdersUnavailableError, getPublicOrder, type OrderReply } from '../../lib/orders';
 import { siteOrigin } from '../../lib/seo';
 import { getSettings } from '../../lib/settings';
@@ -67,6 +68,7 @@ const link = 'inline-flex min-h-12 items-center py-3 font-semibold text-brand-da
         expiresAt={order.expiresAt}
         deliveryStatus={order.deliveryStatus}
         deliveryMode={order.deliveryMode}
+        refunds={order.refunds ?? []}
       />
       {/* Junto al estado y fuera de los bloques data-live y del role="status": no se anuncia ni se reemplaza. */}
       <div class="-mt-2 flex flex-wrap items-center gap-x-4">
@@ -85,8 +87,9 @@ const link = 'inline-flex min-h-12 items-center py-3 font-semibold text-brand-da
       <p class="text-xl">
         Total: <strong>{formatBs(centsToDecimal(order.totalCents))}</strong>
       </p>
-      <p data-live="mode">
-        {order.deliveryMode === 'PICKUP' ? 'Recojo en el showroom' : 'Entrega a domicilio'}
+      {/* Una modalidad que esta tienda no conoce no dice nada, pero el bloque queda para la lectura en vivo. */}
+      <p data-live="mode" class="empty:hidden">
+        {deliveryModeLabel(order.deliveryMode)}
       </p>
       {!account.session && <AccountInvite path={path} />}
       <OrderAccountBlock state={accountLink} path={path} notice={accountNotice} />

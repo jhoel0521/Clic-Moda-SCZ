@@ -1,8 +1,14 @@
 import type { AccountOrderRow } from '../../domain/account-orders.reader.port.js';
+import type { OrderRefund } from '../../domain/entities/order-refund.js';
 import type { DeskRowLine } from '../../domain/order-desk.reader.port.js';
 import { OrderCode } from '../../domain/value-objects/order-code.vo.js';
 import type { DescribedLine, OrderLineResult, OrderResult } from '../dtos/order.dtos.js';
-import type { PublicOrderLineResult, PublicOrderResult } from '../dtos/public-order.dtos.js';
+import type {
+  PublicOrderLineResult,
+  PublicOrderResult,
+  PublicOrderView,
+  PublicRefundResult,
+} from '../dtos/public-order.dtos.js';
 import { publicPhoto } from './public-photo.js';
 
 // El menor vencimiento de las reservas `ACTIVE` de las líneas, o nulo (D5).
@@ -50,14 +56,32 @@ export function publicOrderFrom(
   return { ...publicOrderBody(row, descriptions), linkCode: row.linkCode };
 }
 
-// La vista pública del pedido: la misma lista blanca que `publicOrderFrom` (D5).
+// Lo que una devolución del pedido deja ver a la clienta: su estado, y lo devuelto y cuándo solo si ya se
+// devolvió. Lo que la vista pública lee de cada una; nada más.
+export type PublicRefundSource = Pick<OrderRefund, 'no' | 'status' | 'returnedCents' | 'doneAt'>;
+
+// Las devoluciones de la vista pública, en orden de `no` y sin las `VOID`, copiadas clave por clave: sin
+// motivo, medio, notas ni personas (order-refunds D4).
+export function publicRefunds(refunds: readonly PublicRefundSource[]): PublicRefundResult[] {
+  return [...refunds]
+    .sort((a, b) => a.no - b.no)
+    .flatMap((refund): PublicRefundResult[] => {
+      if (refund.status === 'DUE') return [{ status: 'DUE', cents: null, at: null }];
+      if (refund.status !== 'DONE') return [];
+      return [{ status: 'DONE', cents: refund.returnedCents, at: refund.doneAt }];
+    });
+}
+
+// La vista pública del pedido: la misma lista blanca que `publicOrderFrom` (D5), más sus devoluciones
+// (order-refunds D4). Un pedido recién creado las recibe vacías.
 export function toPublicOrder(
   order: OrderResult,
-  descriptions: ReadonlyMap<string, DescribedLine>
-): PublicOrderResult {
+  descriptions: ReadonlyMap<string, DescribedLine>,
+  refunds: readonly PublicRefundSource[]
+): PublicOrderView {
   const { id, number, linkCode, status, deliveryMode, deliveryStatus, createdAt, lines } = order;
   const expiresAt = earliestActiveExpiry(lines);
-  return publicOrderFrom(
+  const view = publicOrderFrom(
     {
       ...{ id, number, linkCode, status, deliveryMode, deliveryStatus },
       createdAt,
@@ -66,4 +90,5 @@ export function toPublicOrder(
     },
     descriptions
   );
+  return { ...view, refunds: publicRefunds(refunds) };
 }

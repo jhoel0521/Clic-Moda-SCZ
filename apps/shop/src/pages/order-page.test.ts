@@ -2,7 +2,7 @@ import { experimental_AstroContainer as AstroContainer } from 'astro/container';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FALLBACK_SETTINGS } from '../lib/settings';
 import type { PublicOrder } from '../lib/orders';
-import { account, stubApi, withWhatsapp, type ApiWorld } from '../test/api-stub';
+import { account, refundOf, stubApi, withWhatsapp, type ApiWorld } from '../test/api-stub';
 import { callsTo, visibleText } from '../test/account-harness';
 import { cookieHeader, cookieNamed, setCookies } from '../test/cookies';
 import { testLocals } from '../test/locals';
@@ -82,6 +82,7 @@ const byLink = (orderLinks: ApiWorld['orderLinks'], extra: ApiWorld = {}): ApiWo
   orderLinks,
   ...extra,
 });
+const PAID = { status: 'PAID', expiresAt: null } as const;
 const show = (over: Partial<PublicOrder> = {}, world: ApiWorld = {}) =>
   open(ID, { orders: { [ID]: order(over) }, ...world });
 
@@ -129,7 +130,8 @@ function deliveryStepCases(): void {
   it('SK Ready for pickup: dice Listo para recoger y que muestre su código', async () => {
     const { html } = await show({ status: 'PAID', expiresAt: null, deliveryStatus: 'PREPARED' });
     expect(html).toContain('Listo para recoger');
-    expect(html).toContain('Ya puedes recogerlo en el showroom. Muestra tu código al llegar.');
+    expect(html).toContain('Te esperamos en el showroom a la hora acordada.');
+    expect(html).toContain('Si no tienes cita, escríbenos por WhatsApp.');
     expect(html).not.toContain('El equipo te escribe por WhatsApp');
   });
 
@@ -141,13 +143,63 @@ function deliveryStepCases(): void {
       deliveryStatus: 'PREPARED',
     });
     expect(html).toContain('Listo para enviar');
-    expect(html).toContain('Te escribimos por WhatsApp cuando salga.');
+    expect(html).toContain('Ya lo preparamos para ti. Te escribimos por WhatsApp cuando salga.');
+  });
+
+  it('SK Ready for the terminal: dice Listo para enviar y que lo llevan a la terminal', async () => {
+    const { html } = await show({ ...PAID, deliveryMode: 'TERMINAL', deliveryStatus: 'PREPARED' });
+    expect(html).toContain('Listo para enviar');
+    expect(html).toContain('Lo llevamos a la terminal y te escribimos por WhatsApp.');
+  });
+}
+
+function sentAndReturnedPageCases(): void {
+  it('SK On the way: a domicilio y por terminal dicen En camino y quién paga el viaje', async () => {
+    const home = await show({ ...PAID, deliveryMode: 'DELIVERY', deliveryStatus: 'SENT' });
+    expect(home.html).toContain('En camino');
+    expect(home.html).toContain('El viaje lo pagas al recibirlo.');
+    const terminal = await show({ ...PAID, deliveryMode: 'TERMINAL', deliveryStatus: 'SENT' });
+    expect(terminal.html).toContain('Tu pedido va rumbo a tu ciudad.');
+    expect(terminal.html).toContain('El envío lo pagas ahí.');
+  });
+
+  it('SK Closed with a return: sin devoluciones dice que no hay dinero por devolver y cierra la lectura', async () => {
+    const { html } = await show({ ...PAID, deliveryStatus: 'RETURNED' });
+    expect(html).toContain('Pedido con devolución');
+    expect(html).toContain('No hay dinero por devolver en este pedido.');
+    expect(html).toContain('data-final="true"');
+  });
+}
+
+function modeLineCases(): void {
+  it('SK Terminal order: dice Envío por terminal, sin la ciudad ni la guía ni la cita', async () => {
+    const secret = {
+      city: 'Cochabamba',
+      tracking: 'GUIA-998877',
+      pickupAt: '2026-12-19T19:00:00Z',
+      recipientName: 'Persona Ajena',
+      note: 'nota interna',
+    };
+    const { html } = await show({ ...PAID, deliveryMode: 'TERMINAL', ...secret } as never);
+    expect(html).toContain('Envío por terminal');
+    for (const value of Object.values(secret)) expect(html).not.toContain(value);
+  });
+
+  it('SK Step the shop does not know: «Pagado», sin línea de entrega y sin fallar', async () => {
+    const { response, html } = await show({
+      ...PAID,
+      deliveryMode: 'DRONE',
+      deliveryStatus: 'LOST_IN_SPACE',
+    });
+    expect(response.status).toBe(200);
+    expect(html).toContain('Pagado');
+    expect(html).toMatch(/<p data-live="mode"[^>]*><\/p>/);
   });
 }
 
 function deliveredPageCases(): void {
   it('SK Delivered: dice Entregado, también si fue a domicilio', async () => {
-    for (const deliveryMode of ['PICKUP', 'DELIVERY'] as const) {
+    for (const deliveryMode of ['PICKUP', 'DELIVERY', 'TERMINAL'] as const) {
       const { html } = await show({
         status: 'PAID',
         expiresAt: null,
@@ -155,7 +207,7 @@ function deliveredPageCases(): void {
         deliveryStatus: 'DELIVERED',
       });
       expect(html).toContain('Entregado');
-      expect(html).toContain('Ya tienes tu pedido. Gracias por tu compra.');
+      expect(html).toContain('Gracias por elegirnos. ¡Que disfrutes cada paso!');
       expect(html).toContain('escríbenos por WhatsApp con tu código');
     }
   });
@@ -244,6 +296,65 @@ describe('página del pedido: apartado', reservedCases);
 describe('página del pedido: pago', whatsappCases);
 describe('página del pedido: estados', stateCases);
 describe('página del pedido: paso de entrega', deliveryStepCases);
+describe('página del pedido: en camino y devolución', sentAndReturnedPageCases);
+function refundPageCases(): void {
+  const closed = { ...PAID, deliveryStatus: 'RETURNED' } as const;
+
+  it('SK Closed with a return: con una DUE dice que su dinero está seguro y la lectura sigue', async () => {
+    const { html } = await show({ ...closed, refunds: [refundOf()] });
+    expect(html).toContain('Tu dinero está seguro y te lo devolvemos.');
+    expect(html).toContain('data-final="false"');
+    expect(html).not.toContain('tú eliges');
+  });
+
+  it('SK Returned and given back: «Te devolvimos Bs 280,00 el 17/12.», el agradecimiento y la lectura cierra', async () => {
+    const refunds = [refundOf(28000, '2026-12-17T15:00:00Z')];
+    const { html } = await show({ ...closed, refunds });
+    expect(html).toContain('Te devolvimos Bs 280,00 el 17/12.');
+    expect(html).toContain('Gracias por tu confianza. Aquí estamos cuando quieras tu próximo par.');
+    expect(html).toContain('data-final="true"');
+  });
+
+  it('SK Delivered order: entregado con un par devuelto dice «Entregado» y «Te devolvimos…»', async () => {
+    const refunds = [refundOf(20000, '2026-12-18T15:00:00Z')];
+    const { html } = await show({ ...PAID, deliveryStatus: 'DELIVERED', refunds });
+    expect(html).toContain('Entregado');
+    expect(html).toContain('Te devolvimos Bs 200,00 el 18/12.');
+  });
+}
+
+function refundClosedPageCases(): void {
+  it('SK Cancelled with a payment: dice «Cancelado» y su dinero seguro, sin «No se te cobró nada»', async () => {
+    const { html } = await show({ status: 'CANCELLED', expiresAt: null, refunds: [refundOf()] });
+    expect(html).toContain('Cancelado');
+    expect(html).toContain('Tu dinero está seguro y te lo devolvemos.');
+    expect(html).toContain('data-final="false"');
+  });
+
+  it('SK Rejected with a payment: no dice que no se cobró nada', async () => {
+    const { html } = await show({ status: 'REJECTED', expiresAt: null, refunds: [refundOf()] });
+    expect(html).toContain('Tu dinero está seguro y te lo devolvemos.');
+    expect(html).not.toContain('No se te cobró nada');
+  });
+
+  it('SK One pair goes, the other is given back: «En camino» y después «Además…» en otro párrafo', async () => {
+    const sent = { ...PAID, deliveryMode: 'DELIVERY', deliveryStatus: 'SENT' } as const;
+    const { html } = await show({ ...sent, refunds: [refundOf()] });
+    expect(html).toContain('En camino');
+    expect(html).toContain('El viaje lo pagas al recibirlo.');
+    expect(html).toMatch(/<p[^>]*>\s*Además, tenemos dinero para devolverte en este pedido\./);
+  });
+
+  it('SK Closed with a return: sin `next` no pinta un párrafo vacío', async () => {
+    const refunds = [refundOf(28000, '2026-12-17T15:00:00Z')];
+    const { html } = await show({ ...PAID, deliveryStatus: 'RETURNED', refunds });
+    expect(html).not.toMatch(/<p class="text-muted">\s*<\/p>/);
+  });
+}
+
+describe('página del pedido: modalidad', modeLineCases);
+describe('página del pedido: devoluciones', refundPageCases);
+describe('página del pedido: devoluciones en cancelado y rechazado', refundClosedPageCases);
 describe('página del pedido: entregado', deliveredPageCases);
 describe('página del pedido: vencido y rechazado', endStateCases);
 describe('página del pedido: lectura', readCases);

@@ -1,23 +1,18 @@
 ---
-import {
-  orderStatusText,
-  holdUntil,
-  isFinalOrder,
-  type DeliveryMode,
-  type DeliveryStatus,
-  type OrderStatus,
-} from '../lib/order-status';
+import { orderStatusText, holdUntil, isFinalOrder, type OrderStatus } from '../lib/order-status';
+import type { PublicRefund } from '../lib/orders';
 
 interface Props {
   status: OrderStatus;
   expiresAt: string | null;
-  deliveryStatus?: DeliveryStatus;
-  deliveryMode: DeliveryMode;
+  deliveryStatus?: string;
+  deliveryMode: string;
+  refunds?: PublicRefund[];
 }
 
-const { status, expiresAt, deliveryStatus, deliveryMode } = Astro.props;
-const text = orderStatusText(status, deliveryStatus, deliveryMode);
-const final = isFinalOrder(status, deliveryStatus);
+const { status, expiresAt, deliveryStatus, deliveryMode, refunds = [] } = Astro.props;
+const text = orderStatusText(status, deliveryStatus, deliveryMode, refunds);
+const final = isFinalOrder(status, deliveryStatus, refunds);
 ---
 
 <!-- El estado va en palabras (no solo en color); `data-final` le dice al guion si debe dejar de leer. -->
@@ -34,5 +29,8 @@ const final = isFinalOrder(status, deliveryStatus);
   {status === 'RESERVED' && expiresAt && (
     <p class="font-semibold">Apartado hasta las {holdUntil(expiresAt)}</p>
   )}
-  <p class="text-muted">{text.next}</p>
+  {text.next !== '' && <p class="text-muted">{text.next}</p>}
+  {text.extra.map((line) => (
+    <p class="text-muted">{line}</p>
+  ))}
 </div>

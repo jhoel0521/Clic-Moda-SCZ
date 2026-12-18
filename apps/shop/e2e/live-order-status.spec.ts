@@ -1,10 +1,20 @@
 import { expect, test, type Page } from '@playwright/test';
 import { managerApi, seedCatalog, type SeededCatalog } from './support/catalog';
 import { horizontalOverflow } from './support/layout';
-import { advance, placeOrder, productPathIn, setDeliveryMode } from './support/orders';
+import {
+  advance,
+  markSent,
+  placeOrder,
+  productPathIn,
+  returnOrder,
+  setDeliveryMode,
+  setTracking,
+  settleRefund,
+  stepBack,
+} from './support/orders';
 
 // El pedido en vivo en el teléfono (360 px): el equipo cambia el estado y la página lo dice sola, en 5 segundos o
-// menos y sin recargar. Corre solo en el proyecto móvil y hace 4 pedidos (la API deja 20 por IP cada 10 minutos).
+// menos y sin recargar. Corre solo en el proyecto móvil y hace 10 pedidos (la API deja 20 por IP cada 10 minutos).
 const FIVE_SECONDS = { timeout: 5000 };
 const MARK = '__sinRecargar';
 let seeded: SeededCatalog;
@@ -64,6 +74,96 @@ test('SK Delivery mode changed by the team: dice «Entrega a domicilio» sin rec
   await expect(page.locator('[data-live="mode"]')).toHaveText('Recojo en el showroom');
   await setDeliveryMode(await managerApi(), page, 'DELIVERY');
   await expect(page.locator('[data-live="mode"]')).toHaveText('Entrega a domicilio', FIVE_SECONDS);
+  await setDeliveryMode(await managerApi(), page, 'TERMINAL');
+  await expect(page.locator('[data-live="mode"]')).toHaveText('Envío por terminal', FIVE_SECONDS);
+  await expectLive(page, openedAt);
+});
+
+test('SK Delivery mode changed by the team: por terminal no muestra la ciudad ni la guía', async ({
+  page,
+}) => {
+  await openOrder(page);
+  const api = await managerApi();
+  await advance(api, page, 'confirm-payment');
+  await setDeliveryMode(api, page, 'TERMINAL');
+  // La guía solo se anota con el pedido ya enviado (order-delivery, «Staff leave a tracking and a warehouse note»).
+  await advance(api, page, 'prepared');
+  await markSent(api, page);
+  await setTracking(api, page, 'GUIA-998877');
+  await expect(page.locator('[data-live="mode"]')).toHaveText('Envío por terminal', FIVE_SECONDS);
+  const body = page.locator('body');
+  await expect(body).not.toContainText('Cochabamba');
+  await expect(body).not.toContainText('GUIA-998877');
+});
+
+test('SK On the way: a domicilio dice «En camino» y quién paga el viaje', async ({ page }) => {
+  const openedAt = await openOrder(page);
+  const api = await managerApi();
+  await advance(api, page, 'confirm-payment');
+  await setDeliveryMode(api, page, 'DELIVERY');
+  await advance(api, page, 'prepared');
+  await expect(status(page)).toContainText('Listo para enviar', FIVE_SECONDS);
+  await markSent(api, page);
+  await expect(status(page)).toContainText('En camino', FIVE_SECONDS);
+  await expect(status(page)).toContainText('El viaje lo pagas al recibirlo.');
+  await expectLive(page, openedAt);
+});
+
+test('SK A step is undone: preparado y deshecho vuelve a «Pagado» sin recargar', async ({
+  page,
+}) => {
+  const openedAt = await openOrder(page);
+  const api = await managerApi();
+  await advance(api, page, 'confirm-payment');
+  await advance(api, page, 'prepared');
+  await expect(status(page)).toContainText('Listo para recoger', FIVE_SECONDS);
+  await stepBack(api, page, 'PREPARED');
+  await expect(status(page)).toContainText('Pagado', FIVE_SECONDS);
+  await expectLive(page, openedAt);
+});
+
+test('SK Delivered by mistake: la página abierta sigue en «Entregado» y no vuelve a leer', async ({
+  page,
+}) => {
+  await openOrder(page);
+  const api = await managerApi();
+  await advance(api, page, 'confirm-payment');
+  await advance(api, page, 'prepared');
+  await advance(api, page, 'delivered');
+  await expect(status(page)).toContainText('Entregado', FIVE_SECONDS);
+  await stepBack(api, page, 'DELIVERED');
+  await page.waitForTimeout(3000);
+  await expect(status(page)).toContainText('Entregado');
+});
+
+test('SK Closed with a return: dice «Pedido con devolución» y su dinero seguro, y sigue leyendo', async ({
+  page,
+}) => {
+  const openedAt = await openOrder(page);
+  const api = await managerApi();
+  await advance(api, page, 'confirm-payment');
+  await returnOrder(api, page);
+  await expect(status(page)).toContainText('Pedido con devolución', FIVE_SECONDS);
+  await expect(status(page)).toContainText('Tu dinero está seguro y te lo devolvemos.');
+  await expect(status(page)).toHaveAttribute('data-final', 'false');
+  await expect(page.locator('[data-live-note]')).toHaveText('Esta página se actualiza sola');
+  await expectLive(page, openedAt);
+});
+
+test('SK Money given back with the page open: dice «Te devolvimos Bs…», cierra y deja de leer', async ({
+  page,
+}) => {
+  const openedAt = await openOrder(page);
+  const api = await managerApi();
+  await advance(api, page, 'confirm-payment');
+  await returnOrder(api, page);
+  await expect(status(page)).toContainText('Tu dinero está seguro', FIVE_SECONDS);
+  await settleRefund(api, page);
+  const given = /Te devolvimos Bs [\d.]+,\d{2} el \d{2}\/\d{2}\./;
+  await expect(status(page)).toContainText(given, FIVE_SECONDS);
+  await expect(status(page)).toContainText('Gracias por tu confianza.');
+  await expect(status(page)).toHaveAttribute('data-final', 'true');
+  await expect(page.locator('[data-live-note]')).toBeEmpty();
   await expectLive(page, openedAt);
 });
 

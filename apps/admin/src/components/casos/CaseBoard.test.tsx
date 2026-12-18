@@ -238,15 +238,12 @@ it('CB Another order of the same customer — con dos tarjetas de la misma clien
   ]);
 });
 
-it('CB Retained sale — dice que la venta no se aplicó, enlaza a Pedidos y no ofrece «Confirmar pago»', async () => {
+it('CB Retained sale — dice que la venta no se aplicó, enlaza a la página del pedido y no ofrece «Confirmar pago»', async () => {
   const retained = caseCard({ reason: 'SALE_NOT_APPLIED', retainedSale: { id: ORDER_B, code: 'A-0013' } });
   start([retained]);
 
   expect(await screen.findByText('La venta de un pago no se aplicó')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Revisar en Pedidos' })).toHaveAttribute(
-    'href',
-    `/pedidos?pedido=${ORDER_B}`
-  );
+  expect(screen.getByRole('link', { name: 'Revisar en Pedidos' })).toHaveAttribute('href', `/pedidos/${ORDER_B}`);
   expect(screen.queryByRole('button', { name: /Confirmar pago/ })).not.toBeInTheDocument();
 });
 
