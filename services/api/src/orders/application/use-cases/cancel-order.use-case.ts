@@ -18,7 +18,8 @@ import { isOrderId } from './reconcile-order.use-case.js';
 
 // Cancelar (D6 «Cancelar»): lee las reservas del titular y, en un solo `modify`, concilia y aplica la
 // fila de cancelar. Si la lectura lanza, el error sale sin cambiar nada. Un conflicto se lanza después
-// de guardar lo conciliado. Un CONFIRMING con `SALE_NOT_APPLIED` bloquea antes sus ventas (D4).
+// de guardar lo conciliado. Un CONFIRMING con `SALE_NOT_APPLIED` bloquea antes sus ventas (D4). Con el
+// pago anotado, la devolución `UNUSED` queda a nombre de quien cancela (order-refunds D2).
 @Injectable()
 export class CancelOrderUseCase implements UseCase<CancelOrderCommand, OrderResult> {
   constructor(
@@ -29,7 +30,7 @@ export class CancelOrderUseCase implements UseCase<CancelOrderCommand, OrderResu
   ) {}
 
   async execute(command: CancelOrderCommand): Promise<OrderResult> {
-    const { orderId } = command;
+    const { orderId, by } = command;
     // Un id que no es uuid no llega a las reservas ni al repositorio (D11).
     if (!isOrderId(orderId)) throw new OrderNotFoundError();
     const salesBlocked = await this.blockSalesOf(orderId, this.clock.now());
@@ -39,7 +40,7 @@ export class CancelOrderUseCase implements UseCase<CancelOrderCommand, OrderResu
     const now = this.clock.now();
     const cancel = (order: Order): 'DONE' | 'CONFLICT' => {
       order.reconcile(snapshots, readAt, now, reservingTimeoutSeconds);
-      return order.cancel(snapshots, now, salesBlocked);
+      return order.cancel(snapshots, by, now, salesBlocked);
     };
     const { order, result } = await this.orders.modify(orderId, cancel, now);
     if (result === 'CONFLICT') throw new OrderTransitionConflictError();

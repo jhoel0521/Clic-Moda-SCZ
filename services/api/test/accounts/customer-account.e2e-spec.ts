@@ -16,6 +16,8 @@ import { truncateAccounts } from './accounts-sql.js';
 
 const PROFILE = { name: 'Ana', phone: '+59171234567' };
 const NEW_PASSWORD = 'nueva-clave-123';
+const DAY_MS = 86_400_000;
+const YEAR_MS = 365 * DAY_MS;
 
 interface World {
   app: INestApplication<App>;
@@ -158,17 +160,34 @@ function sessionCases(world: World): void {
 
     await me(world.app, cookie).expect(401);
   });
+}
 
+function idleCases(world: World): void {
   // CA «Expired session»
-  it('pasados 30 días y un minuto la sesión da 401', async () => {
-    const { cookie } = await signUpCustomer(world.app);
-    await me(world.app, cookie).expect(200);
+  it('justo a los 365 días sin uso la sesión da 401; un minuto antes, aún vale', async () => {
+    const waiting = await signUpCustomer(world.app);
+    const used = await signUpCustomer(world.app);
+    world.clock.advance(YEAR_MS - 60_000);
+    await me(world.app, used.cookie).expect(200);
 
-    world.clock.advance((30 * 24 * 60 + 1) * 60_000);
+    world.clock.advance(60_000);
 
-    await me(world.app, cookie).expect(401);
+    await me(world.app, waiting.cookie).expect(401);
+    await me(world.app, used.cookie).expect(200);
   });
 
+  // CA «Used for years»
+  it('usarla cada 300 días durante más de 3 años la mantiene abierta', async () => {
+    const { cookie } = await signUpCustomer(world.app);
+
+    for (let visit = 0; visit < 4; visit++) {
+      world.clock.advance(300 * DAY_MS);
+      await me(world.app, cookie).expect(200);
+    }
+  });
+}
+
+function unknownCookieCases(world: World): void {
   // CA «Unknown cookie»
   it('una cookie inventada da 401, y sin cookie también', async () => {
     await me(world.app, `clic_customer_sid=${'a'.repeat(43)}`).expect(401);
@@ -183,4 +202,6 @@ describe('mi cuenta', () => {
   passwordCases(world);
   passwordGoogleCases(world);
   sessionCases(world);
+  idleCases(world);
+  unknownCookieCases(world);
 });

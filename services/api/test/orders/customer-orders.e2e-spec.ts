@@ -222,3 +222,55 @@ function listCases(): void {
 }
 
 describe('GET /customer/orders', listCases);
+
+const linkOf = (cookie: string, orderId: string): request.Test =>
+  request(app.getHttpServer())
+    .get(`/customer/orders/${orderId}/account-link`)
+    .set('Cookie', cookie);
+
+async function linkWithoutAccount(): Promise<void> {
+  const orderId = await placeWeb();
+  const { cookie } = await signUpCustomer(app);
+
+  const res = await linkOf(cookie, orderId).expect(200);
+
+  expect(res.body).toEqual({ link: 'AVAILABLE' });
+  expect(res.headers['cache-control']).toBe('no-store');
+  expect(await accountOf(orderId)).toBeNull();
+}
+
+async function linkAlreadyMine(): Promise<void> {
+  const { cookie } = await signUpCustomer(app);
+  const orderId = await placeWeb(cookie);
+
+  const res = await linkOf(cookie, orderId).expect(200);
+
+  expect(res.body).toEqual({ link: 'MINE' });
+}
+
+async function linkThatCannotBeAdded(): Promise<void> {
+  const owner = await signUpCustomer(app);
+  const { cookie } = await signUpCustomer(app);
+  const foreign = await placeWeb(owner.cookie);
+  const staff = await postOrder(app, tokens.atencion, orderBody(variantId)).expect(202);
+
+  const bodies = [];
+  for (const orderId of [foreign, staff.body.id, randomUUID(), 'abc']) {
+    bodies.push((await linkOf(cookie, orderId).expect(200)).body);
+  }
+
+  expect(bodies).toEqual(Array(4).fill({ link: 'NONE' }));
+}
+
+async function linkWithoutSession(): Promise<void> {
+  const orderId = await placeWeb();
+
+  await request(app.getHttpServer()).get(`/customer/orders/${orderId}/account-link`).expect(401);
+}
+
+describe('GET /customer/orders/:id/account-link', () => {
+  it('COH «Order without an account»: AVAILABLE y sigue sin cuenta', linkWithoutAccount);
+  it('COH «Order already mine»: MINE', linkAlreadyMine);
+  it('COH «Order that cannot be added»: cuatro 200 con NONE', linkThatCannotBeAdded);
+  it('COH «Question without a session»: 401', linkWithoutSession);
+});

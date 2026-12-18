@@ -7,6 +7,7 @@ import {
   type FieldIssue,
 } from '../../../shared/domain/errors/domain.error.js';
 import { CartCode } from '../../domain/value-objects/cart-code.vo.js';
+import { OrderLinkCode } from '../../domain/value-objects/order-link-code.vo.js';
 import { Order } from '../../domain/entities/order.entity.js';
 import { CARTS_REPOSITORY, type CartsRepository } from '../../domain/carts.repository.port.js';
 import {
@@ -167,7 +168,11 @@ export class PlaceOrderUseCase implements UseCase<PlaceOrderCommand, PlaceOrderR
     const ref = lineSource.ref === null ? null : Ref.of(lineSource.ref);
     const deliveryMode = command.deliveryMode as DeliveryMode;
     const input = { id: randomUUID(), customerId, source, deliveryMode, ref, recipientName };
-    return Order.place({ ...input, cartCode: lineSource.cartCode, createdBy, lines }, now);
+    const linkCode = OrderLinkCode.generate();
+    return Order.place(
+      { ...input, cartCode: lineSource.cartCode, linkCode, createdBy, lines },
+      now
+    );
   }
 
   // Espera hasta salir de `RESERVING` (como mucho `settleWaitMs`), lee las reservas y arma el resultado.

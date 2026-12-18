@@ -18,8 +18,8 @@ export interface ResetPasswordResult {
   readonly email: string;
 }
 
-// Fija una contraseña nueva para un usuario del personal. Lo ejecuta quien administra el servidor
-// (CLI); no es una ruta HTTP. La contraseña nunca se guarda en claro.
+// Fija una contraseña nueva para un usuario del personal y cierra todas sus sesiones. Lo ejecuta quien
+// administra el servidor (CLI); no es una ruta HTTP. La contraseña nunca se guarda en claro.
 @Injectable()
 export class ResetPasswordUseCase implements UseCase<ResetPasswordCommand, ResetPasswordResult> {
   constructor(
@@ -36,7 +36,7 @@ export class ResetPasswordUseCase implements UseCase<ResetPasswordCommand, Reset
     const user = await this.users.findByEmail(Email.of(command.email));
     if (!user) throw new NotFoundError('No existe un usuario con ese correo');
     user.changePasswordHash(await this.hasher.hash(command.newPassword));
-    await this.users.save(user);
+    await this.users.replacePassword(user);
     return { email: user.email.value };
   }
 }

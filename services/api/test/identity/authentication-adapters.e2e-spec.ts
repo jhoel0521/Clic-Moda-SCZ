@@ -9,10 +9,7 @@ import {
   PASSWORD_HASHER,
   type PasswordHasherPort,
 } from '../../src/identity/application/ports/password-hasher.port.js';
-import {
-  AuthenticateStaffUseCase,
-  STAFF_SESSION_MAX_SECONDS,
-} from '../../src/identity/application/use-cases/authenticate-staff.use-case.js';
+import { AuthenticateStaffUseCase } from '../../src/identity/application/use-cases/authenticate-staff.use-case.js';
 import { User } from '../../src/identity/domain/entities/user.entity.js';
 import { InvalidCredentialsError } from '../../src/identity/domain/errors/invalid-credentials.error.js';
 import {
@@ -36,9 +33,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await app.close();
 });
-
-const decodePayload = (jwt: string): Record<string, unknown> =>
-  JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString('utf8'));
 
 async function seedStaff(): Promise<User> {
   await truncateAll(app.get(DataSource));
@@ -67,46 +61,8 @@ describe('Adaptador del hasher (scrypt del paquete)', () => {
   });
 });
 
-describe('Adaptador del emisor de tokens (TokenService del paquete)', () => {
-  it('emite un JWT de 15 minutos que identifica al usuario y NO lleva sus roles', async () => {
-    const staff = await seedStaff();
-    const result = await app
-      .get(AuthenticateStaffUseCase)
-      .execute(new AuthenticateStaffCommand('ana@correo.com', PASSWORD));
-    const claims = decodePayload(result.accessToken);
-
-    expect(claims.sub).toBe(staff.id.value);
-    expect(Number(claims.exp) - Number(claims.iat)).toBe(15 * 60);
-    expect(JSON.stringify(claims)).not.toMatch(/GERENTE|DESPACHO|roles/);
-  });
-
-  it('la vigencia que devuelve no supera el techo de 8 horas', async () => {
-    await seedStaff();
-    const result = await app
-      .get(AuthenticateStaffUseCase)
-      .execute(new AuthenticateStaffCommand('ana@correo.com', PASSWORD));
-
-    expect(result.expiresInSeconds).toBeLessThanOrEqual(STAFF_SESSION_MAX_SECONDS);
-    expect(result.user.roles).toEqual(['GERENTE', 'DESPACHO']);
-  });
-});
-
-describe('Refresh token y credenciales', () => {
-  it('se guarda solo su hash y la familia no supera las 8 horas', async () => {
-    await seedStaff();
-    const result = await app
-      .get(AuthenticateStaffUseCase)
-      .execute(new AuthenticateStaffCommand('ana@correo.com', PASSWORD));
-    const [row] = await app.get(DataSource).query(
-      `SELECT id, extract(epoch from (family_expires_at - created_at))::int AS family_seconds
-         FROM refresh_tokens`
-    );
-
-    expect(row.id).not.toBe(result.refreshToken);
-    expect(row.family_seconds).toBeLessThanOrEqual(STAFF_SESSION_MAX_SECONDS);
-  });
-
-  it('con la contraseña errónea falla con el error de credenciales y no guarda nada', async () => {
+describe('Credenciales erróneas', () => {
+  it('con la contraseña errónea falla con el error de credenciales y no guarda ninguna sesión', async () => {
     await seedStaff();
 
     await expect(
@@ -114,7 +70,7 @@ describe('Refresh token y credenciales', () => {
         .get(AuthenticateStaffUseCase)
         .execute(new AuthenticateStaffCommand('ana@correo.com', 'mala'))
     ).rejects.toBeInstanceOf(InvalidCredentialsError);
-    expect(await app.get(DataSource).query('SELECT 1 FROM refresh_tokens')).toHaveLength(0);
+    expect(await app.get(DataSource).query('SELECT 1 FROM staff_sessions')).toHaveLength(0);
   });
 });
 

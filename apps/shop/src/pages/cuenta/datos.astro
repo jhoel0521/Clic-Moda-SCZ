@@ -8,6 +8,7 @@ import {
   type DataErrors,
   type PasswordErrors,
 } from '../../lib/account-data';
+import { noticeText } from '../../lib/account-notices';
 import { isUnavailable, loadAccount, markPrivate } from '../../lib/account-page';
 import { formText } from '../../lib/form-fields';
 import { withReturn } from '../../lib/return-to';
@@ -45,6 +46,11 @@ if (!isUnavailable(loaded) && Astro.request.method === 'POST') {
     if (outcome.kind === 'errors') passwordErrors = outcome.errors;
   }
 }
+// Solo el aviso de «cerrar sesión en todos» que falló llega a esta página; cualquier otro código no se muestra.
+const signOutError =
+  Astro.url.searchParams.get('aviso') === 'salir-todos-error'
+    ? noticeText('salir-todos-error')
+    : null;
 const card = 'flex flex-col gap-5 rounded-2xl border border-line bg-white p-4';
 const ok = 'rounded-xl border border-line bg-brand-soft p-3 text-sm font-semibold text-ink';
 const bad = 'rounded-xl border border-danger p-3 text-sm font-semibold text-danger';
@@ -55,6 +61,11 @@ const phoneHelp =
 ---
 
 <AccountLayout title="Mis datos" path="/cuenta/datos">
+  {signOutError && (
+    <p role="alert" class={`${bad} mb-6 max-w-md`}>
+      {signOutError}
+    </p>
+  )}
   {isUnavailable(loaded) ? (
     <AccountUnavailable path="/cuenta/datos" />
   ) : (
@@ -149,6 +160,18 @@ const phoneHelp =
         ) : (
           <p class="text-sm text-muted">Tu cuenta entra con Google, por eso no tiene contraseña.</p>
         )}
+        <form method="post" action="/cuenta/salir" class={card} aria-labelledby="todos-titulo">
+          <h2 id="todos-titulo" class="text-xl font-bold">
+            ¿Perdiste un teléfono?
+          </h2>
+          <p class="text-sm">
+            Cierra tu sesión en todos los celulares y computadoras donde entraste, también en este.
+          </p>
+          <input type="hidden" name="todos" value="si" />
+          <button type="submit" class="btn btn-secondary py-2 text-center">
+            Cerrar sesión en todos mis dispositivos
+          </button>
+        </form>
         <a
           href="/cuenta"
           class="inline-flex min-h-12 items-center font-semibold text-brand-dark underline"

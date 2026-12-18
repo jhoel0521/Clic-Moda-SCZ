@@ -14,6 +14,7 @@ import type {
 
 interface PageDbRow {
   id: string;
+  link_code: string;
   number: string;
   status: OrderStatus;
   delivery_mode: DeliveryMode;
@@ -35,7 +36,7 @@ interface LineDbRow {
 
 // Primera consulta: la página de la cuenta, con el total sin paginar. Usa `IDX_orders_account_created`.
 const PAGE = `
-  SELECT o.id, o.number, o.status, o.delivery_mode, o.delivery_status, o.created_at,
+  SELECT o.id, o.link_code, o.number, o.status, o.delivery_mode, o.delivery_status, o.created_at,
     count(*) OVER () AS total
   FROM orders o
   WHERE o.account_id = $1
@@ -78,7 +79,7 @@ function groupByOrder(lines: readonly LineDbRow[]): Map<string, LineDbRow[]> {
 
 function toRow(page: PageDbRow, lines: readonly LineDbRow[]): AccountOrderRow {
   return {
-    ...{ id: page.id, number: Number(page.number), status: page.status },
+    ...{ id: page.id, linkCode: page.link_code, number: Number(page.number), status: page.status },
     ...{ deliveryMode: page.delivery_mode, deliveryStatus: page.delivery_status },
     createdAt: page.created_at,
     expiresAt: earliest(lines),

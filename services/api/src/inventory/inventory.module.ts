@@ -19,6 +19,7 @@ import {
 } from './application/use-cases/collection-hold.use-cases.js';
 import { BlockHolderSalesUseCase } from './application/use-cases/block-holder-sales.use-case.js';
 import { ReleaseHolderReservationsUseCase } from './application/use-cases/release-holder-reservations.use-case.js';
+import { EnqueueOrderReturnUseCase } from './application/use-cases/enqueue-order-return.use-case.js';
 import { EnqueueReservationCommandUseCase } from './application/use-cases/enqueue-reservation-command.use-case.js';
 import { EnqueueStockCommandUseCase } from './application/use-cases/enqueue-stock-command.use-case.js';
 import { FreezeHolderReservationsUseCase } from './application/use-cases/freeze-holder-reservations.use-case.js';
@@ -120,6 +121,7 @@ const USE_CASES = [
     },
     ReservationCommandHandler,
     EnqueueReservationCommandUseCase,
+    EnqueueOrderReturnUseCase,
     SweepDueReservationsUseCase,
     StockCommandProcessor,
     ReservationSweeper,

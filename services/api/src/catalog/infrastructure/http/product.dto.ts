@@ -77,7 +77,7 @@ export interface ProductResponseDto {
   categoryId: string;
   name: string;
   slug: string;
-  photos: string[];
+  photos: { mediaId: string; color: string | null }[];
   description: string | null;
   active: boolean;
   variants: VariantResponseDto[];
@@ -102,7 +102,7 @@ export const toProductResponse = (product: ProductResult): ProductResponseDto =>
   categoryId: product.categoryId,
   name: product.name,
   slug: product.slug,
-  photos: [...product.photos],
+  photos: product.photos.map(({ mediaId, color }) => ({ mediaId, color })),
   description: product.description,
   active: product.active,
   variants: product.variants.map(toVariantResponse),
@@ -119,8 +119,18 @@ export const toProductPageResponse = (page: ProductPageResult): ProductPageRespo
   pageSize: page.pageSize,
 });
 
-// Las fotos se reemplazan completas: la lista de identificadores de imagen, en orden (la primera es la principal).
-export const photosSchema = z.object({
-  mediaIds: z.array(z.string().max(64)).max(20),
-});
+// Las fotos se reemplazan completas: cada una con su imagen y, si vale solo para un color, ese color; en orden
+// (la primera es la principal). La forma anterior (`mediaIds`) se rechaza con 400.
+export const photosSchema = z
+  .object({
+    photos: z
+      .array(
+        z.object({
+          mediaId: z.string().max(64),
+          color: z.string().max(60).nullable().optional(),
+        })
+      )
+      .max(20),
+  })
+  .strict();
 export type PhotosDto = z.infer<typeof photosSchema>;

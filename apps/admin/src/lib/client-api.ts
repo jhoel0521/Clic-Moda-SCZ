@@ -1,3 +1,5 @@
+import { clearPlaces } from './return-place';
+
 // Cliente del navegador: llama a las rutas /api/* del propio panel (que reenvían a la API con el token).
 export interface FieldIssue {
   field: string;
@@ -50,12 +52,17 @@ async function readBody(response: Response): Promise<unknown> {
   }
 }
 
+// Sesión vencida: se borran las alturas guardadas de las listas (D12) y se va a la entrada, con la ruta y su consulta
+// en `next` para volver al mismo filtro después de entrar.
+function leaveExpiredSession(): void {
+  clearPlaces();
+  window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+}
+
 // Cierra una respuesta: sesión vencida lleva al inicio de sesión y un error se convierte en ApiError.
 async function settle<T>(response: Response, path: string): Promise<T> {
   const data = await readBody(response);
-  if (response.status === 401 && typeof window !== 'undefined' && path !== 'login') {
-    window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname)}`);
-  }
+  if (response.status === 401 && typeof window !== 'undefined' && path !== 'login') leaveExpiredSession();
   if (!response.ok) {
     const message = messageOf(data, 'No se pudo completar la acción');
     throw new ApiError(response.status, message, issuesOf(data), codeOf(data), detailsOf(data));
@@ -68,16 +75,24 @@ export async function apiUpload<T>(path: string, form: FormData): Promise<T> {
   return settle<T>(await fetch(`/api/${path}`, { method: 'POST', body: form }), path);
 }
 
+// Un corte hecho con `AbortController` rechaza con un `AbortError`: no es un error de la API.
+// `AbortSignal.timeout()` rechaza con un `TimeoutError`; `controller.abort()`, con un `AbortError`.
+export const isAborted = (failure: unknown): boolean =>
+  failure instanceof DOMException && (failure.name === 'AbortError' || failure.name === 'TimeoutError');
+
+// `signal` es opcional: con él, quien llama puede cortar la petición (el tablero corta un paso a los 10 s).
 export async function api<T>(
   method: Method,
   path: string,
   body?: unknown,
-  extraHeaders?: Record<string, string>
+  extraHeaders?: Record<string, string>,
+  signal?: AbortSignal
 ): Promise<T> {
   const response = await fetch(`/api/${path}`, {
     method,
     headers: body === undefined ? extraHeaders : { 'Content-Type': 'application/json', ...extraHeaders },
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
   });
   return settle<T>(response, path);
 }

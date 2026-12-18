@@ -7,6 +7,7 @@ import {
   CUSTOMER_PASSWORD,
   customerCookie,
   customerSetCookie,
+  loginCustomer,
   OPEN_CUSTOMER_LIMITS,
   signUpCustomer,
 } from '../support/accounts.js';
@@ -150,12 +151,69 @@ function signOutCases(world: ReturnType<typeof useApp>): void {
   });
 }
 
+const logoutAll = (app: INestApplication<App>, cookie?: string): request.Test => {
+  const req = request(app.getHttpServer()).post('/customer/auth/logout/all');
+  return cookie ? req.set('Cookie', cookie) : req;
+};
+
+const meStatus = async (app: INestApplication<App>, cookie: string): Promise<number> =>
+  (await request(app.getHttpServer()).get('/customer/me').set('Cookie', cookie)).status;
+
+function signOutEverywhereCases(world: ReturnType<typeof useApp>): void {
+  // CA «Customer lost her phone»
+  it('con dos teléfonos abiertos, salir de todos da 204 y las dos cookies dejan de valer', async () => {
+    const first = await signUpCustomer(world.app, { email: 'ana@correo.bo' });
+    const second = await loginCustomer(world.app, 'ana@correo.bo');
+    expect(await meStatus(world.app, second.cookie)).toBe(200);
+
+    const res = await logoutAll(world.app, first.cookie).expect(204);
+
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(await meStatus(world.app, first.cookie)).toBe(401);
+    expect(await meStatus(world.app, second.cookie)).toBe(401);
+    expect(await countRows(world.db, 'customer_sessions', 'user_id', first.account.id)).toBe(0);
+  });
+}
+
+function signOutEverywhereOthersCases(world: ReturnType<typeof useApp>): void {
+  // CA «Account that signs in with Google»
+  it('una cuenta de Google sin contraseña también cierra todas sus sesiones con 204', async () => {
+    const { account, cookie } = await signUpCustomer(world.app, { email: 'luz@gmail.com' });
+    await world.db.query(
+      "UPDATE customer_accounts SET password_hash = NULL, google_subject = 'sub-luz' WHERE id = $1",
+      [account.id]
+    );
+
+    await logoutAll(world.app, cookie).expect(204);
+
+    expect(await meStatus(world.app, cookie)).toBe(401);
+    expect(await countRows(world.db, 'customer_sessions', 'user_id', account.id)).toBe(0);
+  });
+
+  // CA «Another account»
+  it('la sesión de otra clienta sigue abierta', async () => {
+    const ana = await signUpCustomer(world.app, { email: 'ana@correo.bo' });
+    const bea = await signUpCustomer(world.app, { email: 'bea@correo.bo' });
+
+    await logoutAll(world.app, ana.cookie).expect(204);
+
+    expect(await meStatus(world.app, bea.cookie)).toBe(200);
+  });
+
+  it('sin sesión, o con una cookie inventada, responde 401', async () => {
+    await logoutAll(world.app).expect(401);
+    await logoutAll(world.app, `clic_customer_sid=${'a'.repeat(43)}`).expect(401);
+  });
+}
+
 describe('registro, entrada y salida', () => {
   const world = useApp(OPEN_CUSTOMER_LIMITS);
   signUpCases(world);
   signUpFailureCases(world);
   signInCases(world);
   signOutCases(world);
+  signOutEverywhereCases(world);
+  signOutEverywhereOthersCases(world);
 });
 
 // Contadores propios: el cupo de la IP se sube para ver solo el cupo por correo.

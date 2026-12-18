@@ -4,7 +4,7 @@ description: "Light UX/UI review of what just changed — only the new or modifi
 license: MIT
 compatibility: Any agent supporting SKILL.md. Scripts need Node.js 18+ and .ux/ from ux-init; git is used to find changed files.
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
   profile: core
   kit: ux-kit
 ---
@@ -32,7 +32,7 @@ Fast and cheap by design: review only what changed, load only the knowledge need
 node .ux/scripts/scan.mjs --changed [base_ref] [app-paths…] --platform <web|mobile|desktop> [--include <glob>]… [--exclude <glob>]… --json
 ```
 (or `node .ux/scripts/scan.mjs <paths> …` for an explicit path). Run from the repo root so paths are repo-relative.
-- `--platform` only tunes touch-target severity. Use `mobile` if the app's platforms include android or ios, or if it is web that people use on phones (assume so for responsive web unless `config.yaml` says desktop-only); `desktop` for desktop apps; `web` only for desktop-only web. In monorepos with different apps changed, run once per group and pass that group's app paths (e.g. `--changed HEAD apps/web --platform web`).
+- `--platform` only tunes touch-target severity. Use the app's `input` (`config.yaml`, per app or top level): `touch` or `both` → `mobile`; `pointer` → `desktop`. With `input: auto` (the default): `mobile` for android/ios and for web, `desktop` for desktop apps. In monorepos with different apps changed, run once per group and pass that group's app paths (e.g. `--changed HEAD apps/web --platform web`).
 - In `--changed` mode only findings on **changed lines** are shown; the scanner reports how many pre-existing findings it hid. Put that number in the report (not the items) and suggest a full `ux-check <path>` baseline if it is high. Use `--all-lines` only if the user asks.
 - Every result is a **candidate**: open the code and confirm, reclassify or discard it. Final severity comes from `severity.md` + `config.yaml`, not from the scanner.
 
@@ -43,6 +43,8 @@ For the changed files the scanner ignores (or covers partially), read the diff a
 - **Standard**: colors, fonts, spacing, radii come from the theme/tokens; values match `.ux/standard/tokens.json`; copy uses the glossary in `users.md`.
 - **Platform conventions** for the app's platforms (`.ux/knowledge/platforms.md`, only the relevant section).
 - **Destructive actions / consents** (confirm or undo; no dark patterns).
+- **Coherence across screens**: for each changed component, find where the same concept appears elsewhere — list and detail, mobile and desktop, other apps in `config.yaml` — by searching its name and its domain words (e.g. `rg -l "SizePill|size|talla"`), and check that it looks and behaves the same (Similarity, Nielsen H4, WCAG 3.2.4). A different look is `aesthetic-consistency`; a different name for the same thing fails WCAG 3.2.4. Report these even though those files did not change.
+- **Interactions that replace content** (filters, variant selectors, tabs): if a dev URL is available, run `render.mjs <url> --interact` (step 5) to catch reloads, scroll jumps and lost focus.
 Load other knowledge files only when a finding needs justification.
 
 ## 3b. ux-laws checklist
@@ -67,6 +69,7 @@ SUGGESTIONS (report when they fail; they do not block)
 [ ] Aesthetic — at most 4 type sizes per screen (3 hierarchy levels + 1 small label), 2–3 font families    type-levels
 [ ] Aesthetic — consistent spacing system (multiples of 4 or 8)                         spacing-scale
 [ ] Aesthetic — limited, coherent color palette; one icon set; consistent radii        aesthetic-consistency
+[ ] Density — sizes follow the app's density; minimums are floors, not targets          oversized-ui
 ```
 <!-- ux-laws:checklist:end -->
 
@@ -82,9 +85,9 @@ If `users.md`/`brand.md` still contain `{{…}}` placeholders, skip glossary/bra
 ## 5. Optional render pass
 Only if the user asks or a dev URL is known and cheap to use:
 ```bash
-node .ux/scripts/render.mjs <url> --out .ux/reports/render [--dark]
+node .ux/scripts/render.mjs <url> --out .ux/reports/render [--dark] [--interact]
 ```
-(needs Playwright; if missing, say how to install and skip).
+(needs Playwright; if missing, say how to install and skip). Add `--interact` when the change touches filters, variant selectors, tabs or anything that updates part of the page: it chooses options like a user and reports reloads, scroll jumps and lost focus. It runs the page's handlers, so only on a dev or staging URL.
 
 ## 6. Report
 Use `.ux/knowledge/severity.md` (fixed base + `config.yaml → severity` overrides + `exceptions`). Keep it short: verdict, counts, findings (most severe first) with file:line, rule id, law (e.g. `fitts-spacing · Fitts`), evidence and a concrete fix, then the ux-laws checklist marked ✅/❌/⚠️/❔ per screen. Record the standard version from `.ux/standard/CHANGELOG.md`. Save to `.ux/reports/YYYY-MM-DD-ux-check-<scope>.md` (scope = the app name, or `changes` for multi-app diffs, or the reviewed folder name) (template `.ux/reports/_template.md`). In the chat: verdict, counts, top findings, and offer to fix blockers and majors now.

@@ -8,7 +8,7 @@ import { defineConfig, devices } from '@playwright/test';
 const API = 'http://localhost:10016';
 const SHOP = 'http://localhost:10017';
 const MOBILE =
-  /smoke|password-toggle|filters-checkbox|catalog-masonry|catalog-more|home-bento|text-zoom|controls/;
+  /smoke|password-toggle|filters-checkbox|catalog-masonry|catalog-more|home-bento|text-zoom|controls|live-order|long-session/;
 const DESKTOP = /smoke|password-toggle|filters-checkbox|catalog-masonry|home-bento|text-zoom/;
 
 export default defineConfig({

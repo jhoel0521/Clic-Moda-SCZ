@@ -51,7 +51,7 @@ const button = 'btn btn-primary';
           {data.items.map((order) => (
             <li>
               <a
-                href={`/pedido/${encodeURIComponent(order.id)}`}
+                href={`/pedido/${encodeURIComponent(order.linkCode)}`}
                 class="flex min-h-12 flex-col gap-0.5 rounded-xl border border-line bg-white px-4 py-3 text-ink"
               >
                 <span class="flex justify-between gap-3 font-semibold">

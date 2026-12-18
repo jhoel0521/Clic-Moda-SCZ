@@ -28,8 +28,16 @@ describe('POST /auth/login: inicio de sesión', () => {
     const res = await login('valido@tienda.com', STAFF_PASSWORD).expect(200);
 
     expect(res.body.user.roles).toEqual(['DESPACHO', 'ATENCION']);
-    expect(res.body.expiresInSeconds).toBeLessThanOrEqual(8 * 60 * 60);
+    expect(res.body.expiresInSeconds).toBe(7_776_000);
     expect(JSON.stringify(res.body)).not.toMatch(/scrypt|clave-segura/);
+  });
+
+  it('SA «Sign-in»: la clave de la sesión empieza con staff_ y no hay token de renovación', async () => {
+    await seedStaff(app, 'clave@tienda.com', [Role.GERENTE]);
+    const res = await login('clave@tienda.com', STAFF_PASSWORD).expect(200);
+
+    expect(res.body.accessToken).toMatch(/^staff_[0-9a-f]{16}_[A-Za-z0-9_-]{43}$/);
+    expect(res.body).not.toHaveProperty('refreshToken');
   });
 
   it('no necesita credenciales previas: la ruta es pública', async () => {

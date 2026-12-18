@@ -148,8 +148,33 @@ function accountCasesPart3(make: RetentionFactory): void {
   });
 }
 
+function accountCasesPart4(make: RetentionFactory): void {
+  // DR «Account with money to give back»
+  it('una cuenta inactiva con dinero por devolver en su pedido entregado no se lista', async () => {
+    const { repo, seed } = await make();
+    await seed.account({ lastSignInAt: daysAgo(400), orderStatus: 'PAID', refund: 'DUE' });
+
+    expect(await repo.idleAccounts(CUTOFFS, 50)).toEqual([]);
+    expect(await repo.countIdleAccounts(CUTOFFS)).toBe(0);
+  });
+
+  it('con la devolución ya registrada, la cuenta inactiva se lista', async () => {
+    const { repo, seed } = await make();
+    const settled: SeedAccount = {
+      lastSignInAt: daysAgo(400),
+      orderStatus: 'PAID',
+      refund: 'DONE',
+    };
+    const id = await seed.account(settled);
+
+    expect(await repo.idleAccounts(CUTOFFS, 50)).toEqual([id]);
+    expect(await repo.countIdleAccounts(CUTOFFS)).toBe(1);
+  });
+}
+
 export function accountCases(make: RetentionFactory): void {
   accountCasesPart1(make);
   accountCasesPart2(make);
   accountCasesPart3(make);
+  accountCasesPart4(make);
 }

@@ -34,6 +34,15 @@ function hit(route: RouteInfo, headers: Record<string, string> = {}): request.Te
   return route.method === 'get' || route.method === 'delete' ? req : req.send({});
 }
 
+describe('la ruta de avisos del pedido', () => {
+  it('la ruta de avisos del pedido es pública y no pide sesión de nadie', () => {
+    const live = routes.find((route) => route.template === '/public/orders/:id/live');
+
+    expect(live).toMatchObject({ method: 'get', kind: 'public', optional: false });
+    expect(of('staff').map(label)).not.toContain('GET /public/orders/:id/live');
+  });
+});
+
 describe('la tabla de rutas', () => {
   it('encuentra rutas del personal, de clienta y públicas', () => {
     expect(of('staff').length).toBeGreaterThan(0);
@@ -102,6 +111,13 @@ describe('SA «Staff token on customer routes»', () => {
     },
     LOOP_TIMEOUT_MS
   );
+
+  // CA «Customer lost her phone»
+  it('`POST /customer/auth/logout/all` es una ruta de clienta que exige sesión', () => {
+    const route = of('customer').find((r) => label(r) === 'POST /customer/auth/logout/all');
+
+    expect(route).toMatchObject({ optional: false, publicAndCustomer: false });
+  });
 
   it('las rutas de sesión opcional son `POST /customer/auth/logout` y `POST /public/orders`', () => {
     const optional = of('customer')

@@ -56,6 +56,14 @@ describe('validatePlaceOrder, OL «Field errors»', () => {
   });
 });
 
+describe('validatePlaceOrder, las modalidades que se piden al crear', () => {
+  it('OD «Terminal at creation»: TERMINAL da error en deliveryMode y DELIVERY y PICKUP no', () => {
+    expect(fieldsOf({ deliveryMode: 'TERMINAL' })).toEqual(['deliveryMode']);
+    expect(fieldsOf({ deliveryMode: 'DELIVERY' })).toEqual([]);
+    expect(fieldsOf({ deliveryMode: 'PICKUP' })).toEqual([]);
+  });
+});
+
 describe('validatePlaceOrder, clave, variantes y ref', () => {
   it('OL «Missing key»: sin clave da error en idempotencyKey', () => {
     expect(fieldsOf({ idempotencyKey: null })).toEqual(['idempotencyKey']);

@@ -60,7 +60,7 @@ function Held({ order, serverNow }: { order: HeldOrder; serverNow: string }) {
 
 function Retained({ id }: { id: string }) {
   return (
-    <a href={`/pedidos?pedido=${id}`} className="text-link inline-flex min-h-11 items-center font-semibold underline">
+    <a href={`/pedidos/${id}`} className="text-link inline-flex min-h-11 items-center font-semibold underline">
       Revisar en Pedidos
     </a>
   );

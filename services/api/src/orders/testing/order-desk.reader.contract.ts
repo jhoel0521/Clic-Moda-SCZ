@@ -1,5 +1,11 @@
 import type { DeskSearch } from '../domain/desk-query.js';
-import type { DeskFilter, DeskGroup, OrderDeskReader } from '../domain/order-desk.reader.port.js';
+import type {
+  DeskDelivery,
+  DeskFilter,
+  DeskGroup,
+  OrderDeskReader,
+} from '../domain/order-desk.reader.port.js';
+import type { RefundLine } from '../domain/entities/order-refund.js';
 import type { SnapshotStatus } from '../domain/reservation-snapshot.js';
 import type {
   AttentionReason,
@@ -9,6 +15,7 @@ import type {
   OrderSource,
   OrderStatus,
 } from '../domain/value-objects/order-values.js';
+import type { RefundKind, RefundStatus } from '../domain/value-objects/refund-values.js';
 
 export interface DeskLineSpec {
   sku: string;
@@ -30,13 +37,33 @@ export interface DeskOrderSpec {
   recipientName: string | null;
   attentionReason?: AttentionReason;
   paymentClaimedAt?: Date;
-  // El pago y el paso de entrega. Un paso avanzado lleva sus horas y personas; `deliveredAt` fija la
-  // hora de la entrega y, sin ella, vale la del pago o la de creación.
+  // El pago y el paso de entrega. Un paso avanzado lleva sus horas y personas; cada hora que la
+  // prueba no fija vale la del pago o, sin pago, la de creación: `preparedAt` en todo paso salvo
+  // `PENDING`, y `sentAt`, `deliveredAt` y `returnedAt` solo en su propio paso.
   paidAt?: Date;
   deliveryStatus?: DeliveryStatus;
+  preparedAt?: Date;
+  sentAt?: Date;
   deliveredAt?: Date;
+  returnedAt?: Date;
+  // La cita del recojo (solo con `PICKUP`) y la ciudad del envío (obligatoria con `TERMINAL`, y solo
+  // con ella).
+  pickupAt?: Date;
+  deliveryCity?: string;
   deliveryAddress?: string;
   lines: DeskLineSpec[];
+  // Sus devoluciones, numeradas desde 1 en este orden (order-refunds D3).
+  refunds?: DeskRefundSpec[];
+}
+
+// Una devolución sembrada en un pedido: sin `kind`, `EXTRA`. Las líneas de una `PAIRS` son las del
+// pedido. Con SQL, lo que no se fija lo completa `insertRefund` de `test/orders/orders-sql.ts`.
+export interface DeskRefundSpec {
+  kind?: RefundKind;
+  status: RefundStatus;
+  amountCents: number;
+  openedAt: Date;
+  lines?: RefundLine[];
 }
 
 // El mundo del contrato: el lector y la forma de sembrar un pedido; devuelve su id y su número.
@@ -244,9 +271,22 @@ function pageCases(make: Factory): void {
 const paidIn = (deliveryStatus: DeliveryStatus, over: Partial<DeskOrderSpec> = {}): DeskOrderSpec =>
   deskOrder({ status: 'PAID', deliveryMode: 'PICKUP', deliveryStatus, ...over });
 
+// Un pedido `PAID` por terminal a Cochabamba: es la modalidad que admite todos los pasos.
+const terminalIn = (
+  deliveryStatus: DeliveryStatus,
+  over: Partial<DeskOrderSpec> = {}
+): DeskOrderSpec =>
+  deskOrder({
+    status: 'PAID',
+    deliveryMode: 'TERMINAL',
+    deliveryCity: 'Cochabamba',
+    deliveryStatus,
+    ...over,
+  });
+
 const listDelivery = (
   reader: OrderDeskReader,
-  delivery: DeliveryStatus,
+  delivery: DeskDelivery,
   over: Partial<DeskFilter> = {}
 ) => reader.list({ ...listAll, group: 'all', delivery, ...over });
 
@@ -366,7 +406,96 @@ function deliveryEmptyRowCases(make: Factory): void {
   });
 }
 
+function deliveryOpenCases(make: Factory): void {
+  it('DK «Open orders»: los tres pasos que faltan, el pagado hace más tiempo primero', async () => {
+    const { reader, seed } = await make();
+    const sent = await seed(terminalIn('SENT', { paidAt: at(0) }));
+    const prepared = await seed(paidIn('PREPARED', { paidAt: at(10) }));
+    const pending = await seed(paidIn('PENDING', { paidAt: at(20) }));
+    await seed(paidIn('DELIVERED', { paidAt: at(1), deliveredAt: at(50) }));
+    await seed(terminalIn('RETURNED', { paidAt: at(2), returnedAt: at(60) }));
+    await seed(deskOrder({ status: 'RESERVED', createdAt: at(3) }));
+
+    const { rows, total } = await listDelivery(reader, 'OPEN');
+
+    expect(rows.map((r) => r.number)).toEqual([sent.number, prepared.number, pending.number]);
+    expect(total).toBe(3);
+  });
+
+  it('con el mismo pago, el número menor va primero entre los abiertos', async () => {
+    const { reader, seed } = await make();
+    for (const number of [8, 3, 5]) await seed(paidIn('PENDING', { number, paidAt: at(10) }));
+
+    const { rows } = await listDelivery(reader, 'OPEN');
+
+    expect(rows.map((r) => r.number)).toEqual([3, 5, 8]);
+  });
+}
+
+function deliveryClosedCases(make: Factory): void {
+  it('DK «Closed orders»: el cierre más nuevo primero, entregado o devuelto', async () => {
+    const { reader, seed } = await make();
+    const delivered = await seed(paidIn('DELIVERED', { paidAt: at(0), deliveredAt: at(120) }));
+    const returned = await seed(terminalIn('RETURNED', { paidAt: at(5), returnedAt: at(180) }));
+    const older = await seed(terminalIn('RETURNED', { paidAt: at(9), returnedAt: at(60) }));
+    await seed(terminalIn('SENT', { paidAt: at(1) }));
+    await seed(deskOrder({ status: 'RESERVED', createdAt: at(3) }));
+
+    const { rows, total } = await listDelivery(reader, 'CLOSED');
+
+    const numbers = [returned.number, delivered.number, older.number];
+    expect([rows.map((r) => r.number), total]).toEqual([numbers, 3]);
+  });
+
+  it('con el mismo cierre, el número mayor va primero', async () => {
+    const { reader, seed } = await make();
+    const closing = { paidAt: at(0), deliveredAt: at(30) };
+    for (const number of [4, 9, 6]) await seed(paidIn('DELIVERED', { number, ...closing }));
+
+    const { rows } = await listDelivery(reader, 'CLOSED');
+
+    expect(rows.map((r) => r.number)).toEqual([9, 6, 4]);
+  });
+}
+
+function deliveryReturnedCases(make: Factory): void {
+  it('el cierre con devolución no tiene hora de entrega y trae la del cierre', async () => {
+    const { reader, seed } = await make();
+    await seed(terminalIn('RETURNED', { paidAt: at(0), returnedAt: at(90) }));
+
+    const { rows } = await listDelivery(reader, 'CLOSED');
+
+    expect(rows[0]).toMatchObject({ deliveredAt: null, returnedAt: at(90) });
+  });
+}
+
+function deliveryTimesCases(make: Factory): void {
+  it('OD «Row of a delivered order»: la hora de cada paso, la cita y la ciudad', async () => {
+    const { reader, seed } = await make();
+    const hours = { paidAt: at(0), preparedAt: at(10), sentAt: at(20), deliveredAt: at(30) };
+    await seed(terminalIn('DELIVERED', hours));
+
+    const { rows } = await listGroup(reader, 'paid');
+
+    expect(rows[0]).toMatchObject({ ...hours, returnedAt: null, deliveryCity: 'Cochabamba' });
+    expect(rows[0]).toMatchObject({ pickupAt: null, deliveryAddress: null });
+  });
+
+  it('un recojo con cita trae la cita y no trae ciudad', async () => {
+    const { reader, seed } = await make();
+    await seed(paidIn('PREPARED', { paidAt: at(0), pickupAt: at(240) }));
+
+    const { rows } = await listGroup(reader, 'paid');
+
+    expect(rows[0]).toMatchObject({ pickupAt: at(240), deliveryCity: null, sentAt: null });
+  });
+}
+
 function deliveryCases(make: Factory): void {
+  deliveryOpenCases(make);
+  deliveryClosedCases(make);
+  deliveryReturnedCases(make);
+  deliveryTimesCases(make);
   deliveryOrderCases(make);
   deliveryDeliveredCases(make);
   deliveryScopeCases(make);
@@ -520,6 +649,125 @@ function searchCases(make: Factory): void {
   searchScopeCases(make);
 }
 
+const DAY = 24 * 60;
+
+const due = (amountCents: number, openedAt: Date, kind?: RefundKind): DeskRefundSpec => ({
+  kind,
+  status: 'DUE',
+  amountCents,
+  openedAt,
+});
+
+// Un `RETURNED` con una devolución `DUE` de ayer, un `CANCELLED` con una de hace 3 días, un
+// `DELIVERED` con una `DONE` y uno por preparar con una `VOID`. «Hoy» es `at(4 * DAY)`.
+async function seedRefundGroup(world: DeskWorld) {
+  const yesterday = [due(28000, at(3 * DAY), 'RETURN')];
+  const returned = await world.seed(
+    paidIn('RETURNED', { paidAt: at(0), returnedAt: at(3 * DAY), refunds: yesterday })
+  );
+  const cancelled = await world.seed(
+    deskOrder({
+      ...{ status: 'CANCELLED', createdAt: at(1), attentionReason: 'CANCELLED_WITH_PAYMENT' },
+      ...{ paymentClaimedAt: at(2), refunds: [due(28000, at(DAY), 'UNUSED')] },
+    })
+  );
+  const done: DeskRefundSpec = { ...due(28000, at(2 * DAY)), status: 'DONE' };
+  await world.seed(paidIn('DELIVERED', { paidAt: at(2), deliveredAt: at(DAY), refunds: [done] }));
+  await world.seed(paidIn('PENDING', { paidAt: at(3), refunds: [{ ...done, status: 'VOID' }] }));
+  return { returned, cancelled };
+}
+
+function refundGroupCases(make: Factory): void {
+  it('DK «Refund group»: la devolución DUE más antigua primero, sin las DONE ni las VOID', async () => {
+    const world = await make();
+    const { returned, cancelled } = await seedRefundGroup(world);
+
+    const { rows, total } = await listGroup(world.reader, 'refund');
+
+    expect([rows.map((r) => r.number), total]).toEqual([[cancelled.number, returned.number], 2]);
+  });
+
+  it('con la misma hora, el número menor va primero', async () => {
+    const world = await make();
+    for (const number of [8, 3, 5]) {
+      await world.seed(deskOrder({ number, status: 'PAID', refunds: [due(1000, at(10))] }));
+    }
+
+    expect((await listGroup(world.reader, 'refund')).rows.map((r) => r.number)).toEqual([3, 5, 8]);
+  });
+
+  it('Despacho pide el grupo de devoluciones y recibe los pagados, del más nuevo al más viejo', async () => {
+    const world = await make();
+    await world.seed(deskOrder({ status: 'PAID', createdAt: at(1), refunds: [due(1000, at(5))] }));
+    await world.seed(deskOrder({ status: 'PAID', createdAt: at(2) }));
+    await world.seed(deskOrder({ status: 'CANCELLED', refunds: [due(1000, at(3), 'UNUSED')] }));
+
+    const { rows } = await listGroup(world.reader, 'refund', true);
+
+    expect(rows.map((r) => r.createdAt)).toEqual([at(2), at(1)]);
+  });
+}
+
+function refundDueCases(make: Factory): void {
+  it('DK «Row with money due»: 20000 y 3000 suman 23000 desde las 10:00', async () => {
+    const { reader, seed } = await make();
+    await seed(deskOrder({ status: 'PAID', refunds: [due(20000, at(0)), due(3000, at(120))] }));
+
+    const { rows } = await listGroup(reader, 'all');
+
+    expect(rows[0]?.refundDue).toEqual({ cents: 23000, since: at(0) });
+  });
+
+  it('DK «Row without money due»: con la única devolución DONE, null', async () => {
+    const { reader, seed } = await make();
+    const done: DeskRefundSpec = { ...due(20000, at(0)), status: 'DONE' };
+    await seed(deskOrder({ status: 'PAID', refunds: [done] }));
+    await seed(deskOrder({ status: 'PAID', createdAt: at(1) }));
+
+    const { rows } = await listGroup(reader, 'all');
+
+    expect(rows.map((r) => r.refundDue)).toEqual([null, null]);
+  });
+
+  it('un pedido de dos líneas con dos devoluciones trae cada línea una sola vez', async () => {
+    const { reader, seed } = await make();
+    const lines = [LINE, { ...LINE, sku: 'BOT-38' }];
+    await seed(deskOrder({ status: 'PAID', lines, refunds: [due(1000, at(0)), due(2000, at(1))] }));
+
+    const [row] = (await listGroup(reader, 'refund')).rows;
+
+    expect(row?.lines.map((l) => l.lineNo)).toEqual([1, 2]);
+    expect([row?.totalCents, row?.refundDue?.cents]).toEqual([56000, 3000]);
+  });
+}
+
+function refundsDueCases(make: Factory): void {
+  it('DK «Two refunds in one order»: dos pedidos deben, sin importar el grupo', async () => {
+    const { reader, seed } = await make();
+    await seed(deskOrder({ status: 'PAID', refunds: [due(1000, at(0)), due(2000, at(1))] }));
+    await seed(deskOrder({ status: 'PAID', createdAt: at(1), refunds: [due(3000, at(2))] }));
+    const done: DeskRefundSpec = { ...due(4000, at(3)), status: 'DONE' };
+    await seed(deskOrder({ status: 'PAID', createdAt: at(2), refunds: [done] }));
+    await seed(deskOrder({ createdAt: at(3) }));
+
+    expect(await reader.refundsDue()).toBe(2);
+    expect((await listGroup(reader, 'awaiting')).total).toBe(1);
+  });
+
+  it('sin devoluciones DUE, cero', async () => {
+    const { reader, seed } = await make();
+    await seed(deskOrder());
+
+    expect(await reader.refundsDue()).toBe(0);
+  });
+}
+
+function refundCases(make: Factory): void {
+  refundGroupCases(make);
+  refundDueCases(make);
+  refundsDueCases(make);
+}
+
 // Contrato del puerto OrderDeskReader: lo cumplen el fake y `SqlOrderDeskReader` con Postgres.
 export function orderDeskReaderContract(label: string, make: Factory): void {
   describe(`OrderDeskReader (${label})`, () => {
@@ -538,4 +786,5 @@ export function orderDeskRowCases(make: Factory): void {
   pageCases(make);
   deliveryCases(make);
   webHoldCases(make);
+  refundCases(make);
 }

@@ -11,7 +11,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadPorts } from './ports.mjs';
-import { applyPlan, groupBySlug, listProducts, login, loginPanel, plan } from './lib/seed-photos.mjs';
+import { applyPlan, groupBySlug, listProducts, login, loginPanel, logout, plan } from './lib/seed-photos.mjs';
 
 const fail = (message) => (console.error(`✖ ${message}`), process.exit(1));
 
@@ -42,17 +42,34 @@ function show(items) {
   }
 }
 
-async function main() {
-  const { folder, dry, force } = options(process.argv.slice(2));
-  const groups = groupBySlug(readdirSync(folder));
-  if (groups.size === 0) fail(`No hay archivos con el formato <slug>-<n>.jpg en ${folder}`);
-  const ctx = await session();
-  const items = plan(groups, await listProducts(ctx), { force });
+// Sale al terminar, bien o mal. Si salir falla solo avisa: no cambia el resultado de la carga ni tapa su error.
+async function signOut(ctx) {
+  try {
+    await logout(ctx);
+  } catch (error) {
+    console.warn(`⚠ No se pudo cerrar la sesión: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+async function upload(ctx, { folder, dry, force }) {
+  const items = plan(groupBySlug(readdirSync(folder)), await listProducts(ctx), { force });
   show(items);
   if (dry) return console.log('Prueba (--dry): no se subió nada.');
   for (const item of items.filter((entry) => entry.product)) {
     const count = await applyPlan(ctx, item, (name) => readFileSync(resolve(folder, name)));
     console.log(`↑ ${item.slug}: ${count} foto(s) subidas y asignadas`);
+  }
+}
+
+// `fail` termina el proceso: solo se llama antes de entrar o desde el catch final, cuando `finally` ya salió.
+async function main() {
+  const opts = options(process.argv.slice(2));
+  if (groupBySlug(readdirSync(opts.folder)).size === 0) fail(`No hay archivos con el formato <slug>-<n>.jpg en ${opts.folder}`);
+  const ctx = await session();
+  try {
+    await upload(ctx, opts);
+  } finally {
+    await signOut(ctx);
   }
 }
 

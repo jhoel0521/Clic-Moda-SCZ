@@ -27,7 +27,8 @@ export interface CreatedProduct {
 export async function createProduct(api: APIRequestContext, name: string): Promise<CreatedProduct> {
   const categoryName = `Cat ${name}`;
   const category = await (await api.post('/api/catalog/categories', { data: { name: categoryName } })).json();
-  const variants = [{ size: '38', color: 'Negro', price: '250.00' }];
+  // SKU escrito y único: el generado («BOT-38-NEG», «SAN-38-NEG»…) solo tiene 50 sufijos por nombre.
+  const variants = [{ sku: `E2E-${randomUUID().slice(0, 13)}`, size: '38', color: 'Negro', price: '250.00' }];
   const response = await api.post('/api/catalog/products', { data: { categoryId: category.id, name, variants } });
   const [first] = (await response.json()).variants;
   return { categoryName, sku: first.sku, variantId: first.id };
@@ -93,4 +94,17 @@ export async function createCustomerAccount(input: CreatedCustomer): Promise<{ i
   const account = await profile.json();
   await api.dispose();
   return account;
+}
+
+export type StorageState = Awaited<ReturnType<APIRequestContext['storageState']>>;
+
+// Entra por la ruta real del panel con una persona que NO está en `AUTH` y devuelve su cookie. Cada llamada es una
+// entrada nueva (una sesión más en la API): la API limita 5 por correo cada 15 minutos.
+export async function loginAs(email: string): Promise<StorageState> {
+  const api = await playwrightRequest.newContext({ baseURL: ADMIN });
+  const response = await api.post('/api/login', { data: { email, password: PASSWORD } });
+  expect(response.ok()).toBe(true);
+  const state = await api.storageState();
+  await api.dispose();
+  return state;
 }

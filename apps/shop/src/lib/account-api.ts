@@ -102,6 +102,9 @@ export const signIn = (ctx: Ctx, body: { email: string; password: string }): Rep
   request(ctx, json('POST', '/customer/auth/login', body));
 export const signOut = (ctx: Ctx): Reply<null> =>
   request(ctx, json('POST', '/customer/auth/logout'));
+// Cierra todas las sesiones de la cuenta, también esta: 204, o 401 si la sesión ya no vale.
+export const signOutEverywhere = (ctx: Ctx): Reply<null> =>
+  request(ctx, json('POST', '/customer/auth/logout/all'));
 export const googleStart = (ctx: Ctx): Reply<{ url: string }> =>
   request(ctx, json('GET', '/customer/auth/google/login'));
 export const googleFinish = (
@@ -134,6 +137,9 @@ export const listAccountOrders = (ctx: Ctx, page: number): Reply<OrdersPage> =>
   request(ctx, json('GET', `/customer/orders?page=${String(page)}`));
 export const claimOrder = (ctx: Ctx, orderId: string): Reply<{ orderId: string }> =>
   request(ctx, json('POST', '/customer/orders/claim', { orderId }));
+export type OrderAccountLink = 'MINE' | 'AVAILABLE' | 'NONE';
+export const getOrderAccountLink = (ctx: Ctx, orderId: string): Reply<{ link: OrderAccountLink }> =>
+  request(ctx, json('GET', `/customer/orders/${encodeURIComponent(orderId)}/account-link`));
 
 export interface AccountOptions {
   google: boolean;

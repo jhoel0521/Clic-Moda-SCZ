@@ -28,7 +28,8 @@ const db = (): DataSource => app.get(DataSource);
 const reconcileOpen = () => app.get(ReconcileOpenOrdersUseCase).execute(null);
 const confirm = (orderId: string, confirmedBy: string = randomUUID()) =>
   app.get(ConfirmPaymentUseCase).execute({ orderId, confirmedBy, maxWaitMs: 0 });
-const cancel = (orderId: string) => app.get(CancelOrderUseCase).execute({ orderId });
+const cancel = (orderId: string) =>
+  app.get(CancelOrderUseCase).execute({ orderId, by: randomUUID() });
 
 type OrderRow = {
   status: string;

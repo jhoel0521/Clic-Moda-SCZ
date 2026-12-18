@@ -12,7 +12,6 @@ const KEYS = [
   'NODE_ENV',
   'PORT',
   'DB_PASSWORD',
-  'AUTH_JWT_KEY',
   'RESERVATION_TTL_SECONDS',
   'RESERVATION_CONFIRM_HOLD_SECONDS',
   'RESERVATION_SWEEPER',
@@ -84,7 +83,6 @@ function useValidEnv(): void {
   beforeEach(() => {
     restoreEnv = snapshotEnv();
     process.env.DB_PASSWORD = 'secreto';
-    process.env.AUTH_JWT_KEY = 'k'.repeat(32);
   });
 
   afterEach(() => restoreEnv());
@@ -112,12 +110,6 @@ describe('Configuración (e2e): variables obligatorias', () => {
 
   it('no arranca si falta DB_PASSWORD', async () => {
     delete process.env.DB_PASSWORD;
-
-    await expect(compileConfig()).rejects.toThrow();
-  });
-
-  it('no arranca si falta AUTH_JWT_KEY', async () => {
-    delete process.env.AUTH_JWT_KEY;
 
     await expect(compileConfig()).rejects.toThrow();
   });

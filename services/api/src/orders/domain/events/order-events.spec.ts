@@ -3,10 +3,12 @@ import {
   OrderCancelled,
   OrderExpired,
   OrderPaid,
+  OrderPairsReturned,
   OrderPaymentConfirmed,
   OrderPlaced,
   OrderRejected,
   OrderReserved,
+  OrderReturned,
   type LineRef,
   type OrderEvent,
   type OrderEventFields,
@@ -25,6 +27,7 @@ const RELEASE: ReservationRef[] = [
   { reservationId: '33333333-3333-4333-8333-333333333333', variantId: 'v1', units: 1 },
 ];
 const LINES: LineRef[] = [{ ...RELEASE[0], lineNo: 1 }];
+const RETURNED_LINE = { lineNo: 1, variantId: 'v1', units: 2 };
 const BASE_KEYS = ['attempt', 'customerId', 'number', 'orderId', 'status'];
 
 const CASES: [string, OrderEvent, string[]][] = [
@@ -43,6 +46,12 @@ const CASES: [string, OrderEvent, string[]][] = [
     'order.attention_required',
     new OrderAttentionRequired(FIELDS, 'PAYMENT_TO_CONFIRM', AT),
     ['reason'],
+  ],
+  ['order.returned', new OrderReturned(FIELDS, 'u1', [RETURNED_LINE], AT), ['lines', 'returnedBy']],
+  [
+    'order.pairs_returned',
+    new OrderPairsReturned(FIELDS, 2, 'u1', [RETURNED_LINE], AT),
+    ['lines', 'refundNo', 'returnedBy'],
   ],
 ];
 
@@ -82,5 +91,41 @@ describe('eventos del pedido: contenido', () => {
     event.toPayload().lines[0].units = 99;
 
     expect(event.toPayload().lines[0].units).toBe(1);
+  });
+});
+
+describe('eventos del pedido: order.returned', () => {
+  it('OD «The event carries no personal data»: solo lleva quién cierra y los pares', () => {
+    const payload = new OrderReturned(FIELDS, 'u1', [RETURNED_LINE], AT).toPayload();
+
+    expect(payload).toEqual({ ...FIELDS, returnedBy: 'u1', lines: [RETURNED_LINE] });
+    for (const key of ['deliveryAddress', 'city', 'recipientPhone', 'note', 'tracking']) {
+      expect(payload).not.toHaveProperty(key);
+    }
+  });
+
+  it('el payload es una copia de sus líneas', () => {
+    const event = new OrderReturned(FIELDS, 'u1', [RETURNED_LINE], AT);
+    event.toPayload().lines[0].units = 99;
+
+    expect(event.toPayload().lines[0].units).toBe(2);
+  });
+});
+
+describe('eventos del pedido: order.pairs_returned', () => {
+  it('OR «Given-back pairs return to stock once»: el número, quién la abrió y los pares, nada más', () => {
+    const payload = new OrderPairsReturned(FIELDS, 2, 'u1', [RETURNED_LINE], AT).toPayload();
+
+    expect(payload).toEqual({ ...FIELDS, refundNo: 2, returnedBy: 'u1', lines: [RETURNED_LINE] });
+    for (const key of ['note', 'method', 'kind', 'amountCents', 'doneBy', 'voidedBy']) {
+      expect(payload).not.toHaveProperty(key);
+    }
+  });
+
+  it('el payload es una copia de sus líneas', () => {
+    const event = new OrderPairsReturned(FIELDS, 2, 'u1', [RETURNED_LINE], AT);
+    event.toPayload().lines[0].units = 99;
+
+    expect(event.toPayload().lines[0].units).toBe(2);
   });
 });

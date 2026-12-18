@@ -1,5 +1,7 @@
+import { at, orderIn, refundOf, STAFF_ID } from '../../testing/order-builders.js';
 import { Ref } from '../value-objects/ref.vo.js';
 import type { LineStatus } from '../value-objects/order-values.js';
+import { OrderLinkCode } from '../value-objects/order-link-code.vo.js';
 import { Order, type PlaceOrderInput } from './order.entity.js';
 import { OrderLine } from './order-line.js';
 
@@ -25,6 +27,7 @@ function input(overrides: Partial<PlaceOrderInput> = {}): PlaceOrderInput {
     ref: Ref.of('live-nov'),
     recipientName: 'Ana',
     cartCode: null,
+    linkCode: OrderLinkCode.generate(),
     createdBy: 'staff-1',
     lines: [lineInput(1, 2, 15000), lineInput(2, 1, 9000)],
     ...overrides,
@@ -67,6 +70,58 @@ describe('Order.place: origen y estado inicial', () => {
       null,
       null,
     ]);
+  });
+});
+
+describe('Order, OD «New order»: sin datos de despacho al nacer', () => {
+  it('por preparar, sin salida, cita, ciudad, seguimiento, notas, problema ni cierre', () => {
+    const order = Order.place(input(), NOW);
+    const nulls = [order.sentAt, order.sentBy, order.pickupAt, order.deliveryCity];
+    const texts = [order.recipientPhone, order.tracking, order.warehouseNote, order.problemKind];
+    const closing = [order.returnedAt, order.returnedBy, order.returnReason, order.returnedLines];
+
+    expect(order.deliveryStatus).toBe('PENDING');
+    expect([...nulls, ...texts, ...closing].every((value) => value === null)).toBe(true);
+  });
+
+  it('pullLog no entrega nada y una segunda llamada tampoco', () => {
+    const order = Order.place(input(), NOW);
+
+    expect([order.pullLog(), order.pullLog()]).toEqual([[], []]);
+  });
+});
+
+describe('Order: devoluciones', () => {
+  it('un pedido nuevo nace sin devoluciones', () => {
+    expect(Order.place(input(), NOW).refunds).toEqual([]);
+  });
+
+  it('las devoluciones que entrega son copias: cambiarlas no cambia el pedido', () => {
+    const lines = [{ lineNo: 1, units: 1, restock: false }];
+    const order = orderIn('PAID', ['SOLD'], { refunds: [refundOf({ kind: 'PAIRS', lines })] });
+
+    (order.refunds[0]?.lines[0] as { units: number }).units = 9;
+    (order.snapshot().refunds[0] as { amountCents: number }).amountCents = 1;
+
+    expect(order.refunds[0]).toMatchObject({ amountCents: 10000, lines });
+    expect(Order.restore(order.snapshot()).refunds).toEqual(order.refunds);
+  });
+});
+
+describe('Order: código de enlace', () => {
+  it('un pedido nuevo lleva el código que recibió', () => {
+    const linkCode = OrderLinkCode.generate();
+
+    expect(Order.place(input({ linkCode }), NOW).linkCode.equals(linkCode)).toBe(true);
+  });
+
+  it('LK Code after paying: el código es el mismo al pagarse, prepararse y entregarse', () => {
+    const linkCode = OrderLinkCode.generate();
+    const order = orderIn('PAID', ['SOLD'], { deliveryMode: 'PICKUP', linkCode, paid: true });
+    order.markPrepared(STAFF_ID, at(10));
+    order.markDelivered(STAFF_ID, at(20));
+
+    expect([order.deliveryStatus, order.linkCode.value]).toEqual(['DELIVERED', linkCode.value]);
   });
 });
 

@@ -1,12 +1,16 @@
-import { Public } from '@nestjs/authentication';
+import { CurrentUser, Public } from '@nestjs/authentication';
 import { Body, Controller, HttpCode, Inject, Post, UseGuards } from '@nestjs/common';
-import { CustomerRoute } from '../../../shared/infrastructure/auth/customer-session.js';
+import {
+  CustomerRoute,
+  type CustomerPrincipal,
+} from '../../../shared/infrastructure/auth/customer-session.js';
 import type { AccountResult } from '../../application/dtos/account.dtos.js';
 import {
   CUSTOMER_SESSIONS,
   type CustomerSessionsPort,
 } from '../../application/ports/customer-sessions.port.js';
 import { SignInCustomerUseCase } from '../../application/use-cases/sign-in-customer.use-case.js';
+import { SignOutCustomerEverywhereUseCase } from '../../application/use-cases/sign-out-customer-everywhere.use-case.js';
 import { SignOutCustomerUseCase } from '../../application/use-cases/sign-out-customer.use-case.js';
 import { SignUpCustomerUseCase } from '../../application/use-cases/sign-up-customer.use-case.js';
 import { UseResetLinkUseCase } from '../../application/use-cases/use-reset-link.use-case.js';
@@ -28,6 +32,7 @@ export class CustomerAuthController {
     private readonly signUp: SignUpCustomerUseCase,
     private readonly signIn: SignInCustomerUseCase,
     private readonly signOut: SignOutCustomerUseCase,
+    private readonly signOutEverywhere: SignOutCustomerEverywhereUseCase,
     private readonly useResetLink: UseResetLinkUseCase,
     @Inject(CUSTOMER_SESSIONS) private readonly sessions: CustomerSessionsPort
   ) {}
@@ -61,6 +66,15 @@ export class CustomerAuthController {
   @Post('logout')
   async logout(): Promise<void> {
     await this.signOut.execute();
+  }
+
+  // Cierra todas las sesiones de la cuenta, también esta (D14). Sin sesión responde 401.
+  @CustomerRoute()
+  @NoStore()
+  @HttpCode(204)
+  @Post('logout/all')
+  async logoutEverywhere(@CurrentUser() user: CustomerPrincipal): Promise<void> {
+    await this.signOutEverywhere.execute({ accountId: user.id });
   }
 
   @Public()

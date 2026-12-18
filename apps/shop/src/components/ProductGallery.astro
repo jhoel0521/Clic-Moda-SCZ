@@ -1,5 +1,6 @@
 ---
 import type { Photo } from '../lib/catalog';
+import { positionText } from '../scripts/gallery';
 
 interface Props {
   photos: Photo[];
@@ -21,7 +22,11 @@ const arrow =
     <!-- Sin JavaScript: todas las fotos en columna. Con JavaScript se vuelve un carrusel (global.css). -->
     <ol data-track class="flex flex-col gap-3" aria-label={`Fotos de ${name}`}>
       {photos.map((photo, index) => (
-        <li data-slide class="overflow-hidden rounded-2xl bg-brand-soft">
+        <li
+          data-slide
+          data-color={photo.color ?? ''}
+          class="overflow-hidden rounded-2xl bg-brand-soft"
+        >
           <img
             src={photo.card}
             alt={photo.alt || `${name}, foto ${index + 1} de ${total}`}
@@ -42,7 +47,7 @@ const arrow =
             ‹
           </button>
           <p data-status role="status" aria-live="polite" class="text-sm font-medium text-muted">
-            Foto 1 de {total}
+            {positionText(1, total, photos[0]?.color ?? null)}
           </p>
           <button type="button" data-next class={arrow} aria-label="Foto siguiente">
             ›

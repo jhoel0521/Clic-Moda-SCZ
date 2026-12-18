@@ -1,7 +1,7 @@
 import { envSchema } from './env.schema.js';
 import { readMediaConfig } from './media-config.js';
 
-const base = { DB_PASSWORD: 'secreto', AUTH_JWT_KEY: 'k'.repeat(32) };
+const base = { DB_PASSWORD: 'secreto' };
 const s3 = {
   MEDIA_STORAGE: 's3',
   S3_ENDPOINT: 'http://127.0.0.1:10002',

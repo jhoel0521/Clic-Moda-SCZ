@@ -1,0 +1,47 @@
+INFORME: 05-pantallas-del-panel
+LEÍDO: review/ronda-2/instrucciones.md; proposal.md, design.md y tasks.md (enteros); specs/admin-orders/spec.md y specs/order-refunds/spec.md (enteros); specs/admin-orders de dispatch-board (:115-265, para comparar los 3 requisitos copiados); ronda-1/consolidated_review_report.md (solo OR-15 a OR-19, OR-32, OR-33, OR-38); en apps/admin/src: useOrderActions.ts, ReturnDialog.tsx, OrderPage.tsx, ActionBar.tsx, RestockNote.tsx, ui/dialog.tsx, ui/option.tsx, ui/checkbox.tsx, lib/modal.ts, lib/client-api.ts (ApiError), lib/delivery-steps.ts (partes), lista de exports de lib/orders.ts, listas de archivos de components/pedidos, e2e y lib; .ux/standard/components.md (solo búsqueda de «Página o ventana»). No comprobado: lib/polling.ts, OrdersBoard.tsx, OrderSummary.tsx y OrderHistory.tsx (no los abrí; por lo leído no cambian lo que digo); en components.md solo busqué «Hoja», «Armonía primero» y «Página o ventana», sin leer el resto. Los textos en «» de D7 y de la spec del panel coinciden en cada pantalla (bloque, 3 ventanas, pestaña, lista, las filas de la tabla de 409); no encontré diferencias de redacción. La descripción más larga que copié (la de «The page keeps one main action within reach») mide unos 482 caracteres, dentro de 500.
+CONFIRMADOS: OR-15, OR-17, OR-18, OR-19, OR-32, OR-33, OR-38
+A MEDIAS: OR-16 — los textos de los 409 ya están, pero el panel no tiene cómo elegirlos ni cómo cerrar la ventana (hallazgos 1 y 2)
+VEREDICTO: Las pantallas quedaron bien escritas y sin contradicciones de texto entre D7 y la spec. Falta decir cómo el panel se entera de un 409 y elige la fila, y falta el texto de la hoja «Anotar» en un pedido ya entregado.
+
+### [MAYOR] Las hojas de RefundSection no se cierran con un 409 ni muestran un fallo de «Corregir»
+- Viene de: OR-16 (arreglo nuevo)
+- Dónde: design.md:306 y :309; tasks.md:120 y :128; spec «A refund is registered from the page» (escenarios «Already registered» y «Corrected meanwhile»), «A refund can be corrected or removed» («Already given back»)
+- Qué falla: D7 manda que un 409 cierre la ventana y lo diga la página. Hoy eso lo hace `useCloseOnConflict`, que solo llama a `done()`, y `done()` solo cierra el estado `ask` de `OrderPage`. Las hojas de registrar y quitar las monta `RefundSection`, y recibe solo `onRegister`, `onReopen` y `onVoid`. Estas devuelven "se guardó o no", sin distinguir un 409 de un 422 o de la red. Resultado: Atención toca «Ya devolví», el Gerente ya la había registrado, y la hoja sigue abierta con el aviso detrás. Además `PageFailure` solo pinta los scopes `page`, `step` y `pay`. «Corregir» y el «Deshacer» no tienen ventana, así que un fallo de red o un 422 en `at` con scope `refund` no se muestra en ninguna parte.
+- Prueba: OrderPage.tsx:117-118 (`['page','step','pay']`), :142-146 (`useCloseOnConflict` solo llama a `done`), :162-165 (`done` solo toca `ask`); useOrderActions.ts:510-513 (el cierre usa `conflictScope: 'page'` para esto mismo).
+- Arreglo: en D7 (:306) y en 6.1/6.3, que `RefundSection` reciba `failure` o que las tres funciones devuelvan 'saved' | 'conflict' | 'failed'. Que las hojas se cierren con 'conflict' (con `conflictScope: 'page'`, como el cierre). Que el fallo de «Corregir» se pinte en el bloque. Que las hojas se monten solo cuando se abren, para que `key` y `no` salgan nuevos cada vez. Una prueba en `RefundSection.test.tsx`: el 409 cierra la hoja.
+
+### [MAYOR] `explain` no tiene con qué elegir cada fila de la tabla de 409
+- Viene de: OR-16
+- Dónde: design.md:309-323; tasks.md:120, :128, :132
+- Qué falla: `ApiError.code` sí existe (client-api.ts:14), y el pedido releído también. Pero `conflictText(scope, order)` y `explain` solo reciben el scope de la llamada, no el código ni de cuál devolución se trata. Con un solo scope `refund`, «Registrar» y «Quitar» no se distinguen, y ambos dan `ORDER_REFUND_CONFLICT`. Con «DONE», una fila dice «ya estaba registrada…» y la otra «primero toca «Corregir»». Para leer el estado de esa devolución en el pedido releído falta su `no`, y `Call` no lo lleva. «Volver un paso» usa el scope `step`, y `stepConflict` no mira el código. La fila «Anotar, 200 con la devolución `VOID`» no pasa por `explain`: es un 200 que `saved()` da por bueno y cierra la hoja con el aviso de éxito. Nadie dice dónde se detecta ni cómo se pinta. Sin escenarios en AO: la fila «Registrar, quedó `VOID`» (3), las dos de «Anotar» con 409 (6 y 7), «Corregir» (9), «Quitar un par» (5) y «Volver un paso» (10). Las filas 5 y 10 tienen escenario en la API (OR «The order left without it»; OD «Delivered with a returned pair»). Ninguna tarea de panel nombra una prueba del texto de esas seis filas: 6.1 y 6.3 citan solo los escenarios de AO.
+- Prueba: useOrderActions.ts:217-228 (`CONFLICTS` por scope, `conflictText(scope, order)`), :249-256 (`Call` sin `no` ni acción), :280-291 (`explain` no pasa `thrown.code`), :196-201 (`stepConflict`); tasks.md:120 y :132 ("los textos de 409 de D7").
+- Arreglo: en D7 (:309), una frase: «`Call` suma `action` (`open`, `done`, `reopen`, `void`) y `refundNo`; `explain` pasa `thrown.code` a `conflictText(call, order, code)`, que elige la fila con `action`, el código y el estado de `refundNo` en el pedido releído. En «Anotar», un 200 cuya devolución `no` quedó `VOID` se dice como la fila 8, en la página.» En 6.1, 6.3 y 6.4, una prueba en `useOrderActions.test.ts` por cada fila de la tabla. En AO, añadir el escenario «Removed meanwhile, then registered» (fila 3) o decir en 6.1 que esas filas se prueban solo en `useOrderActions.test.ts`.
+
+### [MENOR] La hoja «Anotar» no tiene texto para un pedido ya entregado ni para uno sin pares
+- Viene de: arreglo nuevo
+- Dónde: design.md:272 (boceto), :299-301; spec «Money is given back without closing the order»; escenario «Returned after delivery»
+- Qué falla: el resumen «Hay que devolverle Bs 200,00 a Ana. El pedido sale con 1 par.» solo vale antes de la entrega. Con el pedido `DELIVERED` y su par, la plantilla diría «sale con» de algo que ya salió, y 6.4 pide los textos tal cual. Si todos los pares ya están apartados en un pedido entregado, queda «Otro motivo» como título sin ninguna frase, porque «Es el único par…» y «El pedido ya se cerró…» no aplican. Los demás casos sí tienen texto: por preparar, listo, en camino, cerrado, cancelado, rechazado, un solo par, todos marcados y problema abierto.
+- Prueba: la lista de textos de design.md:299-301 y de los escenarios; ninguno nombra `DELIVERED`.
+- Arreglo: en D7 (:299) y en el escenario «Returned after delivery», sumar: «Si el pedido ya se entregó, la hoja dice «Hay que devolverle Bs 200,00 a Ana. El pedido ya se entregó: no cambia.»; sin pares que quedan, «Otro motivo» como título y «Aquí solo se anota dinero por otro motivo.»».
+
+### [MENOR] «No se pudo guardar…» está escrito distinto en D7 y en el código
+- Viene de: arreglo nuevo
+- Dónde: design.md:310; useOrderActions.ts:42
+- Qué falla: D7 pide «No se pudo guardar. Revisa tu conexión y toca otra vez.». `NETWORK` dice «No se pudo guardar. Revisa la conexión» y es lo que `explain` pone en todo fallo de red. Ninguna tarea cambia `NETWORK`: quien construya deja dos textos para lo mismo, o rompe pruebas que ya existen.
+- Prueba: las dos líneas.
+- Arreglo: en D7 (:310), quitar el texto entre «» y decir «sin conexión, el mismo `NETWORK` de hoy». O sumar a 6.1 el cambio de `NETWORK` y de sus pruebas.
+
+### [MENOR] El aviso del cierre no tiene texto en la spec, y el código tiene otros
+- Viene de: arreglo nuevo
+- Dónde: specs/admin-orders/spec.md:28 («avisar que el dinero queda en «Por devolver» y que el cierre no se puede deshacer»); tasks.md:136 (6.5, «el aviso»); ReturnDialog.tsx:16-19
+- Qué falla: la spec no da el texto de esa advertencia. Hoy es `WARNING`: «El dinero se resuelve a mano: esta pantalla no devuelve nada. Esto no se puede deshacer.», que contradice la spec (el dinero ahora queda en «Por devolver»). `ON_THE_ROAD` dice «vuelve el pedido a Listo», y la spec, «toca «Volver a Listo»». 6.5 solo dice «el aviso». Hay que adivinar cuál cambia y a qué texto.
+- Prueba: ReturnDialog.tsx:16-19; spec «Close from the road».
+- Arreglo: en el requisito «A paid order is closed from the page», fijar un escenario o texto: «El dinero queda en «Por devolver». Esto no se puede deshacer.». En 6.5, nombrar `WARNING` y `ON_THE_ROAD`, y que `grep -rn "resuelve a mano" src` no encuentre nada.
+
+### [MENOR] Dos tareas no nombran el archivo que ocultan o prueban
+- Viene de: arreglo nuevo
+- Dónde: tasks.md:114 (5.1), :132 (6.4), :124 (6.2)
+- Qué falla: 6.4 pide que «Volver a…» no se ofrezca en un entregado con un par devuelto, pero no dice en qué archivo. `subjectOfOrder` (delivery-steps.ts:55-66) arma el `StepSubject` sin devoluciones, y 5.1 solo toca ese archivo para los `kind` del historial. Con eso, «Volver a…» y el «Deshacer» siguen saliendo (delivery-steps.ts:169-174). Además, 6.2 pide «sus pruebas» de `OrderSummary`, `RestockNote` y `OrderHistory`, y esos tres no tienen archivo `.test.tsx` hoy. Los otros archivos que nombran 5.1 y 6.1 a 6.7 existen o se crean explícitamente.
+- Prueba: delivery-steps.ts:55-66 y :169-174; Glob de components/pedidos (sin esos tests).
+- Arreglo: en 5.1, sumar `afterDelivery` al `StepSubject` (`subjectOfOrder` lo calcula desde `order.refunds`) y que `backAction` devuelva null con él, con prueba en `delivery-steps.test.ts`. En 6.2, «crea `OrderSummary.test.tsx`, `RestockNote.test.tsx` y `OrderHistory.test.tsx`».

@@ -93,7 +93,6 @@ services:
       DB_NAME: clic_moda
       # Claves que genera Coolify (persisten entre despliegues): nadie las escribe.
       DB_PASSWORD: ${SERVICE_PASSWORD_DBPASSWORD}
-      AUTH_JWT_KEY: ${SERVICE_PASSWORD_64_JWTKEY}
       INITIAL_MANAGER_EMAIL: ${INITIAL_MANAGER_EMAIL:?Define INITIAL_MANAGER_EMAIL}
       INITIAL_MANAGER_PASSWORD: ${SERVICE_PASSWORD_MANAGERPASSWORD}
       # WhatsApp que muestra la tienda al crearse su configuración inicial (opcional; 10 a 15 dígitos con código

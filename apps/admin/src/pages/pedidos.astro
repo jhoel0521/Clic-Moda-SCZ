@@ -1,7 +1,12 @@
 ---
 import OrdersBoard from '../components/pedidos/OrdersBoard';
 import AdminLayout from '../layouts/AdminLayout.astro';
+import { orderRedirect } from '../lib/order-redirect';
 import { can } from '../lib/session';
+
+// El enlace de antes (`?pedido=<id>`) lleva a la página del pedido.
+const target = orderRedirect(Astro.url.search);
+if (target) return Astro.redirect(target);
 
 const canOperate = can(Astro.locals.session, 'orders:write');
 const subtitle = canOperate ? 'Pedidos de la tienda y de los chats' : 'Pedidos pagados para coordinar la entrega';

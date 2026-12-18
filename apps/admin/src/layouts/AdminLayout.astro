@@ -13,9 +13,13 @@ interface Props {
   subtitle?: string;
   // Pantallas con columnas (Casos) usan todo el ancho; las demás, una columna.
   wide?: boolean;
+  // `page` (por defecto): la página se desplaza entera. `board` (Despacho): por debajo de 1024 px la página no se
+  // desplaza, solo cada columna; desde 1024 px es igual que `page`.
+  mode?: 'page' | 'board';
 }
 
-const { title, subtitle, wide = false } = Astro.props;
+const { title, subtitle, wide = false, mode = 'page' } = Astro.props;
+const board = mode === 'board';
 const session = Astro.locals.session;
 const path = Astro.url.pathname;
 const links = linksFor(session);
@@ -28,6 +32,17 @@ const itemClass =
   'flex min-h-16 w-full flex-col items-center justify-center gap-1 text-xs font-medium text-muted aria-[current=page]:text-action aria-[current=page]:font-bold';
 const readOnly = !can(session, 'catalog:write') && !can(session, 'stock:write') && !can(session, 'orders:write');
 const role = session?.user.roles[0]?.toLowerCase() ?? '';
+// `board`: el contenido mide el alto de la pantalla (dvh: sin la barra del navegador del teléfono) y `main` llena lo
+// que queda, sin rellenos ni tope de ancho, para que el tablero decida. Menú lateral a 768 px: el contenedor es el
+// que se acorta, no `body`. Se usa `lg:` y no `max-lg:` para que el orden de las clases no importe.
+const shell = board ? 'flex h-dvh flex-col overflow-hidden lg:block lg:h-auto lg:overflow-visible' : '';
+// Las clases van escritas enteras: Tailwind no encuentra las que se arman con texto.
+const pageWidth = wide ? 'max-w-7xl' : 'max-w-3xl';
+const boardWidth = wide ? 'max-w-none lg:max-w-7xl' : 'max-w-none lg:max-w-3xl';
+const mainWidth = board ? boardWidth : pageWidth;
+const mainSpace = board
+  ? 'flex min-h-0 flex-1 flex-col px-0 pt-0 pb-0 lg:px-8 lg:pt-8 lg:pb-10'
+  : 'px-4 pt-5 pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:px-8 md:pt-8 md:pb-10';
 ---
 
 <!doctype html>
@@ -45,7 +60,7 @@ const role = session?.user.roles[0]?.toLowerCase() ?? '';
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>{title} · Vera Shoes</title>
   </head>
-  <body class="md:flex">
+  <body class="md:flex" data-layout={mode}>
     <aside class="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-6 border-r border-line bg-surface p-5 md:flex">
       <a href="/" aria-label="Vera Shoes, inicio" class="flex min-h-12 items-center px-2">
         <BrandMark variant="horizontal" class="h-12 w-auto" />
@@ -76,9 +91,9 @@ const role = session?.user.roles[0]?.toLowerCase() ?? '';
       )}
     </aside>
 
-    <div class="min-w-0 flex-1">
+    <div class:list={['min-w-0 flex-1', shell]}>
       <!-- La cabecera del teléfono y el aviso de casos sin tomar se quedan fijos arriba: el aviso no se pierde al desplazarse -->
-      <div class="sticky top-0 z-20">
+      <div class="sticky top-0 z-20 shrink-0">
         <header class="glass pt-safe border-b border-line md:hidden">
           <div class="flex min-h-14 items-center justify-between px-4">
             <a href="/" aria-label="Vera Shoes, inicio" class="flex min-h-12 items-center">
@@ -91,11 +106,9 @@ const role = session?.user.roles[0]?.toLowerCase() ?? '';
         {can(session, 'chats:work') && <UnclaimedAlert client:load />}
       </div>
 
-      <main
-        class:list={[wide ? 'max-w-7xl' : 'max-w-3xl']}
-        class="mx-auto w-full px-4 pt-5 pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:px-8 md:pt-8 md:pb-10"
-      >
-        <div class="mb-5">
+      <main class:list={['mx-auto w-full', mainWidth, mainSpace]}>
+        <!-- En el tablero del teléfono el título solo lo leen los lectores de pantalla: la fila de buscar y filtrar toma su lugar -->
+        <div class:list={['mb-5', board && 'sr-only lg:not-sr-only lg:mb-5']}>
           <h1 class="font-title text-2xl md:text-3xl">{title}</h1>
           {subtitle && <p class="mt-1 text-muted">{subtitle}</p>}
         </div>
@@ -103,7 +116,11 @@ const role = session?.user.roles[0]?.toLowerCase() ?? '';
       </main>
     </div>
 
-    <nav aria-label="Principal" class="glass pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-line md:hidden">
+    <nav
+      aria-label="Principal"
+      data-bottom-nav
+      class="glass pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-line md:hidden"
+    >
       <ul class="mx-auto grid max-w-lg" style={`grid-template-columns: repeat(${columns}, minmax(0, 1fr))`}>
         {visible.map((link) => (
           <li>
@@ -151,5 +168,12 @@ const role = session?.user.roles[0]?.toLowerCase() ?? '';
         </div>
       )}
     </nav>
+
+    <script>
+      // Cerrar el teclado con «atrás» en Android deja el campo con foco: se le quita (D11).
+      import { startKeyboardBack } from '../lib/keyboard-back';
+
+      startKeyboardBack();
+    </script>
   </body>
 </html>

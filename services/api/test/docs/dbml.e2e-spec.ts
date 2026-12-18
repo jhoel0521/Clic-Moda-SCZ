@@ -6,11 +6,16 @@ import { newDataSource } from '../inventory/legacy-migrations.js';
 // docs/database.dbml documenta las tablas de la base: esta prueba falla si una columna de estas tablas
 // está en la base y no en el archivo, o al revés (D12, último párrafo).
 const TABLES = [
+  'staff_sessions',
+  'product_photos',
   'stock_commands',
   'stock_reservations',
   'customers',
   'orders',
   'order_lines',
+  'order_delivery_log',
+  'order_refunds',
+  'order_refund_lines',
   'carts',
   'customer_accounts',
   'customer_sessions',

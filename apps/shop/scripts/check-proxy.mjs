@@ -52,6 +52,7 @@ const PRODUCT = {
 const ORDER = {
   id: '3f6c0a52-0000-4000-8000-000000000012',
   code: 'A-0012',
+  linkCode: '7K3M9QX2AB',
   status: 'RESERVED',
   deliveryMode: 'PICKUP',
   totalCents: 28000,
@@ -100,12 +101,21 @@ function freePort() {
 }
 
 // Las rutas de cuenta de la API de mentira; `null` si la ruta no es de cuenta.
-function accountRoute(method, path) {
+function accountRoute(method, path, cookie = '') {
   if (path === '/public/account-options') return { status: 200, body: { google: false } };
   if (method === 'POST' && path === '/customer/auth/login') {
     return { status: 200, body: ACCOUNT, headers: { 'Set-Cookie': SESSION } };
   }
-  if (method === 'GET' && path === '/customer/me') return { status: 200, body: ACCOUNT };
+  if (method === 'GET' && path === '/customer/me') {
+    // Una sesión que la API ya no reconoce: la cookie `cuenta` vale `vencida`.
+    return cookie.includes('clic_customer_sid=vencida')
+      ? { status: 401, body: null }
+      : { status: 200, body: ACCOUNT };
+  }
+  if (method === 'PUT' && path === '/customer/me/password') {
+    const headers = { 'Set-Cookie': SESSION.replace('=abc', '=nueva') };
+    return { status: 200, body: ACCOUNT, headers };
+  }
   if (path === '/customer/cart') return { status: 200, body: { lines: [] } };
   if (method === 'POST' && path === '/customer/orders/claim') {
     return { status: 200, body: { orderId: ORDER.id } };
@@ -115,7 +125,7 @@ function accountRoute(method, path) {
 
 function route(request) {
   const path = new URL(request.url, 'http://api').pathname;
-  const mine = accountRoute(request.method, path);
+  const mine = accountRoute(request.method, path, request.headers.cookie);
   if (mine) return mine;
   if (path === '/store-settings') return { status: 200, body: SETTINGS };
   if (path === '/public/checkout-rules') {
@@ -251,7 +261,7 @@ async function checkSessionCookie(port, received) {
   const cookie = (reply.headers['set-cookie'] ?? []).find((item) => item.startsWith('cuenta='));
   if (!cookie) fail('POST /cuenta/entrar no puso la cookie `cuenta`');
   const flags = cookie.toLowerCase();
-  for (const flag of ['httponly', 'samesite=lax', 'secure', 'path=/', 'max-age=2592000']) {
+  for (const flag of ['httponly', 'samesite=lax', 'secure', 'path=/', 'max-age=34560000']) {
     if (!flags.includes(flag)) fail(`la cookie \`cuenta\` no trae «${flag}»: ${cookie}`);
   }
   const login = received.find((item) => item.path === '/customer/auth/login');
@@ -299,6 +309,90 @@ async function checkAccountCrossSite(port, received) {
   console.log('ok  7. los formularios de /cuenta rechazan otro sitio con 403 y sin tocar la API');
 }
 
+// «Agregar a mi cuenta» desde otro sitio: 403, sin llegar a la API (order-page.test.ts no puede probarlo).
+async function checkOrderCrossSite(port, received) {
+  const before = received.length;
+  const reply = await send(port, {
+    method: 'POST',
+    path: `/pedido/${ORDER.linkCode}`,
+    headers: proxyHeaders({ 'Sec-Fetch-Site': 'cross-site', Cookie: 'cuenta=abc' }),
+    body: formBody({}),
+  });
+  if (reply.status !== 403)
+    fail(`«Agregar a mi cuenta» desde otro sitio respondió ${reply.status}`);
+  if (received.length !== before) fail('«Agregar a mi cuenta» desde otro sitio llegó a la API');
+  console.log('ok  8. «Agregar a mi cuenta» desde otro sitio responde 403 y no llega a la API');
+}
+
+// Las cookies `cuenta` de una respuesta (no `cuenta_google`). La prueba del middleware usa un frasco de cookies
+// falso y no puede ver quién gana entre el middleware y la página: aquí se mira lo que sale de verdad.
+const accountCookies = (reply) =>
+  (reply.headers['set-cookie'] ?? []).filter((item) => item.startsWith('cuenta='));
+
+const accountVisit = (port, cookie, extra = {}) =>
+  send(port, {
+    path: '/cuenta/datos',
+    headers: {
+      Host: SITE,
+      'X-Forwarded-Proto': 'https',
+      'X-Forwarded-For': '203.0.113.7',
+      Cookie: cookie,
+      ...extra,
+    },
+  });
+
+// SAP «Cookie renewed by a visit»: una visita con sesión viva trae una sola `cuenta`, de 400 días.
+async function checkCookieRenewed(port) {
+  const cookies = accountCookies(await accountVisit(port, 'cuenta=abc'));
+  if (cookies.length !== 1)
+    fail(`/cuenta/datos con sesión puso ${cookies.length} cookies \`cuenta\`, no 1`);
+  const [cookie] = cookies;
+  if (!cookie.startsWith('cuenta=abc;') || !cookie.toLowerCase().includes('max-age=34560000')) {
+    fail(`la cookie renovada no es «abc» por 400 días: ${cookie}`);
+  }
+  console.log('ok  9. /cuenta/datos con sesión viva trae una sola cookie `cuenta`, de 400 días');
+}
+
+// SAP «Cookie removed by the same visit»: con un 401 gana el borrado de la página sobre la renovación.
+async function checkCookieRemoved(port) {
+  const cookies = accountCookies(await accountVisit(port, 'cuenta=vencida'));
+  if (cookies.length !== 1) fail(`con un 401 salieron ${cookies.length} cookies \`cuenta\`, no 1`);
+  if (!/max-age=0|expires=thu, 01 jan 1970/i.test(cookies[0])) {
+    fail(`con un 401 la cookie \`cuenta\` no quedó borrada: ${cookies[0]}`);
+  }
+  console.log('ok  10. /cuenta/datos con un 401 trae una sola cookie `cuenta`, borrada');
+}
+
+// SAP «Cookie replaced by the same visit»: al cambiar la contraseña gana la cookie nueva de la API.
+async function checkCookieReplaced(port) {
+  const reply = await send(port, {
+    method: 'POST',
+    path: '/cuenta/datos',
+    headers: proxyHeaders({ 'X-Forwarded-For': '203.0.113.7', Cookie: 'cuenta=abc' }),
+    body: formBody({ accion: 'clave', actual: 'vieja1234', nueva: 'nueva12345' }),
+  });
+  const cookies = accountCookies(reply);
+  if (cookies.length !== 1)
+    fail(`al cambiar la contraseña salieron ${cookies.length} cookies, no 1`);
+  if (!cookies[0].startsWith('cuenta=nueva;')) fail(`la cookie no es la nueva: ${cookies[0]}`);
+  console.log('ok  11. al cambiar la contraseña sale una sola cookie `cuenta`, la nueva');
+}
+
+// SAP «Cross-site sign-out everywhere»: `todos=si` desde otro sitio da 403 y no llega a la API.
+async function checkEverywhereCrossSite(port, received) {
+  const before = received.length;
+  const reply = await send(port, {
+    method: 'POST',
+    path: '/cuenta/salir',
+    headers: proxyHeaders({ 'Sec-Fetch-Site': 'cross-site', Cookie: 'cuenta=abc' }),
+    body: formBody({ todos: 'si' }),
+  });
+  if (reply.status !== 403)
+    fail(`salir de todos desde otro sitio respondió ${reply.status}, no 403`);
+  if (received.length !== before) fail('salir de todos desde otro sitio llegó a la API');
+  console.log('ok  12. «Cerrar sesión en todos» desde otro sitio responde 403 y no llega a la API');
+}
+
 async function runChecks(port, received) {
   await checkMiddleware(port);
   await checkBehindProxy(port, received);
@@ -307,6 +401,11 @@ async function runChecks(port, received) {
   await checkForeignReturn(port);
   await checkAccountPage(port, received);
   await checkAccountCrossSite(port, received);
+  await checkOrderCrossSite(port, received);
+  await checkCookieRenewed(port);
+  await checkCookieRemoved(port);
+  await checkCookieReplaced(port);
+  await checkEverywhereCrossSite(port, received);
 }
 
 async function main() {

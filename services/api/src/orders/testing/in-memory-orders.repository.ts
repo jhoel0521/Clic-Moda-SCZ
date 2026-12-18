@@ -11,6 +11,7 @@ import {
 } from '../domain/errors/order.errors.js';
 import type { CreateGuard, OrdersRepository } from '../domain/orders.repository.port.js';
 import type { CartCode } from '../domain/value-objects/cart-code.vo.js';
+import type { OrderLinkCode } from '../domain/value-objects/order-link-code.vo.js';
 import { OPEN_STATUSES } from '../domain/value-objects/order-values.js';
 import { InMemoryOrdersStore } from './in-memory-orders-store.js';
 
@@ -96,6 +97,11 @@ export class InMemoryOrdersRepository implements OrdersRepository {
     return found?.id ?? null;
   }
 
+  async findIdByLinkCode(code: OrderLinkCode): Promise<string | null> {
+    const found = [...this.store.orders.values()].find((order) => order.linkCode.equals(code));
+    return found?.id ?? null;
+  }
+
   async findForReconciliation(afterId: string | null, limit: number): Promise<string[]> {
     return [...this.store.orders.values()]
       .filter((order) => walkedForReconciliation(order))
@@ -105,9 +111,11 @@ export class InMemoryOrdersRepository implements OrdersRepository {
       .slice(0, limit);
   }
 
-  // Guarda una copia del pedido y publica los eventos que acumuló.
+  // Guarda una copia del pedido, publica los eventos que acumuló y anota su historial de entrega.
   private save(order: Order): void {
     this.store.published.push(...order.pullEvents());
+    const log = order.pullLog().map((entry) => ({ ...entry, orderId: order.id }));
+    this.store.deliveryLog.push(...log);
     this.store.orders.set(order.id, copyOf(order));
   }
 

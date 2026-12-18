@@ -10,19 +10,30 @@ import {
   releaseOf,
   type Change,
 } from './order-reconcile.js';
+import { openUnusedOnce } from './order-refund.js';
 
 export type CancelResult = Change & { result: 'DONE' | 'CONFLICT' };
 
 const CANCELLABLE: readonly OrderStatus[] = ['RESERVING', 'RESERVED', 'EXPIRED'];
 
-// Pasa a CANCELLED y libera lo que deja. Con pago anotado abre un caso; sin pago, limpia el motivo.
+// Pasa a CANCELLED y libera lo que deja. Con pago anotado abre un caso y deja el dinero por devolver:
+// una `UNUSED` por el total, a nombre de quien cancela (D2). Sin pago, limpia el motivo.
 // `expireReason` se conserva como historia.
-function toCancelled(change: Change, snapshots: readonly ReservationSnapshot[], now: Date): void {
+function toCancelled(
+  change: Change,
+  snapshots: readonly ReservationSnapshot[],
+  by: string,
+  now: Date
+): void {
   const release = releaseOf(change.props.lines, snapshots);
   moveTo(change, 'CANCELLED', now);
   emit(change, now, (fields, at) => new OrderCancelled(fields, release, at));
-  if (hasPayment(change.props)) flagAttention(change, 'CANCELLED_WITH_PAYMENT', now);
-  else change.props = { ...change.props, attentionReason: null };
+  if (!hasPayment(change.props)) {
+    change.props = { ...change.props, attentionReason: null };
+    return;
+  }
+  flagAttention(change, 'CANCELLED_WITH_PAYMENT', now);
+  openUnusedOnce(change, by, now);
 }
 
 // D4: un CONFIRMING se cancela solo si su venta no se aplicó y sus ventas ya están bloqueadas.
@@ -34,12 +45,13 @@ const cancellable = (props: OrderProps, salesBlocked: boolean): boolean =>
 export function cancelChange(
   props: OrderProps,
   snapshots: readonly ReservationSnapshot[],
+  by: string,
   now: Date,
   salesBlocked = false
 ): CancelResult {
   const change: Change = { props, events: [] };
   if (props.status === 'CANCELLED') return { ...change, result: 'DONE' };
   if (!cancellable(props, salesBlocked)) return { ...change, result: 'CONFLICT' };
-  toCancelled(change, snapshots, now);
+  toCancelled(change, snapshots, by, now);
   return { ...change, result: 'DONE' };
 }

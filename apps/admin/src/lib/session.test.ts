@@ -1,22 +1,54 @@
-import { expect, it } from 'vitest';
-import { can, encodeSession, readSession, safeNext, type Session } from './session';
+import { expect, it, vi } from 'vitest';
+import {
+  can,
+  clearSession,
+  COOKIE_MAX_AGE_SECONDS,
+  encodeSession,
+  readSession,
+  safeNext,
+  saveSession,
+  SESSION_COOKIE,
+  type Session,
+} from './session';
 
-const session = (roles: Session['user']['roles'], expiresAt = Date.now() + 60_000): Session => ({
+const session = (roles: Session['user']['roles'], renewedAt = Date.now()): Session => ({
   token: 'jwt',
   user: { id: 'u1', email: 'a@b.c', name: 'Ana', roles },
-  expiresAt,
+  renewedAt,
 });
 
-it('lectura de la cookie de sesión — devuelve la sesión vigente', () => {
+it('lectura de la cookie de sesión — devuelve la sesión, sea cual sea la hora en que se escribió', () => {
   const value = session(['GERENTE']);
 
   expect(readSession(encodeSession(value))?.user.email).toBe('a@b.c');
+  expect(readSession(encodeSession(session(['GERENTE'], 1)))?.renewedAt).toBe(1);
 });
 
-it('lectura de la cookie de sesión — rechaza una sesión vencida, mal formada o ausente', () => {
-  expect(readSession(encodeSession(session(['GERENTE'], 1)))).toBeNull();
+it('lectura de la cookie de sesión — una cookie del formato viejo se lee sin error, escrita en 0', () => {
+  const old = encodeURIComponent(JSON.stringify({ token: 'jwt', user: session(['GERENTE']).user, expiresAt: 1 }));
+
+  expect(readSession(old)).toEqual({ token: 'jwt', user: session(['GERENTE']).user, renewedAt: 0 });
+});
+
+it('lectura de la cookie de sesión — rechaza una cookie mal formada o ausente', () => {
   expect(readSession('no-es-json')).toBeNull();
+  expect(readSession(encodeURIComponent('{"token":1}'))).toBeNull();
   expect(readSession(undefined)).toBeNull();
+});
+
+it('cookie de sesión — se guarda httpOnly, 400 días, y se borra en toda la ruta', () => {
+  const jar = { set: vi.fn(), delete: vi.fn() };
+
+  saveSession(jar, session(['GERENTE']));
+  clearSession(jar);
+
+  expect(COOKIE_MAX_AGE_SECONDS).toBe(34_560_000);
+  expect(jar.set).toHaveBeenCalledWith(
+    SESSION_COOKIE,
+    expect.any(String),
+    expect.objectContaining({ httpOnly: true, sameSite: 'lax', path: '/', maxAge: COOKIE_MAX_AGE_SECONDS })
+  );
+  expect(jar.delete).toHaveBeenCalledWith(SESSION_COOKIE, { path: '/' });
 });
 
 it('permisos por rol — el Gerente modifica catálogo y stock', () => {

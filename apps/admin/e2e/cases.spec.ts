@@ -133,14 +133,30 @@ test('CB Two taps at 360 px — «Confirmar pago» pide confirmar, «Volver» no
   await board.context().close();
 });
 
-test('CB Menu by role — Atención ve «Casos» y «Clientas»; Despacho no ve ninguno', async ({ browser }) => {
-  const attention = await openAs(browser, 'atencion', '/', { width: 360, height: 740 });
-  const bar = attention.getByRole('navigation', { name: 'Principal' }).last();
-  await expect(bar.getByRole('link', { name: 'Casos' })).toBeVisible();
-  await attention.context().close();
+const PHONE = { width: 360, height: 740 };
 
-  const dispatch = await openAs(browser, 'despacho', '/', { width: 360, height: 740 });
-  await expect(dispatch.getByRole('link', { name: 'Casos' })).toHaveCount(0);
-  await expect(dispatch.getByRole('link', { name: 'Clientas' })).toHaveCount(0);
-  await dispatch.context().close();
+// Los enlaces del menú de abajo, en el orden en que se ven.
+const bottomLinks = (page: Page) => page.locator('[data-bottom-nav] > ul > li > a');
+
+for (const role of ['atencion', 'gerente'] as const) {
+  test(`CB Menu by role — ${role} ve «Casos», «Pedidos», «Despacho» e «Inventario» y «Clientas» en «Más»`, async ({
+    browser,
+  }) => {
+    const page = await openAs(browser, role, '/', PHONE);
+
+    await expect(bottomLinks(page)).toHaveText(['Casos', 'Pedidos', 'Despacho', 'Inventario']);
+    await page.locator('[data-bottom-nav]').getByRole('button', { name: 'Más' }).click();
+    await expect(page.locator('#menu-mas').getByRole('link', { name: 'Clientas' })).toBeVisible();
+    await page.context().close();
+  });
+}
+
+test('CB Menu by role — Despacho ve sus 5 enlaces, sin «Casos», sin «Clientas» y sin «Más»', async ({ browser }) => {
+  const page = await openAs(browser, 'despacho', '/', PHONE);
+
+  await expect(bottomLinks(page)).toHaveText(['Inicio', 'Despacho', 'Pedidos', 'Inventario', 'Categorías']);
+  await expect(page.locator('[data-bottom-nav]').getByRole('button', { name: 'Más' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Casos' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Clientas' })).toHaveCount(0);
+  await page.context().close();
 });

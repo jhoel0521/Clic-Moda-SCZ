@@ -160,3 +160,62 @@ dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
 }
+
+/* Mensaje breve (`toast.tsx`): a qué altura del borde de abajo se pone en el teléfono. Por defecto, encima del menú
+   inferior (4 rem más la zona segura, que el propio mensaje suma) con 1 rem de aire. `--action-bar-h` es lo que mide
+   la barra de la acción sin la zona segura; con ella a la vista, el mensaje sube encima de ella. */
+:root {
+  --toast-bottom: 5rem;
+  --action-bar-h: 4.5rem;
+}
+
+@media (max-width: 767.98px) {
+  /* La barra de la acción (`data-action-bar`) ocupa el lugar del menú inferior y `main` le deja su sitio. Lo decide
+     lo que se ve: sin barra (cargando, entregado, sin acción o no encontrado), el menú vuelve solo. */
+  body:has([data-action-bar]) {
+    --toast-bottom: calc(var(--action-bar-h) + 1rem);
+  }
+
+  body:has([data-action-bar]) [data-bottom-nav] {
+    display: none;
+  }
+
+  body:has([data-action-bar]) main {
+    padding-bottom: calc(var(--action-bar-h) + env(safe-area-inset-bottom) + 1.5rem);
+  }
+
+  /* Con el foco en un campo de texto no se pinta ni la barra ni el menú: ningún estilo mueve bien una barra fija
+     sobre el teclado del iPhone. Las casillas y las opciones no cuentan: en Android reciben el foco al tocarlas.
+     Se esconden al instante y vuelven 0,3 s después de salir del campo: el toque que saca el foco (un botón justo
+     debajo del campo, donde va la barra) termina antes de que la barra aparezca bajo el dedo y se quede con él. */
+  :is([data-action-bar], [data-bottom-nav]) {
+    transition: visibility 0s linear 0.3s;
+  }
+
+  body:has(main :is(textarea, input:not([type='checkbox'], [type='radio'], [type='button'], [type='submit'])):focus)
+    :is([data-action-bar], [data-bottom-nav]) {
+    visibility: hidden;
+    transition-delay: 0s;
+  }
+}
+
+/* Tablero de Despacho (`mode="board"` de AdminLayout): por debajo de 1024 px solo se desplaza cada columna; tirar
+   hacia abajo en la página no recarga. */
+@media (max-width: 1023.98px) {
+  html:has(body[data-layout='board']),
+  body[data-layout='board'] {
+    overscroll-behavior-y: none;
+  }
+}
+
+/* El final de cada columna del tablero deja sitio al mensaje breve (4,5 rem más la zona segura) y, por debajo de
+   768 px, también al menú inferior (4 rem más). */
+.board-end-space {
+  padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+}
+
+@media (max-width: 767.98px) {
+  .board-end-space {
+    padding-bottom: calc(8.5rem + env(safe-area-inset-bottom));
+  }
+}

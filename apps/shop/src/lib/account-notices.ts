@@ -6,7 +6,12 @@ export const NOTICE_TEXT = {
   'sesion-vencida': 'Tu sesión venció. Entra otra vez',
   'lista-llena': 'Tu lista llegó a 100 productos. Quita alguno para guardar otro',
   'lista-error': 'No pudimos cambiar tu lista. Intenta otra vez',
+  'pedido-no-agregado': 'No pudimos agregar este pedido',
   'carrito-fuera': 'Algunos pares de tu carrito anterior no entraron',
+  'salir-todos-ok': 'Cerraste la sesión en todos tus dispositivos.',
+  'sesion-ya-cerrada':
+    'Tu sesión ya estaba cerrada. Para cerrar las demás, entra y vuelve a pedirlo.',
+  'salir-todos-error': 'No pudimos cerrar tus sesiones. Intenta de nuevo.',
 } as const;
 
 export type NoticeCode = keyof typeof NOTICE_TEXT;

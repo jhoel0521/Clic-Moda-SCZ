@@ -36,10 +36,6 @@ const baseSchema = z.object({
   S3_ACCESS_KEY: z.string().min(1).optional(),
   S3_SECRET_KEY: z.string().min(1).optional(),
   MEDIA_DISK_DIR: z.string().min(1).default('.media'),
-  // Clave con la que se firman los tokens de acceso. Obligatoria y sin valor por defecto.
-  AUTH_JWT_KEY: z.string().min(32, 'AUTH_JWT_KEY debe tener al menos 32 caracteres'),
-  AUTH_JWT_ISSUER: z.string().min(1).default('clic-moda-api'),
-  AUTH_JWT_AUDIENCE: z.string().min(1).default('clic-moda'),
   // Costo de scrypt (2^N). 17 es el valor recomendado; las pruebas lo bajan para ir más rápido.
   AUTH_SCRYPT_LOG_N: z.coerce.number().int().min(10).max(20).default(17),
   // Procesador de la cola de stock: "off" lo desactiva (otro proceso o pruebas) y POLL_MS es la espera sin trabajo.

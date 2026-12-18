@@ -1,4 +1,5 @@
 import { variantUrl } from './media';
+import type { Refund, RefundDue } from './refunds';
 import type { Page } from './types';
 
 // Formas de las respuestas de `GET /orders` y `GET /orders/:id` (D10, D11).
@@ -34,16 +35,40 @@ export interface OrderLine {
   reservationStatus?: string | null;
   saleFailed?: boolean;
   salePending?: boolean;
+  // Estante de la variante (detalle y acciones); nulo si no tiene.
+  location?: string | null;
+  // Pares de la línea apartados con devoluciones vivas (detalle y acciones); falta en la lista.
+  outUnits?: number;
 }
 
 export interface OrderContact {
   phone: string;
   name: string | null;
   recipientName: string | null;
+  // El teléfono de quien recibe solo lo traen el detalle y las acciones; nulo es «el de la clienta».
+  recipientPhone: string | null;
   deliveryAddress: string | null;
+  city: string | null;
 }
 
-export type DeliveryStatus = 'PENDING' | 'PREPARED' | 'DELIVERED';
+export type DeliveryMode = 'DELIVERY' | 'PICKUP' | 'TERMINAL';
+export type DeliveryStatus = 'PENDING' | 'PREPARED' | 'SENT' | 'DELIVERED' | 'RETURNED';
+export type ProblemKind = 'PAIR_MISSING' | 'PAIR_DAMAGED' | 'NOT_RECEIVED' | 'OTHER';
+export type ReturnReason = 'PAIR_MISSING' | 'PAIR_DAMAGED' | 'NOT_DELIVERED' | 'CUSTOMER_DECLINED' | 'OTHER';
+export type RestockState = 'APPLIED' | 'PENDING' | 'FAILED';
+
+// Problema abierto de un pedido: el tipo, la nota (nula si no hay) y la hora en que se reportó.
+export interface OrderProblem {
+  kind: ProblemKind;
+  note: string | null;
+  at: string;
+}
+
+// Si el par de una línea volvió a Inventario (solo en un pedido cerrado con devolución).
+export interface RestockEntry {
+  lineNo: number;
+  state: RestockState;
+}
 
 export interface Order {
   id: string;
@@ -52,7 +77,7 @@ export interface Order {
   status: OrderStatus;
   source: 'AGENT' | 'STAFF' | 'WEB';
   totalCents: number;
-  deliveryMode: 'DELIVERY' | 'PICKUP';
+  deliveryMode: DeliveryMode;
   createdAt: string;
   expiresAt: string | null;
   attentionReason: AttentionReason | null;
@@ -60,9 +85,27 @@ export interface Order {
   paidAt: string | null;
   deliveryStatus: DeliveryStatus;
   preparedAt: string | null;
+  sentAt: string | null;
+  sentBy: string | null;
   deliveredAt: string | null;
+  returnedAt: string | null;
+  returnedBy: string | null;
+  returnReason: ReturnReason | null;
+  // Números de línea (desde 1) cuyo par se marcó para volver a la venta.
+  returnedLines: number[];
+  pickupAt: string | null;
+  // Lo siguiente solo lo traen el detalle y las acciones; en la lista llegan nulos o vacíos.
+  note: string | null;
+  tracking: string | null;
+  returnNote: string | null;
+  problem: OrderProblem | null;
+  restock: RestockEntry[];
   contact: OrderContact;
   lines: OrderLine[];
+  // Las devoluciones, en orden de `no` (detalle y acciones); en la lista llegan vacías.
+  refunds: Refund[];
+  // Lo que debe la fila (solo la lista, y nulo para Despacho o si no debe nada).
+  refundDue: RefundDue | null;
 }
 
 export interface WebHold {
@@ -71,12 +114,14 @@ export interface WebHold {
   limit: number;
 }
 
-export type OrderList = Page<Order> & { webHold: WebHold | null };
+// `refundsDue`: cuántos pedidos deben dinero (nulo para Despacho). `serverNow`: la hora del servidor.
+export type OrderList = Page<Order> & { webHold: WebHold | null; refundsDue: number | null; serverNow: string | null };
 
 // Pestañas de la lista: el valor de la URL (`?grupo=`) y el `group` que entiende la API.
 export const GROUPS = {
   esperando: 'awaiting',
   atencion: 'attention',
+  devolver: 'refund',
   pagados: 'paid',
   todos: 'all',
 } as const;
@@ -111,7 +156,11 @@ const EXPIRED_NOTICE =
   'Venció con el pago anotado. Toca “Confirmar pago”: si el par sigue libre, vuelve a apartarse. ' +
   'Si no hay stock, ofrece otro par o devuelve el dinero y cancela el pedido';
 
-export const money = (cents: number): string => `Bs ${(cents / 100).toFixed(2).replace('.', ',')}`;
+// «Bs 1.280,00»: miles con punto y centavos con coma, igual que la tienda (`formatBs`).
+export const money = (cents: number): string => {
+  const [whole = '0', fraction = '00'] = (cents / 100).toFixed(2).split('.');
+  return `Bs ${whole.replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${fraction}`;
+};
 
 const describeLine = (line: OrderLine): string => {
   const parts = [line.productName];
@@ -162,9 +211,28 @@ export const photoUrl = (photo: OrderPhoto | null): string | null => (photo ? va
 // El panel acepta las dos formas y las lleva a la de la lista.
 type RawLine = OrderLine & { expiresAt?: string | null };
 type RawContact = Partial<OrderContact> & { customerPhone?: string; customerName?: string | null };
-type DeliveryFields = 'paidAt' | 'deliveryStatus' | 'preparedAt' | 'deliveredAt';
-export type RawOrder = Omit<Order, 'contact' | 'expiresAt' | 'lines' | DeliveryFields> &
-  Partial<Pick<Order, DeliveryFields>> & {
+// Lo que una respuesta puede no traer: los nulos de la entrega, el paso y las listas.
+const NULLABLE_KEYS = [
+  'paidAt',
+  'preparedAt',
+  'sentAt',
+  'sentBy',
+  'deliveredAt',
+  'returnedAt',
+  'returnedBy',
+  'returnReason',
+  'pickupAt',
+  'note',
+  'tracking',
+  'returnNote',
+  'problem',
+] as const;
+type NullableKey = (typeof NULLABLE_KEYS)[number];
+type DeliveryFields = NullableKey | 'deliveryStatus' | 'returnedLines' | 'restock';
+// Una API anterior no manda las devoluciones: se leen como ninguna.
+type RefundFields = 'refunds' | 'refundDue';
+export type RawOrder = Omit<Order, 'contact' | 'expiresAt' | 'lines' | DeliveryFields | RefundFields> &
+  Partial<Pick<Order, DeliveryFields | RefundFields>> & {
     contact: RawContact;
     expiresAt?: string | null;
     lines: RawLine[];
@@ -176,21 +244,36 @@ const earliestActive = (lines: RawLine[]): string | null => {
   return dates.length > 0 ? dates.reduce((a, b) => (a < b ? a : b)) : null;
 };
 
+function normalizeContact(contact: RawContact): OrderContact {
+  return {
+    phone: contact.phone ?? contact.customerPhone ?? '',
+    name: contact.name ?? contact.customerName ?? null,
+    recipientName: contact.recipientName ?? null,
+    recipientPhone: contact.recipientPhone ?? null,
+    deliveryAddress: contact.deliveryAddress ?? null,
+    city: contact.city ?? null,
+  };
+}
+
+// Lo que falta pasa a nulo; los pasos, a `PENDING`; las listas, a vacías.
+function normalizeDelivery(raw: RawOrder): Pick<Order, DeliveryFields> {
+  const nulls = Object.fromEntries(NULLABLE_KEYS.map((key) => [key, raw[key] ?? null])) as Pick<Order, NullableKey>;
+  return {
+    ...nulls,
+    deliveryStatus: raw.deliveryStatus ?? 'PENDING',
+    returnedLines: raw.returnedLines ?? [],
+    restock: raw.restock ?? [],
+  };
+}
+
 export function normalizeOrder(raw: RawOrder): Order {
-  const { contact } = raw;
   return {
     ...raw,
+    ...normalizeDelivery(raw),
+    refunds: raw.refunds ?? [],
+    refundDue: raw.refundDue ?? null,
     expiresAt: raw.expiresAt ?? earliestActive(raw.lines),
-    contact: {
-      phone: contact.phone ?? contact.customerPhone ?? '',
-      name: contact.name ?? contact.customerName ?? null,
-      recipientName: contact.recipientName ?? null,
-      deliveryAddress: contact.deliveryAddress ?? null,
-    },
-    paidAt: raw.paidAt ?? null,
-    deliveryStatus: raw.deliveryStatus ?? 'PENDING',
-    preparedAt: raw.preparedAt ?? null,
-    deliveredAt: raw.deliveredAt ?? null,
+    contact: normalizeContact(raw.contact),
   };
 }
 
@@ -237,9 +320,15 @@ export function cancelMessage(order: Order): string[] | null {
   return sold ? [REFUND, SOLD_LINES] : [REFUND];
 }
 
-// Pasos de la entrega en «Pagados»: el valor de la URL (`?entrega=`) y el `delivery` que entiende la API.
-export const DELIVERY_FILTERS = { preparar: 'pending', preparados: 'prepared', entregados: 'delivered' } as const;
+// Filtros de «Pagados»: el valor de la URL (`?entrega=`) y el `delivery` que entiende la API.
+export const DELIVERY_FILTERS = { 'por-entregar': 'open', entregados: 'closed' } as const;
 export type DeliveryKey = keyof typeof DELIVERY_FILTERS;
+
+// Los valores de antes (`preparar` y `preparados`) abren «Por entregar»; uno desconocido, nulo.
+export function deliveryKeyOf(value: string | null): DeliveryKey | null {
+  if (value === 'preparar' || value === 'preparados') return 'por-entregar';
+  return value !== null && Object.hasOwn(DELIVERY_FILTERS, value) ? (value as DeliveryKey) : null;
+}
 
 const LA_PAZ = 'America/La_Paz';
 const stamp = new Intl.DateTimeFormat('es-BO', {
@@ -250,6 +339,11 @@ const stamp = new Intl.DateTimeFormat('es-BO', {
   minute: '2-digit',
   hourCycle: 'h23',
 });
+
+const dayKey = new Intl.DateTimeFormat('en-CA', { timeZone: LA_PAZ });
+
+// El día en La Paz como `2026-12-15`; sirve para saber si dos horas caen el mismo día.
+export const laPazDay = (value: string | number): string => dayKey.format(new Date(value));
 
 // «15/12, 15:00» en la hora de La Paz.
 export function dayAndTime(iso: string): string {
@@ -264,23 +358,16 @@ function sinceText(paidAt: string, now: number): string {
   return minutes < 1440 ? `Pagado hace ${Math.floor(minutes / 60)} h` : `Pagado hace ${Math.floor(minutes / 1440)} d`;
 }
 
-// El paso de la entrega en palabras: «Pagado hace 2 h», «Preparado» o «Entregado el 15/12, 15:00».
+const withTime = (label: string, iso: string | null): string => (iso ? `${label} el ${dayAndTime(iso)}` : label);
+
+// El paso de la entrega en palabras: «Pagado hace 2 h», «Listo», «En camino», «Entregado el 15/12, 15:00»
+// o «Cerrado con devolución el 15/12, 15:00».
 export function deliveryStepText(order: Order, now: number): string {
-  if (order.deliveryStatus === 'PREPARED') return 'Preparado';
-  if (order.deliveryStatus === 'DELIVERED')
-    return order.deliveredAt ? `Entregado el ${dayAndTime(order.deliveredAt)}` : 'Entregado';
+  if (order.deliveryStatus === 'RETURNED') return withTime('Cerrado con devolución', order.returnedAt);
+  if (order.deliveryStatus === 'DELIVERED') return withTime('Entregado', order.deliveredAt);
+  if (order.deliveryStatus === 'SENT') return 'En camino';
+  if (order.deliveryStatus === 'PREPARED') return 'Listo';
   return order.paidAt ? sinceText(order.paidAt, now) : 'Por preparar';
-}
-
-export type DeliveryAction = 'address' | 'prepare' | 'deliver';
-
-// La acción principal del bloque «Entrega»; nula si no hay (no pagado o ya entregado).
-export function nextDeliveryAction(order: Order): DeliveryAction | null {
-  if (order.status !== 'PAID') return null;
-  if (order.deliveryStatus === 'PREPARED') return 'deliver';
-  if (order.deliveryStatus === 'DELIVERED') return null;
-  const missing = order.deliveryMode === 'DELIVERY' && !order.contact.deliveryAddress;
-  return missing ? 'address' : 'prepare';
 }
 
 // Quien recibe: el nombre de quien recibe, si no el de la clienta, si no «la clienta».

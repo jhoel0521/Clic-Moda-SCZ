@@ -1,7 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import type { DeskSearch } from '../../domain/desk-query.js';
-import type { DeskFilter, DeskRow, OrderDeskReader } from '../../domain/order-desk.reader.port.js';
+import type {
+  DeskDelivery,
+  DeskFilter,
+  DeskGroup,
+  DeskRefundDue,
+  DeskRow,
+  OrderDeskReader,
+} from '../../domain/order-desk.reader.port.js';
 import type {
   AttentionReason,
   DeliveryMode,
@@ -32,11 +39,20 @@ interface DeskDbRow {
   payment_claimed_at: Date | null;
   paid_at: Date | null;
   delivery_status: DeliveryStatus;
+  prepared_at: Date | null;
+  sent_at: Date | null;
+  delivered_at: Date | null;
+  returned_at: Date | null;
+  pickup_at: Date | null;
   delivery_address: string | null;
+  delivery_city: string | null;
   recipient_name: string | null;
   phone: string;
   customer_name: string | null;
   lines: LineJson[];
+  // `sum` de enteros llega como texto (`bigint`); los dos son nulos sin devoluciones `DUE`.
+  refund_cents: string | null;
+  refund_since: Date | null;
 }
 
 // Primera consulta: los ids de la página, ya filtrados y ordenados, con el total sin paginar.
@@ -48,11 +64,20 @@ const PAGE_IDS = (where: string, orderBy: string, limit: string, offset: string)
   ORDER BY ${orderBy}
   LIMIT ${limit} OFFSET ${offset}`;
 
-// Segunda consulta: esos pedidos con su clienta, sus líneas y el menor vencimiento de sus reservas
-// `ACTIVE`.
+// Las devoluciones `DUE` de un pedido, siempre en subconsulta (order-refunds D3): unidas a la consulta
+// de las filas, cada línea saldría una vez por devolución.
+const DUE_OF = (alias: string): string =>
+  `FROM order_refunds r WHERE r.order_id = ${alias}.id AND r.status = 'DUE'`;
+
+// Segunda consulta: esos pedidos con su clienta, sus líneas, el menor vencimiento de sus reservas
+// `ACTIVE` y lo que deben.
 const ROWS = `
   SELECT o.id, o.number, o.status, o.source, o.delivery_mode, o.created_at, o.attention_reason,
-    o.payment_claimed_at, o.paid_at, o.delivery_status, o.delivery_address, o.recipient_name, c.phone, c.name AS customer_name,
+    o.payment_claimed_at, o.paid_at, o.delivery_status, o.prepared_at, o.sent_at, o.delivered_at,
+    o.returned_at, o.pickup_at, o.delivery_address, o.delivery_city, o.recipient_name, c.phone,
+    c.name AS customer_name,
+    (SELECT sum(r.amount_cents) ${DUE_OF('o')}) AS refund_cents,
+    (SELECT min(r.opened_at) ${DUE_OF('o')}) AS refund_since,
     min(sr.expires_at) AS expires_at,
     json_agg(json_build_object('lineNo', ol.line_no, 'variantId', ol.variant_id, 'sku', ol.sku,
       'units', ol.units, 'priceCents', ol.price_cents, 'status', ol.reservation_status)
@@ -70,9 +95,13 @@ const WEB_HOLD = `
   JOIN order_lines ol ON ol.order_id = o.id
   WHERE o.source = 'WEB' AND o.status IN ('RESERVING', 'RESERVED')`;
 
-const GROUP_FILTERS = {
+// Cuántos pedidos deben dinero, con el índice parcial de las `DUE`.
+const REFUNDS_DUE = `SELECT count(DISTINCT order_id) AS orders FROM order_refunds WHERE status = 'DUE'`;
+
+const GROUP_FILTERS: Record<DeskGroup, string | null> = {
   awaiting: `o.status IN ('RESERVING', 'RESERVED', 'CONFIRMING')`,
   attention: 'o.attention_reason IS NOT NULL',
+  refund: `EXISTS (SELECT 1 ${DUE_OF('o')})`,
   paid: `o.status = 'PAID'`,
   all: null,
 };
@@ -80,27 +109,48 @@ const GROUP_FILTERS = {
 // Sin paso de entrega, del más nuevo al más viejo.
 const DEFAULT_ORDER = 'o.created_at DESC, o.number DESC';
 
-// Con paso de entrega (D5): lo que más espera va primero; en «entregados», lo último que salió. El
-// valor sale de este mapa fijo, nunca del texto de la petición. Un pedido sin hora va al final.
-const DELIVERY_FILTERS: Record<DeliveryStatus, { where: string; orderBy: string }> = {
-  PENDING: {
-    where: `o.status = 'PAID' AND o.delivery_status = 'PENDING'`,
-    orderBy: 'o.paid_at ASC NULLS LAST, o.number ASC',
-  },
-  PREPARED: {
-    where: `o.status = 'PAID' AND o.delivery_status = 'PREPARED'`,
-    orderBy: 'o.paid_at ASC NULLS LAST, o.number ASC',
-  },
-  DELIVERED: {
-    where: `o.status = 'PAID' AND o.delivery_status = 'DELIVERED'`,
-    orderBy: 'o.delivered_at DESC NULLS LAST, o.number DESC',
-  },
+// El grupo `refund`: la devolución `DUE` abierta hace más tiempo primero (order-refunds D3).
+const OLDEST_DUE_FIRST = `(SELECT min(r.opened_at) ${DUE_OF('o')}) ASC, o.number ASC`;
+
+interface DeliveryScope {
+  where: string;
+  orderBy: string;
+}
+
+// Lo que falta entregar, del pago más antiguo; lo cerrado, del cierre más nuevo (D3). Un `RETURNED` no
+// tiene `delivered_at`: el cierre es el que exista de los dos.
+const OLDEST_PAID_FIRST = 'o.paid_at ASC NULLS LAST, o.number ASC';
+const NEWEST_CLOSE_FIRST = 'COALESCE(o.delivered_at, o.returned_at) DESC NULLS LAST, o.number DESC';
+
+// Un solo paso de un pedido `PAID`; `status` sale de las claves fijas de `DELIVERY_FILTERS`.
+const step = (status: DeliveryStatus, orderBy: string): DeliveryScope => ({
+  where: `o.status = 'PAID' AND o.delivery_status = '${status}'`,
+  orderBy,
+});
+
+// Varios pasos de un pedido `PAID`.
+const steps = (statuses: readonly DeliveryStatus[], orderBy: string): DeliveryScope => ({
+  where: `o.status = 'PAID' AND o.delivery_status IN (${statuses.map((s) => `'${s}'`).join(', ')})`,
+  orderBy,
+});
+
+// Con filtro de entrega (D3, D5). El valor sale de este mapa fijo, nunca del texto de la petición.
+// Un pedido sin hora va al final.
+const DELIVERY_FILTERS: Record<DeskDelivery, DeliveryScope> = {
+  PENDING: step('PENDING', OLDEST_PAID_FIRST),
+  PREPARED: step('PREPARED', OLDEST_PAID_FIRST),
+  SENT: step('SENT', OLDEST_PAID_FIRST),
+  DELIVERED: step('DELIVERED', 'o.delivered_at DESC NULLS LAST, o.number DESC'),
+  RETURNED: step('RETURNED', 'o.returned_at DESC NULLS LAST, o.number DESC'),
+  OPEN: steps(['PENDING', 'PREPARED', 'SENT'], OLDEST_PAID_FIRST),
+  CLOSED: steps(['DELIVERED', 'RETURNED'], NEWEST_CLOSE_FIRST),
 };
 
-// La condición y el orden: el paso de entrega manda sobre el grupo.
+// La condición y el orden: el paso de entrega manda sobre el grupo, y `onlyPaid` lo ignora.
 function scopeOf(filter: DeskFilter): { where: string | null; orderBy: string } {
   if (filter.delivery) return DELIVERY_FILTERS[filter.delivery];
-  return { where: groupCondition(filter), orderBy: DEFAULT_ORDER };
+  const refund = filter.group === 'refund' && !filter.onlyPaid;
+  return { where: groupCondition(filter), orderBy: refund ? OLDEST_DUE_FIRST : DEFAULT_ORDER };
 }
 
 // Las condiciones del grupo; con `onlyPaid`, el grupo se ignora y solo cuentan los pagados.
@@ -125,6 +175,24 @@ function searchCondition(search: DeskSearch): { sql: string; param: string | num
   return { sql: SEARCH_TEXT, param: likePattern(search.text) };
 }
 
+// La hora de cada paso de entrega y la cita del recojo.
+type StepTimes = Pick<DeskRow, 'preparedAt' | 'sentAt' | 'deliveredAt' | 'returnedAt' | 'pickupAt'>;
+
+function stepTimesOf(row: DeskDbRow): StepTimes {
+  return {
+    preparedAt: row.prepared_at,
+    sentAt: row.sent_at,
+    deliveredAt: row.delivered_at,
+    returnedAt: row.returned_at,
+    pickupAt: row.pickup_at,
+  };
+}
+
+function refundDueOf(row: DeskDbRow): DeskRefundDue | null {
+  if (row.refund_cents === null || row.refund_since === null) return null;
+  return { cents: Number(row.refund_cents), since: row.refund_since };
+}
+
 function toRow(row: DeskDbRow): DeskRow {
   const totalCents = row.lines.reduce((sum, line) => sum + line.units * line.priceCents, 0);
   return {
@@ -140,11 +208,14 @@ function toRow(row: DeskDbRow): DeskRow {
     paymentClaimedAt: row.payment_claimed_at,
     paidAt: row.paid_at,
     deliveryStatus: row.delivery_status,
+    ...stepTimesOf(row),
     deliveryAddress: row.delivery_address,
+    deliveryCity: row.delivery_city,
     customerPhone: row.phone,
     customerName: row.customer_name,
     recipientName: row.recipient_name,
     lines: row.lines,
+    refundDue: refundDueOf(row),
   };
 }
 
@@ -177,5 +248,10 @@ export class SqlOrderDeskReader implements OrderDeskReader {
   async webHold(): Promise<{ pairs: number; orders: number }> {
     const [row]: { pairs: string; orders: string }[] = await this.dataSource.query(WEB_HOLD);
     return { pairs: Number(row?.pairs ?? 0), orders: Number(row?.orders ?? 0) };
+  }
+
+  async refundsDue(): Promise<number> {
+    const [row]: { orders: string }[] = await this.dataSource.query(REFUNDS_DUE);
+    return Number(row?.orders ?? 0);
   }
 }

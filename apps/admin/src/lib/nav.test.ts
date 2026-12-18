@@ -48,7 +48,7 @@ function manyCases() {
 const as = (role: Session['user']['roles'][number]): Session => ({
   token: 'jwt',
   user: { id: 'u1', email: 'a@b.c', name: 'Ana', roles: [role] },
-  expiresAt: Date.now() + 60_000,
+  renewedAt: Date.now(),
 });
 
 const phoneMenu = (role: Session['user']['roles'][number]) => splitNav(linksFor(as(role)));
@@ -64,23 +64,30 @@ function simulatorCases() {
   });
 }
 
+function dispatchLinkCases() {
+  it('DB The board has three columns and one tap per step — «Despacho» lleva a /despacho y va antes que «Pedidos»', () => {
+    const all = linksFor(as('GERENTE'));
+
+    expect(all.find((link) => link.label === 'Despacho')?.href).toBe('/despacho');
+    expect(labels(all).indexOf('Despacho')).toBeLessThan(labels(all).indexOf('Pedidos'));
+  });
+}
+
 function roleCases() {
-  it('CB Menu by role — Atención y el Gerente ven Casos, Pedidos, Inventario, Clientas y «Más»', () => {
+  it('CB Menu by role — Atención y el Gerente ven Casos, Pedidos, Despacho, Inventario y «Más», con Clientas dentro', () => {
     for (const role of ['ATENCION', 'GERENTE'] as const) {
       const { visible, more } = phoneMenu(role);
 
-      expect(labels(visible), role).toEqual(['Casos', 'Pedidos', 'Inventario', 'Clientas']);
-      expect(more.length, role).toBeGreaterThan(0);
+      expect(labels(visible), role).toEqual(['Casos', 'Pedidos', 'Despacho', 'Inventario']);
+      expect(labels(more), role).toContain('Clientas');
     }
   });
 
-  it('CB Menu by role — Despacho ve 4 enlaces, sin Casos, Clientas ni «Más»', () => {
+  it('CB Menu by role — Despacho ve Inicio, Despacho, Pedidos, Inventario y Categorías, sin Casos ni «Más»', () => {
     const { visible, more } = phoneMenu('DESPACHO');
 
-    expect(visible).toHaveLength(4);
+    expect(labels(visible)).toEqual(['Inicio', 'Despacho', 'Pedidos', 'Inventario', 'Categorías']);
     expect(more).toEqual([]);
-    expect(labels(visible)).not.toContain('Casos');
-    expect(labels(visible)).not.toContain('Clientas');
   });
 
   it('AT Attention opens the screen — «Agente» solo lo ve el Gerente', () => {
@@ -90,7 +97,7 @@ function roleCases() {
   });
 
   it('sin sesión no hay enlaces con permiso', () => {
-    expect(labels(linksFor(null))).toEqual(['Inicio', 'Pedidos', 'Inventario', 'Categorías']);
+    expect(labels(linksFor(null))).toEqual(['Inicio', 'Despacho', 'Pedidos', 'Inventario', 'Categorías']);
   });
 }
 
@@ -98,5 +105,6 @@ describe('splitNav', () => {
   fewCases();
   manyCases();
   simulatorCases();
+  dispatchLinkCases();
   roleCases();
 });

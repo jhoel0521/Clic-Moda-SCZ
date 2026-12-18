@@ -5,7 +5,7 @@ import {
 } from '../../../shared/domain/errors/domain.error.js';
 import { InvalidRefError } from '../../domain/errors/order.errors.js';
 import { CartCode } from '../../domain/value-objects/cart-code.vo.js';
-import { DELIVERY_MODES } from '../../domain/value-objects/order-values.js';
+import { REQUEST_MODES } from '../../domain/value-objects/order-values.js';
 import { Ref } from '../../domain/value-objects/ref.vo.js';
 import type { PlaceOrderCommand } from '../dtos/order.dtos.js';
 
@@ -66,8 +66,9 @@ function linesIssues(command: PlaceOrderCommand, limits: OrderRequestLimits): Fi
   return [...sizeIssues(command.lines, limits), ...lineIssues(command.lines)];
 }
 
+// `TERMINAL` no se pide al crear: la pone el equipo en un pedido que ya existe (D1).
 function deliveryIssues(command: PlaceOrderCommand): FieldIssue[] {
-  if ((DELIVERY_MODES as readonly string[]).includes(command.deliveryMode)) return [];
+  if ((REQUEST_MODES as readonly string[]).includes(command.deliveryMode)) return [];
   return [issue('deliveryMode', 'La modalidad debe ser DELIVERY o PICKUP')];
 }
 

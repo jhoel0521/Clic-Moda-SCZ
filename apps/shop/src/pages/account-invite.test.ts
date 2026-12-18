@@ -15,6 +15,7 @@ const SESSION = { cuenta: 'abc' };
 const ORDER: PublicOrder = {
   id: ID,
   code: 'A-0012',
+  linkCode: '7K3M9QX2AB',
   status: 'RESERVED',
   deliveryMode: 'PICKUP',
   totalCents: 28000,
@@ -41,11 +42,11 @@ const confirm = (over: ApiWorld = {}, form = FORM) =>
   post(form, [line()], world(over), {}, SESSION);
 
 async function openOrder(cookies: Record<string, string> = {}): Promise<string> {
-  stubApi({ settings: withWhatsapp(), orders: { [ID]: ORDER } });
+  stubApi({ settings: withWhatsapp(), orders: { [ORDER.linkCode]: ORDER } });
   const container = await AstroContainer.create();
   const response = await container.renderToResponse(Pedido, {
-    params: { id: ID },
-    request: new Request(`https://tienda.test/pedido/${ID}`, {
+    params: { id: ORDER.linkCode },
+    request: new Request(`https://tienda.test/pedido/${ORDER.linkCode}`, {
       headers: { cookie: cookieHeader(cookies) },
     }),
     locals: testLocals(),
@@ -90,7 +91,7 @@ function sessionOrderCases(): void {
     const accountReplies = { 'PUT /customer/cart': { status: 0 } };
     const sent = await confirm({ accountReplies });
     expect(sent.response.status).toBe(303);
-    expect(sent.response.headers.get('location')).toBe(`/pedido/${ID}`);
+    expect(sent.response.headers.get('location')).toBe('/pedido/7K3M9QX2AB');
   });
 }
 
@@ -112,7 +113,7 @@ function inviteCases(): void {
   it('SK Invitation on the order page: el bloque y el enlace con volver', async () => {
     const html = await openOrder();
     expect(html).toContain('Crea tu cuenta y guarda tus pedidos');
-    expect(html).toContain(`href="/cuenta/crear?volver=/pedido/${ID}"`);
+    expect(html).toContain(`href="/cuenta/crear?volver=/pedido/${ORDER.linkCode}"`);
   });
 
   it('la invitación va después de la acción principal en /carrito', async () => {

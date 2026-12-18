@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { DataSource } from 'typeorm';
 import { newDataSource, restoreMigrations, undoUntil } from '../inventory/legacy-migrations.js';
 import { truncateAll } from '../support/db.js';
+import { testLinkCode } from './orders-sql.js';
 
 let db: DataSource;
 
@@ -53,7 +54,10 @@ const ORDER_COLUMNS = [
   ...['reject_reason', 'expire_reason', 'attention_reason', 'cart_code', 'created_by'],
   ...['idempotency_key', 'request_hash', 'created_at', 'updated_at', 'account_id'],
   ...['delivery_status', 'prepared_at', 'prepared_by', 'delivered_at', 'delivered_by'],
-  'delivery_address',
+  ...['delivery_address', 'link_code'],
+  ...['sent_at', 'sent_by', 'pickup_at', 'problem_at', 'problem_by', 'returned_at', 'returned_by'],
+  ...['delivery_city', 'recipient_phone', 'tracking', 'warehouse_note', 'problem_note'],
+  ...['return_note', 'problem_kind', 'return_reason', 'returned_lines'],
 ];
 const LINE_COLUMNS = [
   ...['order_id', 'line_no', 'variant_id', 'units', 'price_cents', 'sku'],
@@ -83,6 +87,7 @@ async function insertOrder(overrides: Row = {}): Promise<void> {
     status_since: new Date(),
     idempotency_key: randomUUID(),
     request_hash: 'a'.repeat(64),
+    link_code: testLinkCode(),
     ...overrides,
   };
   const names = Object.keys(values).map((column) => `"${column}"`);
@@ -118,7 +123,7 @@ describe('migración de orders, order_lines y carts', () => {
   });
 });
 
-describe('índices y reversión de orders', () => {
+describe('índices de orders', () => {
   beforeEach(seedCustomer);
 
   it('clave de idempotencia única', async () => {
@@ -133,8 +138,14 @@ describe('índices y reversión de orders', () => {
     const names = (await db.query(sql)).map((row: { indexname: string }) => row.indexname);
     expect(names).toContain('IDX_orders_customer_status');
     const others = names.filter((name: string) => !/^(PK|UQ)_/.test(name));
-    expect(others.sort()).toEqual(['IDX_orders_account_created', 'IDX_orders_customer_status']);
+    expect(others.sort()).toEqual([
+      ...['IDX_orders_account_created', 'IDX_orders_customer_status', 'IDX_orders_dispatch_open'],
+    ]);
   });
+});
+
+describe('reversión de orders', () => {
+  beforeEach(seedCustomer);
 
   it('se deshace y se rehace', async () => {
     await undoUntil(db, 'CreateOrders1794900000003');

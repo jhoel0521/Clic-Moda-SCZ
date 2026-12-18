@@ -18,6 +18,7 @@ import {
   OrderTransitionConflictError,
   PairLimitExceededError,
 } from '../../../orders/domain/errors/order.errors.js';
+import { LiveLimitReachedError } from '../../domain/errors/live.errors.js';
 import { DomainErrorFilter } from './domain-error.filter.js';
 
 type Captured = { status: number; body: Record<string, unknown> };
@@ -124,6 +125,19 @@ describe('DomainErrorFilter: errores del pedido', () => {
     expect(respond(new CartCodeUnavailableError())).toEqual({
       status: 500,
       body: { statusCode: 500, error: 'CART_CODE_UNAVAILABLE', message: 'Error interno' },
+    });
+  });
+});
+
+describe('DomainErrorFilter: avisos en vivo', () => {
+  it('LiveLimitReachedError sale con 503, su código y su mensaje', () => {
+    expect(respond(new LiveLimitReachedError())).toEqual({
+      status: 503,
+      body: {
+        statusCode: 503,
+        error: 'LIVE_LIMIT_REACHED',
+        message: 'Hay demasiadas páginas abiertas',
+      },
     });
   });
 });

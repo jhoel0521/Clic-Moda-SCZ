@@ -1,8 +1,8 @@
-import { JwtSigner } from '@nestjs/authentication';
 import { Controller, Get, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
+import { DataSource } from 'typeorm';
 import { AppModule } from '../../src/app.module.js';
 import { Roles } from '../../src/identity/infrastructure/http/roles.decorator.js';
 import { Role } from '../../src/identity/domain/value-objects/role.vo.js';
@@ -62,17 +62,24 @@ describe('Autenticación de las rutas', () => {
     await get('/probe/gerente').expect(401);
   });
 
-  it('con credenciales vencidas responde 401', async () => {
-    const staff = await seedStaff(app, 'vencido@tienda.com', [Role.GERENTE]);
-    const signer = new JwtSigner({
-      key: process.env.AUTH_JWT_KEY as string,
-      issuer: 'clic-moda-api',
-      audience: 'clic-moda',
-      ttl: '15m',
-      now: () => Date.now() - 2 * 60 * 60 * 1000,
-    });
+  it('con credenciales vencidas (91 días sin uso) responde 401', async () => {
+    await seedStaff(app, 'vencido@tienda.com', [Role.GERENTE]);
+    const token = await tokenFor('vencido@tienda.com');
+    await get('/probe/gerente', token).expect(200);
+    await app
+      .get(DataSource)
+      .query(`UPDATE staff_sessions SET last_used_at = last_used_at - interval '91 days'`);
 
-    await get('/probe/gerente', signer.sign({ sub: staff.id.value })).expect(401);
+    await get('/probe/gerente', token).expect(401);
+  });
+});
+
+describe('Credenciales que ya no sirven', () => {
+  it('un JWT cualquiera responde 401: ya no es una credencial del personal', async () => {
+    const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1bm8ifQ.firma-cualquiera';
+
+    await get('/probe/gerente', jwt).expect(401);
+    await get('/auth/me', jwt).expect(401);
   });
 
   it('un token válido de un usuario sin roles responde 401', async () => {

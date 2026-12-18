@@ -361,7 +361,7 @@ describe('Catálogo público: fotos', () => {
     const p = await product({ name: 'Bota Andes', categoryId: cat.id });
     const [a, b] = [await image(), await image()];
     await call(app, 'put', `/catalog/products/${p.id}/photos`, tokens.gerente, {
-      mediaIds: [a, b],
+      photos: [{ mediaId: a }, { mediaId: b }],
     }).expect(200);
 
     expect((await get('').expect(200)).body.items[0].photo.card).toBe(`/m/${a}/card-1.webp`);
@@ -371,6 +371,63 @@ describe('Catálogo público: fotos', () => {
     expect(detail.photos.map((photo: { card: string }) => photo.card)).toEqual([
       `/m/${b}/card-1.webp`,
     ]);
+  });
+});
+
+// Un modelo con una variante por color y las fotos dadas, cada una con su color (o sin él).
+async function modelWithColors(name: string, colors: string[], photos: [string, string | null][]) {
+  const cat = await category(`Botas ${name}`);
+  const variants = colors.map((color, i) => ({ size: String(38 + i), color, price: '349.90' }));
+  const body = { categoryId: cat.id, name, variants };
+  const p = (await call(app, 'post', '/catalog/products', tokens.gerente, body).expect(201)).body;
+  await call(app, 'put', `/catalog/products/${p.id}/photos`, tokens.gerente, {
+    photos: photos.map(([mediaId, color]) => ({ mediaId, color })),
+  }).expect(200);
+}
+
+describe('PC «Detail with colors»', () => {
+  it('la foto «Negro» trae su color y la que vale para todos trae null', async () => {
+    const [a, b] = [await image(), await image()];
+    await modelWithColors(
+      'Bota Duo',
+      ['Negro', 'Beige'],
+      [
+        [a, 'Negro'],
+        [b, null],
+      ]
+    );
+
+    const detail = (await get('/products/bota-duo').expect(200)).body;
+
+    expect(detail.photos.map((photo: { color: string | null }) => photo.color)).toEqual([
+      'Negro',
+      null,
+    ]);
+  });
+});
+
+describe('PC «Filter by black» y «No photo of the filtered color»', () => {
+  it('filtrado por negro la tarjeta trae la foto «Negro charol», no la principal «Vino»', async () => {
+    const [vino, charol] = [await image(), await image()];
+    const colors = ['Vino', 'Negro charol'];
+    await modelWithColors('Bota Vino', colors, [
+      [vino, 'Vino'],
+      [charol, 'Negro charol'],
+    ]);
+
+    const card = (await get('?color=negro').expect(200)).body.items[0];
+
+    expect(card.photo.card).toBe(`/m/${charol}/card-1.webp`);
+    expect(card.photo.color).toBe('Negro charol');
+  });
+
+  it('si solo hay una foto «Vino», la tarjeta filtrada por negro trae «Vino»', async () => {
+    const vino = await image();
+    await modelWithColors('Bota Sola', ['Vino', 'Negro'], [[vino, 'Vino']]);
+
+    const card = (await get('?color=negro').expect(200)).body.items[0];
+
+    expect(card.photo.card).toBe(`/m/${vino}/card-1.webp`);
   });
 });
 
@@ -404,7 +461,7 @@ async function withPhotos(
   for (let n = from; n <= to; n++) {
     const p = await product({ name: `Bota ${String(n).padStart(2, '0')}`, categoryId });
     await call(app, 'put', `/catalog/products/${p.id}/photos`, tokens.gerente, {
-      mediaIds: photos,
+      photos: photos.map((mediaId) => ({ mediaId })),
     }).expect(200);
   }
 }

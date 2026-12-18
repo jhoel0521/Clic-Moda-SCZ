@@ -1,27 +1,25 @@
 ---
-import {
-  orderStatusText,
-  holdUntil,
-  type DeliveryMode,
-  type DeliveryStatus,
-  type OrderStatus,
-} from '../lib/order-status';
+import { orderStatusText, holdUntil, isFinalOrder, type OrderStatus } from '../lib/order-status';
+import type { PublicRefund } from '../lib/orders';
 
 interface Props {
   status: OrderStatus;
   expiresAt: string | null;
-  deliveryStatus?: DeliveryStatus;
-  deliveryMode: DeliveryMode;
+  deliveryStatus?: string;
+  deliveryMode: string;
+  refunds?: PublicRefund[];
 }
 
-const { status, expiresAt, deliveryStatus, deliveryMode } = Astro.props;
-const text = orderStatusText(status, deliveryStatus, deliveryMode);
+const { status, expiresAt, deliveryStatus, deliveryMode, refunds = [] } = Astro.props;
+const text = orderStatusText(status, deliveryStatus, deliveryMode, refunds);
+const final = isFinalOrder(status, deliveryStatus, refunds);
 ---
 
-<!-- El estado va en palabras (no solo en color); `data-status` le dice al refresco si debe seguir. -->
+<!-- El estado va en palabras (no solo en color); `data-final` le dice al guion si debe dejar de leer. -->
 <div
   data-live="status"
   data-status={status}
+  data-final={final ? 'true' : 'false'}
   role="status"
   aria-live="polite"
   aria-atomic="true"
@@ -31,5 +29,8 @@ const text = orderStatusText(status, deliveryStatus, deliveryMode);
   {status === 'RESERVED' && expiresAt && (
     <p class="font-semibold">Apartado hasta las {holdUntil(expiresAt)}</p>
   )}
-  <p class="text-muted">{text.next}</p>
+  {text.next !== '' && <p class="text-muted">{text.next}</p>}
+  {text.extra.map((line) => (
+    <p class="text-muted">{line}</p>
+  ))}
 </div>

@@ -71,11 +71,21 @@ function focusSizes(event: Event): void {
   group?.querySelector<HTMLInputElement>('input:not(:disabled)')?.focus();
 }
 
+// Avisa a la galería que se eligió un color; ella decide si tiene foto y se mueve (D13). Mirar las fotos
+// a mano no pasa por aquí, así que no cambia el color elegido.
+function announceColor(color: string): void {
+  if (!color) return;
+  document.dispatchEvent(new CustomEvent('color-chosen', { detail: color }));
+}
+
 // Un solo grupo de escuchas en el documento: los bloques se reemplazan y las escuchas no se pierden.
 export function initPicker(): void {
   document.addEventListener('change', (event) => {
-    const form = (event.target as HTMLElement).closest<HTMLFormElement>('[data-variant-form]');
-    if (form) void apply(form);
+    const target = event.target as HTMLInputElement;
+    const form = target.closest<HTMLFormElement>('[data-variant-form]');
+    if (!form) return;
+    if (target.name === 'color') announceColor(target.value);
+    void apply(form);
   });
   document.addEventListener('submit', (event) => {
     const form = (event.target as HTMLElement).closest<HTMLFormElement>('[data-variant-form]');

@@ -70,6 +70,15 @@ export async function loginPanel({ panel, fetcher, email, password }) {
   return { api: `${origin}/api`, headers: { Cookie: cookie, Origin: origin } };
 }
 
+// Cierra la sesión que abrió la carga, para no dejar una abierta en cada corrida. Por el panel: POST /api/logout;
+// directo: POST /auth/logout. Si falla lanza el error; quien la llama decide qué hacer (el script solo avisa).
+export async function logout(ctx) {
+  const { api, fetcher } = ctx;
+  const path = ctx.headers ? '/logout' : '/auth/logout';
+  const response = await fetcher(`${api}${path}`, { method: 'POST', ...json(ctx, { everywhere: false }) });
+  if (!response.ok) throw new Error(`Cierre de sesión: HTTP ${response.status} ${await response.text()}`);
+}
+
 export async function listProducts(ctx) {
   const { api, fetcher } = ctx;
   const response = await fetcher(`${api}/catalog/products?pageSize=100`, { headers: authOf(ctx) });
@@ -85,19 +94,21 @@ export async function uploadPhoto(ctx, file, bytes, alt) {
   return (await ok(response, `Subida de ${file.name}`)).id;
 }
 
-export async function setPhotos(ctx, productId, mediaIds) {
+// `photos` es `[{ mediaId, color }]`; color `null` = la foto vale para todos los colores.
+export async function setPhotos(ctx, productId, photos) {
   const { api, fetcher } = ctx;
-  const response = await fetcher(`${api}/catalog/products/${productId}/photos`, { method: 'PUT', ...json(ctx, { mediaIds }) });
+  const response = await fetcher(`${api}/catalog/products/${productId}/photos`, { method: 'PUT', ...json(ctx, { photos }) });
   return ok(response, 'Asignación de fotos');
 }
 
 // Sube las fotos de un producto en orden y las asigna de una vez (si algo falla no queda a medias asignado).
 export async function applyPlan(ctx, item, read) {
   const { product, files } = item;
-  const ids = [];
+  const photos = [];
   for (const [index, file] of files.entries()) {
-    ids.push(await uploadPhoto(ctx, file, await read(file.name), `${product.name}, foto ${index + 1}`));
+    const mediaId = await uploadPhoto(ctx, file, await read(file.name), `${product.name}, foto ${index + 1}`);
+    photos.push({ mediaId, color: file.color ?? null });
   }
-  await setPhotos(ctx, product.id, ids);
-  return ids.length;
+  await setPhotos(ctx, product.id, photos);
+  return photos.length;
 }

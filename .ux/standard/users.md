@@ -3,6 +3,15 @@
 > Filled by ux-discover. Who uses the product, where and for what. Technology-agnostic.
 
 ## Profiles
+### equipo — Equipo de Vera Shoes
+- **Quiénes**: las personas que administran la tienda: atienden chats, confirman pagos, preparan y despachan.
+- **Dispositivos**: celular casi siempre; 3 usan iPhone y 2 Android. La computadora es secundaria.
+- **Uso del teléfono**: lo usan todo el día para trabajar; densidad compacta.
+- **Tareas frecuentes**: ver qué pedidos faltan, marcar un paso, abrir el chat, confirmar un pago.
+- **Qué les molesta hoy**: ver un pedido en una ventana encima; controles y letras desproporcionados; textos que se parten en dos líneas.
+- **Apps que usan**: admin
+- **Fuente**: el dueño, 2026-12-17. Falta una entrevista con cada persona.
+
 ### {{profile-id}} — {{Profile name}}
 - **Who**: {{role, experience level}}
 - **Context of use**: {{office / field / gloves / one hand / sunlight / noisy / shared device}}
@@ -34,6 +43,7 @@
 | Borrador | Respuesta del agente que espera aprobación de una persona antes de salir (modo copiloto); se aprueba, se corrige o se rechaza con motivo | Sugerencia, Propuesta, Respuesta pendiente |
 | Clientas | Pantalla del panel para buscar a una clienta por nombre o WhatsApp y ver sus pedidos y su chat | Clientes, Contactos, CRM |
 | Agente | El asistente que responde los chats de WhatsApp con los textos del negocio; en el panel, la pantalla donde el Gerente edita esos textos y el interruptor «Agente automático» | Bot, IA, Asistente virtual, Robot |
+| Dispositivo | Celular o computadora con una sesión abierta; «Salir de este dispositivo» cierra una, «Salir de todos mis dispositivos» cierra todas | Equipo (en el panel «equipo» es el personal), Aparato, Sesión (como objeto que se toca) |
 
 ## Product principles (3–5, in priority order)
 1. {{Speed for experts over guidance for newcomers}}

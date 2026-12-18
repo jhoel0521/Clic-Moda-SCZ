@@ -112,7 +112,7 @@ Una tarjeta con un pedido `RESERVED` SHALL ofrecer «Confirmar pago» a Gerente 
 - **THEN** las tarjetas siguen a la vista con «Sin conexión: datos de las» y la hora, y el siguiente sondeo exitoso quita el aviso
 
 ### Requirement: The board works on a phone
-A 360 px el tablero SHALL mostrar las columnas como pestañas con su número, sin desplazamiento horizontal, con controles de 44 × 44 px o más separados 8 px. En el teléfono, Atención y el Gerente MUST ver «Casos», «Pedidos», «Inventario», «Clientas» y «Más»; Despacho ve sus 4 enlaces sin «Más».
+A 360 px el tablero SHALL mostrar las columnas como pestañas con su número, sin desplazamiento horizontal, con controles de 44 × 44 px o más separados 8 px. En el teléfono, Atención y el Gerente MUST ver «Casos», «Pedidos», «Despacho», «Inventario» y «Más»; Despacho ve sus 5 enlaces sin «Más».
 
 #### Scenario: Board at 360 px
 - **WHEN** Atención abre «Casos» a 360 px
@@ -120,4 +120,4 @@ A 360 px el tablero SHALL mostrar las columnas como pestañas con su número, si
 
 #### Scenario: Menu by role
 - **WHEN** Atención, el Gerente y Despacho abren el panel a 360 px
-- **THEN** Atención y el Gerente ven «Casos», «Pedidos», «Inventario», «Clientas» y «Más», y Despacho ve 4 enlaces sin «Casos» ni «Más»
+- **THEN** Atención y el Gerente ven «Casos», «Pedidos», «Despacho», «Inventario» y «Más», con «Clientas» dentro de «Más», y Despacho ve «Inicio», «Despacho», «Pedidos», «Inventario» y «Categorías», sin «Casos» ni «Más»

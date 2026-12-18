@@ -1,5 +1,5 @@
 import { defineMiddleware } from 'astro:middleware';
-import { ACCOUNT_COOKIE } from './lib/account-cookies';
+import { ACCOUNT_COOKIE, renewAccountCookie, renewsAccountCookie } from './lib/account-cookies';
 import { CART_COOKIE, cartPairs, readCart } from './lib/cart';
 import { clientIp } from './lib/client-ip';
 import { noindexEnabled, withNoindex } from './lib/noindex';
@@ -25,6 +25,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
   context.locals.cartCount = cartPairs(readCart(context.cookies.get(CART_COOKIE)?.value));
   // Solo mira si existe la cookie de sesión; no llama a la API.
   context.locals.signedIn = !!context.cookies.get(ACCOUNT_COOKIE)?.value;
+  // Renueva ANTES de la página: si ella borra o cambia `cuenta`, gana la página (una sola salida por nombre).
+  if (renewsAccountCookie(context.url.pathname)) {
+    renewAccountCookie(context.cookies, { secure: context.url.protocol === 'https:' });
+  }
   const response = await next();
   // Demo pública: que los buscadores no la muestren (SITE_NOINDEX=1).
   return noindexEnabled() ? withNoindex(response) : response;

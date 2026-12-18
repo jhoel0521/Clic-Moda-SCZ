@@ -9,5 +9,5 @@ if (!can(session, 'chats:work')) return Astro.redirect('/');
 ---
 
 <AdminLayout title="Clientas" subtitle="Busca por nombre o WhatsApp y mira sus pedidos y su chat">
-  <CustomersBoard client:load />
+  <CustomersBoard client:load initialSearch={Astro.url.search} />
 </AdminLayout>

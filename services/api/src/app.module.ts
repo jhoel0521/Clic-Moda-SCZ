@@ -18,6 +18,7 @@ import { IdentityModule } from './identity/identity.module.js';
 import { envSchema } from './shared/infrastructure/config/env.schema.js';
 import { EventsModule } from './shared/infrastructure/events/events.module.js';
 import { DatabaseModule } from './shared/infrastructure/database/database.module.js';
+import { LiveModule } from './shared/infrastructure/live/live.module.js';
 import { DomainErrorFilter } from './shared/infrastructure/http/domain-error.filter.js';
 import { ThrottlingModule } from './shared/infrastructure/http/throttling.module.js';
 
@@ -26,6 +27,7 @@ import { ThrottlingModule } from './shared/infrastructure/http/throttling.module
     ConfigModule.forRoot({ isGlobal: true, validationSchema: envSchema }),
     DatabaseModule,
     EventsModule,
+    LiveModule,
     ThrottlingModule,
     AuthenticationRootModule,
     IdentityModule,

@@ -4,6 +4,7 @@ import { SANDALIA, cartAfter, get, line, noticeAfter, post, variant } from '../t
 
 afterEach(() => vi.unstubAllGlobals());
 
+const LAST = '3f6c0a52-0000-4000-8000-000000000012';
 const add = { accion: 'agregar', slug: 'sandalia-mia', sku: 'MIA-37-BEI' };
 
 function addCases(): void {
@@ -92,11 +93,48 @@ function listCases(): void {
   });
 }
 
+const photo = (name: string, color: string) => ({
+  alt: name,
+  card: `/m/${name}/card.webp`,
+  thumb: `/m/${name}/thumb.webp`,
+  link: `/m/${name}/link.jpg`,
+  color,
+});
+
+function colorPhotoCases(): void {
+  it('SC Two colors of the same model: cada línea muestra la foto de su color', async () => {
+    const product = {
+      ...SANDALIA,
+      photos: [photo('negro', 'Negro'), photo('beige', 'Beige')],
+      variants: [
+        { ...variant('MIA-37-NEG', '37', 'in_stock'), color: 'Negro' },
+        variant('MIA-37-BEI', '37', 'in_stock'),
+      ],
+    };
+    const html = await (
+      await get([line('MIA-37-NEG'), line('MIA-37-BEI')], { product })
+    ).response.text();
+    const first = html.indexOf('/m/negro/thumb.webp');
+    const second = html.indexOf('/m/beige/thumb.webp');
+    expect(first).toBeGreaterThan(-1);
+    expect(second).toBeGreaterThan(first);
+  });
+}
+
+function lastOrderCases(): void {
+  it('el enlace de Ver tu pedido lleva el id, sin la fecha de la cookie', async () => {
+    const stamped = `${LAST}~${String(Math.floor(Date.now() / 1000))}`;
+    const html = await (await get([], {}, { ultimo_pedido: stamped })).response.text();
+    expect(html).toContain(`href="/pedido/${LAST}"`);
+    expect(html).not.toContain(`${LAST}~`);
+  });
+}
+
 function emptyCases(): void {
   it('SC Empty after ordering: catálogo y Ver tu pedido', async () => {
-    const html = await (await get([], {}, { ultimo_pedido: 'abc-123' })).response.text();
+    const html = await (await get([], {}, { ultimo_pedido: LAST })).response.text();
     expect(html).toContain('href="/catalogo"');
-    expect(html).toContain('href="/pedido/abc-123"');
+    expect(html).toContain(`href="/pedido/${LAST}"`);
     expect(html).toContain('Ver tu pedido');
   });
 
@@ -124,3 +162,5 @@ describe('límites', limitCases);
 describe('cambiar y quitar', changeCases);
 describe('la lista', listCases);
 describe('vacío y robots', emptyCases);
+describe('último pedido', lastOrderCases);
+describe('foto por color', colorPhotoCases);

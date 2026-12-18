@@ -4,9 +4,11 @@ import { usePolling } from '../../lib/polling';
 import {
   ATTENTION_TEXT,
   DELIVERY_FILTERS,
+  deliveryKeyOf,
   GROUPS,
   lineText,
   money,
+  normalizeOrder,
   orderNotice,
   photoUrl,
   STATUS_TEXT,
@@ -16,11 +18,14 @@ import {
   type GroupKey,
   type Order,
   type OrderList,
+  type RawOrder,
 } from '../../lib/orders';
-import { errorMessage } from '../../lib/types';
+import { MISSING_ADDRESS_ROW, modeLine } from '../../lib/delivery-steps';
+import { daysSince, EMPTY_REFUNDS, sinceText, type RefundDue } from '../../lib/refunds';
+import { errorMessage, type Page } from '../../lib/types';
 import DeliveryStep from './DeliveryStep';
 import Icon from '../comunes/Icon';
-import OrderDetail from './OrderDetail';
+import { useListPlace } from './useListPlace';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { EmptyState } from '../ui/empty';
@@ -32,6 +37,7 @@ const REFRESH_MS = 15_000;
 const TABS: { key: GroupKey; label: string }[] = [
   { key: 'esperando', label: 'Esperando pago' },
   { key: 'atencion', label: 'Atención' },
+  { key: 'devolver', label: 'Por devolver' },
   { key: 'pagados', label: 'Pagados' },
   { key: 'todos', label: 'Todos' },
 ];
@@ -39,10 +45,9 @@ const TABS: { key: GroupKey; label: string }[] = [
 // Lo que la persona eligió en la pantalla; vive en la URL para poder compartirlo.
 interface View {
   grupo: GroupKey | null; // nulo: no eligió pestaña
-  entrega: DeliveryKey | null; // nulo: «Por preparar» en «Pagados»
+  entrega: DeliveryKey | null; // nulo: «Por entregar» en «Pagados»
   q: string;
   page: number;
-  pedido: string | null;
 }
 
 function parseView(search: string, canOperate: boolean): View {
@@ -50,9 +55,8 @@ function parseView(search: string, canOperate: boolean): View {
   const grupo = params.get('grupo');
   const chosen = canOperate && grupo && Object.hasOwn(GROUPS, grupo) ? (grupo as GroupKey) : null;
   const entrega = params.get('entrega');
-  const step = entrega && Object.hasOwn(DELIVERY_FILTERS, entrega) ? (entrega as DeliveryKey) : null;
   const page = Math.max(1, Math.floor(Number(params.get('pagina'))) || 1);
-  return { grupo: chosen, entrega: step, q: (params.get('q') ?? '').slice(0, 60), page, pedido: params.get('pedido') };
+  return { grupo: chosen, entrega: deliveryKeyOf(entrega), q: (params.get('q') ?? '').slice(0, 60), page };
 }
 
 function viewSearch(view: View): string {
@@ -61,7 +65,6 @@ function viewSearch(view: View): string {
   if (view.entrega) params.set('entrega', view.entrega);
   if (view.q) params.set('q', view.q);
   if (view.page > 1) params.set('pagina', String(view.page));
-  if (view.pedido) params.set('pedido', view.pedido);
   return params.toString();
 }
 
@@ -74,7 +77,7 @@ function activeTab(view: View, canOperate: boolean): GroupKey {
 // El filtro de paso de «Pagados» que está en uso; nulo en otra pestaña o al buscar (la búsqueda ve todos).
 function activeStep(view: View, canOperate: boolean): DeliveryKey | null {
   if (activeTab(view, canOperate) !== 'pagados' || view.q) return null;
-  return view.entrega ?? 'preparar';
+  return view.entrega ?? 'por-entregar';
 }
 
 // Buscar sin elegir pestaña no manda `group`: la API busca en todos los pedidos que el rol puede ver.
@@ -114,6 +117,9 @@ interface ListState {
 
 const EMPTY: ListState = { data: null, error: null, notice: '' };
 
+// Una API anterior no manda `refundsDue` ni `serverNow`: se leen como nulos.
+type RawList = Page<RawOrder> & Pick<OrderList, 'webHold'> & Partial<Pick<OrderList, 'refundsDue' | 'serverNow'>>;
+
 // Un fallo al refrescar no cambia la pantalla: solo el de la primera carga se muestra.
 async function loadList(
   query: string,
@@ -121,7 +127,13 @@ async function loadList(
   known: Set<string> | null
 ): Promise<Partial<ListState> | null> {
   try {
-    const data = await api<OrderList>('GET', `orders?${query}`);
+    const raw = await api<RawList>('GET', `orders?${query}`);
+    const data: OrderList = {
+      ...raw,
+      items: raw.items.map(normalizeOrder),
+      refundsDue: raw.refundsDue ?? null,
+      serverNow: raw.serverNow ?? null,
+    };
     return { data, error: null, notice: refresh ? newOrdersText(data, known) : '' };
   } catch (failure) {
     return refresh ? null : { error: errorMessage(failure) };
@@ -151,14 +163,19 @@ function useOrderList(query: string) {
     setState((previous) => ({ ...previous, error: null }));
     void run(false);
   };
-  return { ...state, retry, reload: () => void run(true) };
+  return { ...state, retry };
 }
 
 interface TabsProps {
   active: GroupKey;
   canOperate: boolean;
+  // Cuántos pedidos deben dinero: «Por devolver (2)»; sin el número si es 0 o no se sabe.
+  refundsDue: number | null;
   onSelect: (key: GroupKey) => void;
 }
+
+const tabLabel = (tab: { key: GroupKey; label: string }, refundsDue: number | null): string =>
+  tab.key === 'devolver' && refundsDue ? `${tab.label} (${refundsDue})` : tab.label;
 
 // Flechas, Inicio y Fin mueven entre pestañas (con vuelta al extremo); otra tecla no hace nada.
 function nextTabIndex(key: string, index: number, count: number): number | null {
@@ -179,7 +196,7 @@ function moveTab(event: KeyboardEvent<HTMLButtonElement>, next: number | null, s
   select(next);
 }
 
-function Tabs({ active, canOperate, onSelect }: TabsProps) {
+function Tabs({ active, canOperate, refundsDue, onSelect }: TabsProps) {
   const tabs = canOperate ? TABS : TABS.filter((tab) => tab.key === 'pagados');
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) =>
     moveTab(event, nextTabIndex(event.key, index, tabs.length), (next) => onSelect(tabs[next]?.key ?? active));
@@ -195,9 +212,9 @@ function Tabs({ active, canOperate, onSelect }: TabsProps) {
           tabIndex={tab.key === active ? 0 : -1}
           onClick={() => onSelect(tab.key)}
           onKeyDown={(event) => onKeyDown(event, index)}
-          className={`min-h-12 rounded-xl px-4 font-semibold ${tab.key === active ? 'bg-action text-on-action' : 'border-border bg-surface border'}`}
+          className={`min-h-12 rounded-xl px-4 font-semibold whitespace-nowrap ${tab.key === active ? 'bg-action text-on-action' : 'border-border bg-surface border'}`}
         >
-          {tab.label}
+          {tabLabel(tab, refundsDue)}
         </button>
       ))}
     </div>
@@ -205,9 +222,8 @@ function Tabs({ active, canOperate, onSelect }: TabsProps) {
 }
 
 const STEPS: { key: DeliveryKey; label: string }[] = [
-  { key: 'preparar', label: 'Por preparar' },
-  { key: 'preparados', label: 'Preparados' },
-  { key: 'entregados', label: 'Entregados' },
+  { key: 'por-entregar', label: 'Por entregar' },
+  { key: 'entregados', label: 'Entregados y cerrados' },
 ];
 
 interface LinkProps {
@@ -237,10 +253,10 @@ function FilterLink({ label, href, current, onSelect }: LinkProps) {
   );
 }
 
-// Tres enlaces con el paso de la entrega; solo se marca uno si no hay texto de búsqueda.
+// Dos enlaces con el paso de la entrega; solo se marca uno si no hay texto de búsqueda.
 function DeliveryFilters({ view, canOperate, update }: FiltersProps) {
   const active = activeStep(view, canOperate);
-  const base = { ...view, grupo: canOperate ? ('pagados' as const) : null, q: '', page: 1, pedido: null };
+  const base = { ...view, grupo: canOperate ? ('pagados' as const) : null, q: '', page: 1 };
   return (
     <nav aria-label="Pasos de la entrega" className="-m-1 flex gap-2 overflow-x-auto p-1">
       {STEPS.map(({ key, label }) => (
@@ -289,7 +305,9 @@ function Thumb({ order }: { order: Order }) {
       </span>
     );
   }
-  return <img src={src} alt="" loading="lazy" className="size-16 shrink-0 rounded-xl object-cover" />;
+  return (
+    <img src={src} alt="" width={64} height={64} loading="lazy" className="size-16 shrink-0 rounded-xl object-cover" />
+  );
 }
 
 function RowStatus({ order }: { order: Order }) {
@@ -314,20 +332,17 @@ function RowNotice({ order }: { order: Order }) {
   );
 }
 
-const MODE_TEXT = { DELIVERY: 'A domicilio', PICKUP: 'Recojo en el showroom' } as const;
-
-// En «Pagados»: cómo se entrega, a dónde y en qué paso va. La falta de dirección va en texto, no solo en color.
+// En «Pagados»: cómo se entrega («Yango · <dirección de entrega>») y en qué paso va. La falta de dirección va
+// en texto, no solo en color. Nunca dice quién marcó el paso.
 function RowDelivery({ order }: { order: Order }) {
-  const { deliveryAddress } = order.contact;
-  const missing = order.deliveryMode === 'DELIVERY' && !deliveryAddress;
+  const missing = order.deliveryMode === 'DELIVERY' && !order.contact.deliveryAddress;
   return (
     <span className="flex flex-col gap-1 text-sm">
-      <span className="font-medium">{MODE_TEXT[order.deliveryMode]}</span>
-      {deliveryAddress && <span>{deliveryAddress}</span>}
+      <span className="font-medium break-words">{modeLine(order)}</span>
       {missing && (
         <span className="text-warning flex items-center gap-1 font-semibold">
           <Icon name="alert" className="size-4 shrink-0" />
-          Falta la dirección de entrega
+          {MISSING_ADDRESS_ROW}
         </span>
       )}
       <DeliveryStep order={order} />
@@ -335,17 +350,37 @@ function RowDelivery({ order }: { order: Order }) {
   );
 }
 
+interface DueProps {
+  due: RefundDue | null;
+  serverNow: string | null;
+}
+
+// «Por devolver Bs 200,00 · hace 3 días», en una línea y con la hora del servidor. Si no es de hoy, en aviso, con
+// ícono y texto.
+function RowRefund({ due, serverNow }: DueProps) {
+  if (!due) return null;
+  const now = serverNow ?? Date.now();
+  const late = daysSince(due.since, now) > 0;
+  return (
+    <span className={`flex items-center gap-1.5 text-sm font-semibold ${late ? 'text-warning' : ''}`}>
+      {late && <Icon name="alert" className="size-4 shrink-0" />}
+      <span>{`Por devolver ${money(due.cents)} · ${sinceText(due.since, now)}`}</span>
+    </span>
+  );
+}
+
 interface RowProps {
   order: Order;
   paidView: boolean;
-  onOpen: (id: string) => void;
+  serverNow: string | null;
 }
 
-function OrderRow({ order, paidView, onOpen }: RowProps) {
+// La fila entera es un enlace a la página del pedido: abrir en otra pestaña funciona y no lleva botones dentro.
+function OrderRow({ order, paidView, serverNow }: RowProps) {
   const { name, recipientName, phone } = order.contact;
   const style = 'border-line bg-surface shadow-card flex min-h-12 w-full gap-3 rounded-2xl border p-3 text-left';
   return (
-    <button type="button" className={style} onClick={() => onOpen(order.id)}>
+    <a href={`/pedidos/${order.id}`} className={style}>
       <Thumb order={order} />
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex items-baseline justify-between gap-2">
@@ -355,10 +390,11 @@ function OrderRow({ order, paidView, onOpen }: RowProps) {
         <span>{lineText(order)}</span>
         <span className="text-muted text-sm">{`${name ?? recipientName ?? 'Sin nombre'} · ${phone}`}</span>
         <RowStatus order={order} />
+        <RowRefund due={order.refundDue} serverNow={serverNow} />
         {paidView && <RowDelivery order={order} />}
         <RowNotice order={order} />
       </span>
-    </button>
+    </a>
   );
 }
 
@@ -389,32 +425,32 @@ interface ResultsProps {
   list: OrderList;
   q: string;
   step: DeliveryKey | null;
+  tab: GroupKey;
   paidView: boolean;
-  onOpen: (id: string) => void;
   onPage: (page: number) => void;
 }
 
 const EMPTY_TEXT: Record<DeliveryKey, string> = {
-  preparar: 'No hay pedidos por preparar',
-  preparados: 'No hay pedidos preparados',
+  'por-entregar': 'No hay pedidos por entregar',
   entregados: 'Todavía no hay entregas',
 };
 
-function emptyTitle(q: string, step: DeliveryKey | null): string {
+function emptyTitle(q: string, step: DeliveryKey | null, tab: GroupKey): string {
   if (q) return `No encontramos pedidos con «${q}». Busca por código, teléfono, nombre o producto`;
+  if (tab === 'devolver') return EMPTY_REFUNDS;
   return step ? EMPTY_TEXT[step] : 'No hay pedidos en esta pestaña';
 }
 
-function Results({ list, q, step, paidView, onOpen, onPage }: ResultsProps) {
+function Results({ list, q, step, tab, paidView, onPage }: ResultsProps) {
   if (list.items.length === 0) {
-    return <EmptyState title={emptyTitle(q, step)} icon="receipt" />;
+    return <EmptyState title={emptyTitle(q, step, tab)} icon="receipt" />;
   }
   return (
     <>
       <ul className="flex flex-col gap-2">
         {list.items.map((order) => (
           <li key={order.id}>
-            <OrderRow order={order} paidView={paidView} onOpen={onOpen} />
+            <OrderRow order={order} paidView={paidView} serverNow={list.serverNow} />
           </li>
         ))}
       </ul>
@@ -453,18 +489,20 @@ function Status({ error, loading, onRetry }: { error: string | null; loading: bo
 interface ControlsProps {
   view: View;
   canOperate: boolean;
+  refundsDue: number | null;
   hold: string | null;
   notice: string;
   update: (changes: Partial<View>) => void;
 }
 
-function Controls({ view, canOperate, hold, notice, update }: ControlsProps) {
+function Controls({ view, canOperate, refundsDue, hold, notice, update }: ControlsProps) {
   return (
     <>
       <SearchForm key={view.q} initial={view.q} onSearch={(q) => update({ q, grupo: null, page: 1 })} />
       <Tabs
         active={activeTab(view, canOperate)}
         canOperate={canOperate}
+        refundsDue={refundsDue}
         onSelect={(grupo) => update({ grupo, page: 1 })}
       />
       {activeTab(view, canOperate) === 'pagados' && (
@@ -489,8 +527,8 @@ function ListResults({ view, canOperate, data, update }: ListProps) {
       list={data}
       q={view.q}
       step={activeStep(view, canOperate)}
+      tab={activeTab(view, canOperate)}
       paidView={activeTab(view, canOperate) === 'pagados'}
-      onOpen={(pedido) => update({ pedido })}
       onPage={(page) => update({ page })}
     />
   );
@@ -498,21 +536,20 @@ function ListResults({ view, canOperate, data, update }: ListProps) {
 
 export default function OrdersBoard({ canOperate, initialSearch = '' }: Props) {
   const { view, update } = useView(initialSearch, canOperate);
-  const { data, error, notice, retry, reload } = useOrderList(listQuery(view, canOperate));
+  const { data, error, notice, retry } = useOrderList(listQuery(view, canOperate));
+  useListPlace(data !== null);
   const hold = canOperate && data ? webHoldText(data.webHold) : null;
   return (
     <div className="flex flex-col gap-4">
-      <Controls view={view} canOperate={canOperate} hold={hold} notice={notice} update={update} />
+      <Controls
+        view={view}
+        canOperate={canOperate}
+        refundsDue={data?.refundsDue ?? null}
+        hold={hold}
+        notice={notice}
+        update={update}
+      />
       <Status error={error} loading={!data} onRetry={retry} />
-      {view.pedido && (
-        <OrderDetail
-          key={view.pedido}
-          id={view.pedido}
-          canOperate={canOperate}
-          onClose={() => update({ pedido: null })}
-          onChanged={reload}
-        />
-      )}
       {data && <ListResults view={view} canOperate={canOperate} data={data} update={update} />}
     </div>
   );

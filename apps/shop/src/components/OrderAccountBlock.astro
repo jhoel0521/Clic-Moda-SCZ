@@ -1,0 +1,38 @@
+---
+interface Props {
+  /** El pedido ya es de la cuenta (`MINE`) o se puede agregar (`AVAILABLE`); con otro valor no se dice nada de la cuenta. */
+  state: 'MINE' | 'AVAILABLE' | 'NONE';
+  /** Página del pedido: el formulario vuelve a ella. */
+  path: string;
+  /** Texto del aviso `?aviso=pedido-no-agregado`, si lo trae. */
+  notice?: string | null;
+}
+
+const { state, path, notice = null } = Astro.props;
+const link = 'inline-flex min-h-12 items-center py-3 font-semibold text-brand-dark underline';
+---
+
+{(state !== 'NONE' || notice) && (
+  <section class="flex flex-col gap-2 rounded-2xl border border-line p-4">
+    {notice && (
+      <p role="status" class="font-semibold text-danger">
+        {notice}
+      </p>
+    )}
+    {state === 'MINE' && (
+      <>
+        <p class="font-semibold">Este pedido está en tu cuenta</p>
+        <a href="/cuenta/pedidos" class={link}>
+          Mis pedidos
+        </a>
+      </>
+    )}
+    {state === 'AVAILABLE' && (
+      <form method="post" action={path}>
+        <button type="submit" class="btn btn-secondary">
+          Agregar a mi cuenta
+        </button>
+      </form>
+    )}
+  </section>
+)}

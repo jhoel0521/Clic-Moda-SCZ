@@ -5,6 +5,7 @@ import type {
   PublicFilters,
   PublicListFilter,
   PublicSort,
+  PublishedPhoto,
   PublishedProduct,
   PublishedSlug,
   PublishedVariant,
@@ -182,7 +183,7 @@ export class SqlPublicCatalogReader implements PublicCatalogReader {
       categoryName: row.category_name,
       categorySlug: row.category_slug,
       price: Money.ofCents(Number(row.price_cents)),
-      photoIds: photos.get(row.id) ?? [],
+      photos: photos.get(row.id) ?? [],
       variants: variants.get(row.id) ?? [],
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -200,15 +201,17 @@ export class SqlPublicCatalogReader implements PublicCatalogReader {
     return group(rows, (row) => row.product_id, toPublishedVariant);
   }
 
-  private async photosOf(ids: string[]): Promise<Map<string, string[]>> {
-    const rows: { product_id: string; media_id: string }[] = await this.dataSource.query(
-      `SELECT product_id, media_id FROM product_photos WHERE product_id = ANY($1) ORDER BY position`,
-      [ids]
-    );
+  private async photosOf(ids: string[]): Promise<Map<string, PublishedPhoto[]>> {
+    const rows: { product_id: string; media_id: string; color: string | null }[] =
+      await this.dataSource.query(
+        `SELECT product_id, media_id, color FROM product_photos
+          WHERE product_id = ANY($1) ORDER BY position`,
+        [ids]
+      );
     return group(
       rows,
       (row) => row.product_id,
-      (row) => row.media_id
+      (row) => ({ mediaId: row.media_id, color: row.color })
     );
   }
 }

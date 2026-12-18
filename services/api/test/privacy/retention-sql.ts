@@ -4,10 +4,16 @@ import type { RetentionRun } from '../../src/privacy/domain/retention-report.js'
 import type { RetentionRepository } from '../../src/privacy/domain/retention.repository.port.js';
 import type {
   RetentionHarness,
+  SeedAccount,
   SeedConversation,
   SeedOrder,
 } from '../../src/privacy/testing/retention-contract-types.js';
-import { insertOrderVariant } from '../orders/orders-sql.js';
+import {
+  insertDeliveryLog,
+  insertOrderVariant,
+  insertRefund,
+  testLinkCode,
+} from '../orders/orders-sql.js';
 import { truncateAll } from '../support/db.js';
 
 let phoneSequence = 0;
@@ -16,8 +22,8 @@ const newPhone = (): string => `+5917${String(900_0000 + ++phoneSequence).padSta
 const INSERT_ORDER = `
   INSERT INTO orders (id, customer_id, source, status, delivery_mode, attempt, status_since,
     payment_claimed_at, paid_at, attention_reason, idempotency_key, request_hash, created_at,
-    updated_at, account_id, delivery_address)
-  VALUES ($1, $2, 'WEB', $3, $4, 1, $5, $6, $7, $8, $9, repeat('a', 64), $5, $5, $10, $11)`;
+    updated_at, account_id, delivery_address, link_code)
+  VALUES ($1, $2, 'WEB', $3, $4, 1, $5, $6, $7, $8, $9, repeat('a', 64), $5, $5, $10, $11, $12)`;
 
 const INSERT_LINE = `
   INSERT INTO order_lines (order_id, line_no, variant_id, units, price_cents, sku, reservation_id,
@@ -92,14 +98,30 @@ async function insertOrder(db: DataSource, spec: SeedOrder, variantId: string): 
   const when = spec.statusSince;
   const params = [id, customerId, spec.status, mode, when, spec.claimed ? when : null];
   params.push(spec.paid ? when : null, spec.attention ?? null, randomUUID());
-  params.push(spec.account ?? null, spec.deliveryAddress ?? null);
+  params.push(spec.account ?? null, spec.deliveryAddress ?? null, testLinkCode());
   await db.query(INSERT_ORDER, params);
   await insertLine(db, id, variantId, spec.lineReservation ?? 'EXPIRED');
+  await insertLog(db, id, spec);
   if (spec.stockReservation) await insertReservation(db, id, variantId, spec);
   if (spec.pendingCommand) {
     await db.query(INSERT_COMMAND, [randomUUID(), variantId, randomUUID(), id]);
   }
   return id;
+}
+
+// Las anotaciones del historial de entrega del pedido: cada una, un cambio de modalidad.
+async function insertLog(db: DataSource, orderId: string, spec: SeedOrder): Promise<void> {
+  for (let index = 0; index < (spec.deliveryLog ?? 0); index++) {
+    const at = new Date(spec.statusSince.getTime() + index * 1000);
+    const entry = {
+      orderId,
+      kind: 'DELIVERY_CHANGED' as const,
+      detail: 'mode',
+      by: randomUUID(),
+      at,
+    };
+    await insertDeliveryLog(db, entry);
+  }
 }
 
 async function insertLine(db: DataSource, orderId: string, variantId: string, status: string) {
@@ -118,7 +140,7 @@ async function insertReservation(
 
 async function insertAccount(
   db: DataSource,
-  spec: { lastSignInAt: Date; orderStatus?: SeedOrder['status']; attention?: string },
+  spec: SeedAccount,
   variant: () => Promise<string>
 ): Promise<string> {
   const id = randomUUID();
@@ -129,9 +151,25 @@ async function insertAccount(
   ]);
   if (spec.orderStatus) {
     const { orderStatus: status, lastSignInAt: statusSince, attention } = spec;
-    await insertOrder(db, { status, statusSince, attention, account: id }, await variant());
+    const order = { status, statusSince, attention, account: id };
+    const orderId = await insertOrder(db, order, await variant());
+    if (spec.refund) await deliverWithRefund(db, orderId, spec.refund, statusSince);
   }
   return id;
+}
+
+const DELIVERED = `UPDATE orders SET paid_at = $2, delivery_status = 'DELIVERED', prepared_at = $2,
+  prepared_by = $3, delivered_at = $2, delivered_by = $3 WHERE id = $1`;
+
+// El pedido queda pagado y entregado, con una devolución `EXTRA` en ese estado (order-refunds D6).
+async function deliverWithRefund(
+  db: DataSource,
+  orderId: string,
+  status: 'DUE' | 'DONE',
+  at: Date
+): Promise<void> {
+  await db.query(DELIVERED, [orderId, at, randomUUID()]);
+  await insertRefund(db, { orderId, no: 1, status, amountCents: 10000, openedAt: at });
 }
 
 async function insertConversation(db: DataSource, spec: SeedConversation): Promise<string> {
@@ -186,6 +224,7 @@ function readersOf(count: Count, db: DataSource): RetentionHarness['read'] {
   return {
     orderExists: exists('orders'),
     linesOf: (id) => count('FROM order_lines WHERE order_id = $1', [id]),
+    logOf: (id) => count('FROM order_delivery_log WHERE order_id = $1', [id]),
     stockReservationExists: exists('stock_reservations', 'holder_ref'),
     customerExists: exists('customers'),
     addressExists: exists('orders', 'delivery_address'),

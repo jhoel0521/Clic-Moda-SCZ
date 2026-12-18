@@ -1,22 +1,26 @@
 import { randomUUID } from 'node:crypto';
 import type { DeskSearch } from '../domain/desk-query.js';
 import type {
+  DeskDelivery,
   DeskFilter,
+  DeskRefundDue,
   DeskRow,
   DeskRowLine,
   OrderDeskReader,
 } from '../domain/order-desk.reader.port.js';
-import type { DeskLineSpec, DeskOrderSpec } from './order-desk.reader.contract.js';
+import type { DeliveryStatus } from '../domain/value-objects/order-values.js';
+import type { DeskLineSpec, DeskOrderSpec, DeskRefundSpec } from './order-desk.reader.contract.js';
 
 const AWAITING = new Set(['RESERVING', 'RESERVED', 'CONFIRMING']);
 const WEB_HOLD = new Set(['RESERVING', 'RESERVED']);
+
+const OPEN_STEPS = new Set<DeliveryStatus>(['PENDING', 'PREPARED', 'SENT']);
+const CLOSED_STEPS = new Set<DeliveryStatus>(['DELIVERED', 'RETURNED']);
 
 // Un pedido sembrado: su fila y los nombres de producto de sus líneas (la búsqueda de texto los usa).
 interface SeededOrder {
   row: DeskRow;
   productNames: string[];
-  // La hora de la entrega, que la fila no lleva pero el orden de «entregados» usa.
-  deliveredAt: Date | null;
 }
 
 // Fake del puerto: la prueba siembra cada pedido con `seed`; `number` crece desde 1 si no llega.
@@ -27,9 +31,9 @@ export class InMemoryOrderDeskReader implements OrderDeskReader {
   seed(input: DeskOrderSpec): { id: string; number: number } {
     const number = input.number ?? this.counter + 1;
     this.counter = Math.max(this.counter, number);
-    const row = rowOf(input, number);
+    const row = deskRowOf(input, number);
     const productNames = input.lines.map((line) => line.productName);
-    this.orders.push({ row, productNames, deliveredAt: deliveredAtOf(input) });
+    this.orders.push({ row, productNames });
     return { id: row.id, number };
   }
 
@@ -50,6 +54,19 @@ export class InMemoryOrderDeskReader implements OrderDeskReader {
     const pairs = held.reduce((sum, row) => sum + row.lines.reduce((n, l) => n + l.units, 0), 0);
     return { pairs, orders: held.length };
   }
+
+  async refundsDue(): Promise<number> {
+    return this.orders.filter((order) => order.row.refundDue !== null).length;
+  }
+}
+
+// La suma de las devoluciones `DUE` sembradas y la hora de la más antigua, o null sin ninguna.
+function refundDueOf(refunds: readonly DeskRefundSpec[]): DeskRefundDue | null {
+  const due = refunds.filter((refund) => refund.status === 'DUE');
+  if (due.length === 0) return null;
+  const cents = due.reduce((sum, refund) => sum + refund.amountCents, 0);
+  const since = Math.min(...due.map((refund) => refund.openedAt.getTime()));
+  return { cents, since: new Date(since) };
 }
 
 // El menor vencimiento de las reservas activas de las líneas, o nulo.
@@ -60,24 +77,45 @@ function earliestExpiry(lines: DeskLineSpec[]): Date | null {
   return active.length > 0 ? new Date(Math.min(...active)) : null;
 }
 
-// La hora de la entrega de un pedido sembrado como entregado; nula en los demás pasos.
-function deliveredAtOf(input: DeskOrderSpec): Date | null {
-  if (input.deliveryStatus !== 'DELIVERED') return null;
-  return input.deliveredAt ?? input.paidAt ?? input.createdAt;
+// La hora de cada paso de un pedido sembrado: la que fija la prueba o, si el pedido ya hizo ese paso y
+// no la fija, la del pago (o, sin pago, la de creación). Nula en los pasos que no hizo.
+function stepTimes(input: DeskOrderSpec): Pick<DeskRow, StepTimeKey> {
+  const status = input.deliveryStatus ?? 'PENDING';
+  const base = input.paidAt ?? input.createdAt;
+  const prepared = status !== 'PENDING';
+  return {
+    preparedAt: input.preparedAt ?? (prepared ? base : null),
+    sentAt: input.sentAt ?? (status === 'SENT' ? base : null),
+    deliveredAt: input.deliveredAt ?? (status === 'DELIVERED' ? base : null),
+    returnedAt: input.returnedAt ?? (status === 'RETURNED' ? base : null),
+    pickupAt: input.pickupAt ?? null,
+  };
 }
+
+type StepTimeKey = 'preparedAt' | 'sentAt' | 'deliveredAt' | 'returnedAt' | 'pickupAt';
 
 const compare = (a: number, b: number): number => (a === b ? 0 : a < b ? -1 : 1);
 
-// El orden de la lista: el de siempre, o el del paso de entrega pedido (D5). Un pedido sin la hora que
-// ordena va al final, como `NULLS LAST` en la base.
+// El orden de la lista: el de siempre, o el del filtro de entrega pedido (D3, D5). Un pedido sin la
+// hora que ordena va al final, como `NULLS LAST` en la base.
 function orderFor(filter: DeskFilter): (a: SeededOrder, b: SeededOrder) => number {
-  if (filter.delivery === 'DELIVERED') {
-    const time = (o: SeededOrder) => o.deliveredAt?.getTime() ?? -Infinity;
+  if (filter.delivery === 'DELIVERED' || filter.delivery === 'RETURNED') {
+    const field = filter.delivery === 'DELIVERED' ? 'deliveredAt' : 'returnedAt';
+    const time = (o: SeededOrder) => o.row[field]?.getTime() ?? -Infinity;
+    return (a, b) => compare(time(b), time(a)) || b.row.number - a.row.number;
+  }
+  if (filter.delivery === 'CLOSED') {
+    const time = (o: SeededOrder) =>
+      (o.row.deliveredAt ?? o.row.returnedAt)?.getTime() ?? -Infinity;
     return (a, b) => compare(time(b), time(a)) || b.row.number - a.row.number;
   }
   if (filter.delivery) {
     const time = (o: SeededOrder) => o.row.paidAt?.getTime() ?? Infinity;
     return (a, b) => compare(time(a), time(b)) || a.row.number - b.row.number;
+  }
+  if (filter.group === 'refund' && !filter.onlyPaid) {
+    const since = (o: SeededOrder) => o.row.refundDue?.since.getTime() ?? Infinity;
+    return (a, b) => compare(since(a), since(b)) || a.row.number - b.row.number;
   }
   const created = (o: SeededOrder) => o.row.createdAt.getTime();
   return (a, b) => compare(created(b), created(a)) || b.row.number - a.row.number;
@@ -94,7 +132,7 @@ function linesOf(input: DeskOrderSpec): DeskRowLine[] {
   }));
 }
 
-function rowOf(input: DeskOrderSpec, number: number): DeskRow {
+export function deskRowOf(input: DeskOrderSpec, number: number): DeskRow {
   const lines = linesOf(input);
   return {
     id: randomUUID(),
@@ -109,11 +147,14 @@ function rowOf(input: DeskOrderSpec, number: number): DeskRow {
     paymentClaimedAt: input.paymentClaimedAt ?? null,
     paidAt: input.paidAt ?? null,
     deliveryStatus: input.deliveryStatus ?? 'PENDING',
+    ...stepTimes(input),
     deliveryAddress: input.deliveryAddress ?? null,
+    deliveryCity: input.deliveryCity ?? null,
     customerPhone: input.customer.phone,
     customerName: input.customer.name,
     recipientName: input.recipientName,
     lines,
+    refundDue: refundDueOf(input.refunds ?? []),
   };
 }
 
@@ -129,12 +170,22 @@ function matchesSearch(order: SeededOrder, search: DeskSearch | null): boolean {
   return haystack.some((value) => value?.toLowerCase().includes(needle));
 }
 
-// El paso de entrega manda sobre el grupo; sin él, el grupo y `onlyPaid` de siempre.
+// ¿El paso del pedido entra en el filtro de entrega? `OPEN` y `CLOSED` agrupan pasos (D3).
+function matchesDelivery(step: DeliveryStatus, delivery: DeskDelivery): boolean {
+  if (delivery === 'OPEN') return OPEN_STEPS.has(step);
+  if (delivery === 'CLOSED') return CLOSED_STEPS.has(step);
+  return step === delivery;
+}
+
+// El filtro de entrega manda sobre el grupo; sin él, el grupo y `onlyPaid` de siempre.
 function matchesScope(row: DeskRow, filter: DeskFilter): boolean {
-  if (filter.delivery) return row.status === 'PAID' && row.deliveryStatus === filter.delivery;
+  if (filter.delivery) {
+    return row.status === 'PAID' && matchesDelivery(row.deliveryStatus, filter.delivery);
+  }
   if (filter.onlyPaid) return row.status === 'PAID';
   if (filter.group === 'awaiting') return AWAITING.has(row.status);
   if (filter.group === 'attention') return row.attentionReason !== null;
+  if (filter.group === 'refund') return row.refundDue !== null;
   if (filter.group === 'paid') return row.status === 'PAID';
   return true;
 }

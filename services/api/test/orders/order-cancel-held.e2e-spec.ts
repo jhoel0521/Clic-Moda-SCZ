@@ -221,7 +221,7 @@ async function cancelledHolding(): Promise<{ orderId: string; variantId: string;
   await app.get(ConfirmPaymentUseCase).execute({ orderId, confirmedBy, maxWaitMs: 0 });
   clock.advance(121_000);
   await reconcileOpen();
-  await app.get(CancelOrderUseCase).execute({ orderId });
+  await app.get(CancelOrderUseCase).execute({ orderId, by: randomUUID() });
   expect(await orderRow(orderId)).toMatchObject({ status: 'CANCELLED' });
   expect(await reservationStatus(id)).toBe('FROZEN');
   return { orderId, variantId, id };

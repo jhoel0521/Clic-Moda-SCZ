@@ -1,0 +1,14 @@
+---
+import OrderPage from '../../components/pedidos/OrderPage';
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { can } from '../../lib/session';
+
+// La página de un pedido (`/pedidos/<id>`): un id que no es uuid, o que la API no conoce, se dice en la isla con
+// «No encontramos este pedido». Despacho y los demás roles entran: la API decide qué ve cada uno.
+const { id = '' } = Astro.params;
+const canOperate = can(Astro.locals.session, 'orders:write');
+---
+
+<AdminLayout title="Pedido">
+  <OrderPage client:load id={id} canOperate={canOperate} />
+</AdminLayout>

@@ -64,6 +64,36 @@ function refusedCases(make: Factory): void {
   });
 }
 
+function stateCases(make: Factory): void {
+  it('COH «Order without an account»: AVAILABLE y el pedido sigue sin cuenta', async () => {
+    const world = await make();
+    const [account, order] = [await world.seedAccount(), await world.seedOrder({ source: 'WEB' })];
+
+    expect(await world.links.linkStateOf(order, account)).toBe('AVAILABLE');
+    expect(await world.accountOf(order)).toBeNull();
+  });
+
+  it('COH «Order already mine»: MINE', async () => {
+    const world = await make();
+    const account = await world.seedAccount();
+    const order = await world.seedOrder({ source: 'WEB', accountId: account });
+
+    expect(await world.links.linkStateOf(order, account)).toBe('MINE');
+  });
+
+  it('COH «Order that cannot be added»: de otra cuenta, STAFF, inexistente y texto dan NONE', async () => {
+    const world = await make();
+    const [mine, other] = [await world.seedAccount(), await world.seedAccount()];
+    const foreign = await world.seedOrder({ source: 'WEB', accountId: other });
+    const staff = await world.seedOrder({ source: 'STAFF' });
+
+    for (const id of [foreign, staff, UNKNOWN_ORDER, 'abc']) {
+      expect(await world.links.linkStateOf(id, mine)).toBe('NONE');
+    }
+    expect([await world.accountOf(foreign), await world.accountOf(staff)]).toEqual([other, null]);
+  });
+}
+
 function phoneCases(make: Factory): void {
   it('linkByPhone enlaza los dos pedidos WEB sin cuenta de ese número y dice cuántos', async () => {
     const world = await make();
@@ -112,6 +142,7 @@ export function orderAccountLinksContract(
   describe(`OrderAccountLinksPort (${label})`, () => {
     linkCases(make);
     refusedCases(make);
+    stateCases(make);
     phoneCases(make);
     if (options.concurrent) raceCases(make);
   });

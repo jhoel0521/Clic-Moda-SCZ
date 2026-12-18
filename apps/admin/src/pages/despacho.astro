@@ -1,0 +1,8 @@
+---
+import DispatchBoard from '../components/despacho/DispatchBoard';
+import AdminLayout from '../layouts/AdminLayout.astro';
+---
+
+<AdminLayout wide mode="board" title="Despacho" subtitle="Pedidos pagados por preparar, entregar o enviar">
+  <DispatchBoard client:load initialSearch={Astro.url.search} />
+</AdminLayout>

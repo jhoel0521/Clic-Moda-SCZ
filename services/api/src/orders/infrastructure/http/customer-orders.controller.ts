@@ -1,5 +1,5 @@
 import { CurrentUser } from '@nestjs/authentication';
-import { Body, Controller, Get, Header, HttpCode, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Query } from '@nestjs/common';
 import {
   CustomerRoute,
   type CustomerPrincipal,
@@ -7,8 +7,10 @@ import {
 import type {
   AccountOrdersPageResult,
   ClaimOrderResult,
+  OrderAccountLinkResult,
 } from '../../application/dtos/account-order.dtos.js';
 import { ClaimOrderUseCase } from '../../application/use-cases/claim-order.use-case.js';
+import { GetOrderAccountLinkUseCase } from '../../application/use-cases/get-order-account-link.use-case.js';
 import { ListAccountOrdersUseCase } from '../../application/use-cases/list-account-orders.use-case.js';
 import {
   type ClaimOrderBodyDto,
@@ -24,7 +26,8 @@ import {
 export class CustomerOrdersController {
   constructor(
     private readonly listAccountOrders: ListAccountOrdersUseCase,
-    private readonly claimOrder: ClaimOrderUseCase
+    private readonly claimOrder: ClaimOrderUseCase,
+    private readonly getAccountLink: GetOrderAccountLinkUseCase
   ) {}
 
   @Header('Cache-Control', 'no-store')
@@ -44,5 +47,15 @@ export class CustomerOrdersController {
     @CurrentUser() user: CustomerPrincipal
   ): Promise<ClaimOrderResult> {
     return this.claimOrder.execute({ accountId: user.id, orderId: body.orderId });
+  }
+
+  // ¿Se puede agregar este pedido a mi cuenta? Solo mira (D11).
+  @Header('Cache-Control', 'no-store')
+  @Get(':id/account-link')
+  accountLink(
+    @Param('id') id: string,
+    @CurrentUser() user: CustomerPrincipal
+  ): Promise<OrderAccountLinkResult> {
+    return this.getAccountLink.execute({ accountId: user.id, orderId: id });
   }
 }

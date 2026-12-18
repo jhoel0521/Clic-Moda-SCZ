@@ -22,7 +22,7 @@ export interface AccountOrderSpec {
 export interface AccountOrdersWorld {
   reader: AccountOrdersReader;
   seedAccount(): Promise<string>;
-  seed(spec: AccountOrderSpec): Promise<{ id: string; number: number }>;
+  seed(spec: AccountOrderSpec): Promise<{ id: string; number: number; linkCode: string }>;
 }
 type Factory = () => Promise<AccountOrdersWorld> | AccountOrdersWorld;
 
@@ -54,6 +54,7 @@ function readCases(make: Factory): void {
 
     expect(total).toBe(1);
     expect(rows[0]).toMatchObject({ id: seeded.id, number: seeded.number, status: 'RESERVED' });
+    expect(rows[0]?.linkCode).toBe(seeded.linkCode);
     expect(rows[0]).toMatchObject({ deliveryMode: 'PICKUP', createdAt: DESK_BASE });
     expect(rows[0]?.expiresAt).toEqual(EXPIRES);
     expect(rows[0]?.lines.map((l) => [l.lineNo, l.sku, l.units])).toEqual([

@@ -28,8 +28,12 @@ export const DELETABLE = (o: string): string =>
 export const CUSTOMER_FREE = `NOT EXISTS (SELECT 1 FROM orders k WHERE k.customer_id = c.id)`;
 export const CUSTOMER_FREE_AFTER_PURGE = `NOT EXISTS (SELECT 1 FROM orders k WHERE k.customer_id = c.id AND NOT (${DELETABLE('k')}))`;
 
-// Cuenta sin entrar desde el corte (`$1`) y sin pedido abierto ni caso abierto.
-export const IDLE_ACCOUNT = `a.last_sign_in_at < $1 AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.account_id = a.id AND (o.status IN ('RESERVING', 'RESERVED', 'CONFIRMING') OR ${HAS_CASE('o')}))`;
+// Un pedido con dinero por devolver (order-refunds D6): una devolución `DUE`.
+export const REFUND_DUE = (o: string): string =>
+  `EXISTS (SELECT 1 FROM order_refunds r WHERE r.order_id = ${o}.id AND r.status = 'DUE')`;
+
+// Cuenta sin entrar desde el corte (`$1`) y sin pedido abierto, caso abierto ni dinero por devolver.
+export const IDLE_ACCOUNT = `a.last_sign_in_at < $1 AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.account_id = a.id AND (o.status IN ('RESERVING', 'RESERVED', 'CONFIRMING') OR ${HAS_CASE('o')} OR ${REFUND_DUE('o')}))`;
 
 // Chat quieto: sin actividad ni mensajes desde el corte y sin mensajes de entrada por procesar.
 export const CHAT_QUIET =

@@ -31,7 +31,14 @@ const heading = 'text-xl font-bold';
       <li>Tu nombre y tu WhatsApp.</li>
       <li>Lo que Google nos entrega si entras con Google: tu correo y tu nombre.</li>
       <li>Tus pedidos, tu carrito y tu lista de deseos.</li>
-      <li>La dirección de entrega de un pedido a domicilio.</li>
+      <li>
+        Para entregar un pedido: la dirección o la ciudad, el nombre y el teléfono de quien lo
+        recibe, la cita del recojo y notas del equipo.
+      </li>
+      <li>
+        Si te devolvemos dinero: cuánto, cuándo, por qué medio y una nota del equipo. Queda con el
+        pedido.
+      </li>
       <li>Tus chats con la tienda por WhatsApp, con las fotos y archivos que mandes.</li>
     </ul>
   </section>
@@ -40,15 +47,20 @@ const heading = 'text-xl font-bold';
       Para qué lo usamos
     </h2>
     <p>
-      Para atender tus pedidos y tu cuenta: apartar tus pares, escribirte por WhatsApp y guardar tu
-      historial.
+      Para atender tus pedidos y tu cuenta: apartar tus pares, entregártelos, escribirte por
+      WhatsApp y guardar tu historial.
     </p>
   </section>
   <section class={section} aria-labelledby="quien-lo-ve">
     <h2 id="quien-lo-ve" class={heading}>
       Quién lo ve
     </h2>
-    <p>Solo el equipo de la tienda. No vendemos tus datos ni los compartimos con nadie.</p>
+    <p>Solo el equipo de la tienda. No vendemos tus datos.</p>
+    <p>
+      Solo los compartimos con quien lleva el paquete, y solo para entregarlo: le damos el nombre,
+      el teléfono y la dirección o la ciudad de quien lo recibe. La cita, las notas del equipo y el
+      resto de tus datos no se los damos.
+    </p>
   </section>
   <section class={section} aria-labelledby="plazos">
     <h2 id="plazos" class={heading}>
@@ -61,8 +73,8 @@ const heading = 'text-xl font-bold';
           entrega {terms.neverPaidDays} días después de que se cierra.
         </li>
         <li>
-          Si no entras a tu cuenta en {terms.idleAccountDays} días y no tienes un pedido en curso,
-          la borramos. Tus pedidos pagados quedan, sin la cuenta.
+          Si no usas tu cuenta en {terms.idleAccountDays} días y no tienes un pedido en curso ni
+          dinero por devolver, la borramos. Tus pedidos pagados quedan, sin la cuenta.
         </li>
         <li>
           Si nunca compraste, borramos tus chats con la tienda y lo que mandaste por ellos{' '}
@@ -77,6 +89,43 @@ const heading = 'text-xl font-bold';
         datos antes.
       </p>
     )}
+  </section>
+  <section class={section} aria-labelledby="sesion">
+    <h2 id="sesion" class={heading}>
+      Tu sesión en este navegador
+    </h2>
+    <ul class="list-disc pl-6">
+      <li>
+        Tu sesión queda abierta en este navegador hasta que la cierres o pase un año sin que la
+        uses.
+      </li>
+      <li>En un teléfono prestado, toca «Cerrar sesión» al terminar.</li>
+      <li>
+        Para cerrarla en todos lados, entra a «Mis datos» y toca «Cerrar sesión en todos mis
+        dispositivos». En los demás navegadores quedan el carrito y los pedidos que recuerdan, y se
+        olvidan solos en 30 días como mucho.
+      </li>
+    </ul>
+  </section>
+  <section class={section} aria-labelledby="navegador">
+    <h2 id="navegador" class={heading}>
+      Los pedidos que recuerda tu navegador
+    </h2>
+    <ul class="list-disc pl-6">
+      <li>
+        Tu navegador recuerda cada pedido que haces ahí durante 30 días, hasta 20 pedidos. Así
+        puedes volver a verlos sin cuenta.
+      </li>
+      <li>
+        Esos pedidos se suman a la cuenta con la que entres o crees en ese navegador. En un teléfono
+        compartido, quien entra a su cuenta se lleva los pedidos que ese navegador recuerda.
+      </li>
+      <li>«Cerrar sesión» los olvida en ese navegador.</li>
+      <li>
+        Quien tiene el enlace de un pedido puede ver qué se pidió, en qué estado está y, si se te
+        devolvió dinero, cuánto y cuándo, sin nombre, sin teléfono y sin dirección.
+      </li>
+    </ul>
   </section>
   <section class={section} aria-labelledby="borrar">
     <h2 id="borrar" class={heading}>
@@ -98,9 +147,10 @@ const heading = 'text-xl font-bold';
       Qué queda después de borrar
     </h2>
     <p>
-      Tus pedidos quedan como registro de venta, sin tu cuenta: con el nombre y el WhatsApp con que
-      los hiciste. Tu correo, tu carrito y tu lista de deseos se borran con la cuenta. Los pedidos
-      que nunca se pagaron se borran por plazo, como dice arriba.
+      Tus pedidos pagados quedan como registro de venta, sin tu cuenta: con el nombre y el WhatsApp
+      con que los hiciste y los datos de entrega que guardamos para llevártelos. Tu correo, tu
+      carrito y tu lista de deseos se borran con la cuenta. Los pedidos que nunca se pagaron se
+      borran por plazo, como dice arriba.
     </p>
   </section>
 </StoreLayout>

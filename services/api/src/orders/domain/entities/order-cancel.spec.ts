@@ -1,9 +1,10 @@
-import { at, orderIn, pulled, snap, typesOf } from '../../testing/order-builders.js';
+import { at, orderIn, pulled, snap, STAFF_ID, typesOf } from '../../testing/order-builders.js';
 import type { ReservationSnapshot } from '../reservation-snapshot.js';
 import type { Order } from './order.entity.js';
 
 const NOW = at(300);
 const TIMEOUT = 120;
+const CANCELLER = '44444444-4444-4444-8444-444444444444';
 
 // Como el caso de uso: concilia con la lectura y después cancela.
 const cancel = (
@@ -13,7 +14,7 @@ const cancel = (
   salesBlocked = false
 ) => {
   order.reconcile(snapshots, now, now, TIMEOUT);
-  return order.cancel(snapshots, now, salesBlocked);
+  return order.cancel(snapshots, CANCELLER, now, salesBlocked);
 };
 
 const releasedIds = (event: Record<string, unknown>): string[] =>
@@ -31,8 +32,8 @@ function twiceCases(): void {
 
   it('cancelar mueve updatedAt solo si cambia algo', () => {
     const order = orderIn('RESERVED', ['ACTIVE']);
-    order.cancel([snap('res-1', 1, 'ACTIVE')], NOW);
-    order.cancel([snap('res-1', 1, 'ACTIVE')], at(400));
+    order.cancel([snap('res-1', 1, 'ACTIVE')], STAFF_ID, NOW);
+    order.cancel([snap('res-1', 1, 'ACTIVE')], STAFF_ID, at(400));
 
     expect(order.updatedAt).toEqual(NOW);
   });
@@ -59,7 +60,7 @@ function conflictCases(): void {
   it('OL «Cancel a rejected order»: CONFLICT y nada cambia', () => {
     const order = orderIn('REJECTED', [{ status: 'REJECTED', rejectReason: 'INSUFFICIENT_STOCK' }]);
 
-    expect(order.cancel([], NOW)).toBe('CONFLICT');
+    expect(order.cancel([], STAFF_ID, NOW)).toBe('CONFLICT');
     expect([order.status, pulled(order)]).toEqual(['REJECTED', []]);
   });
 }
@@ -178,6 +179,58 @@ function heldCases(): void {
     expect(typesOf(pulled(order))).toEqual(['order.attention_required']);
   });
 }
+
+function refundCases(): void {
+  it('OR «Cancelled after a late payment»: CANCELLED con una UNUSED DUE de 28000 a nombre de quien cancela', () => {
+    const reasons = { expireReason: 'LATE_PAYMENT_NO_STOCK' as const };
+    const order = orderIn('EXPIRED', [{ status: 'REJECTED', priceCents: 28000 }], {
+      ...{ paid: true, attentionReason: 'LATE_PAYMENT_NO_STOCK' as const, ...reasons },
+    });
+
+    expect(
+      cancel(order, [snap('res-1', 1, 'REJECTED', { rejectReason: 'INSUFFICIENT_STOCK' })])
+    ).toBe('DONE');
+    expect(order.status).toBe('CANCELLED');
+    expect(order.refunds).toEqual([
+      expect.objectContaining({ no: 1, kind: 'UNUSED', status: 'DUE', amountCents: 28000 }),
+    ]);
+    expect([order.refunds[0]?.openedBy, order.refunds[0]?.openedAt]).toEqual([CANCELLER, NOW]);
+    expect(order.pullLog()).toEqual([
+      { kind: 'REFUND_DUE', detail: 'UNUSED 28000', by: CANCELLER, at: NOW },
+    ]);
+  });
+
+  it('OR «Cancelled without a payment»: un RESERVED sin pago no tiene ninguna devolución', () => {
+    const order = orderIn('RESERVED', ['ACTIVE']);
+
+    expect(cancel(order, [snap('res-1', 1, 'ACTIVE')])).toBe('DONE');
+    expect([order.status, order.refunds, order.pullLog()]).toEqual(['CANCELLED', [], []]);
+  });
+}
+
+function refundOnceCases(): void {
+  it('cancelar otra vez no abre otra UNUSED', () => {
+    const order = orderIn('RESERVED', ['ACTIVE'], { paid: true });
+    cancel(order, [snap('res-1', 1, 'ACTIVE')]);
+
+    expect(cancel(order, [snap('res-1', 1, 'RELEASED')], at(400))).toBe('DONE');
+    expect(order.refunds).toHaveLength(1);
+  });
+
+  it('OR «Expired order that can still be revived»: un pedido que vence con pago no tiene devolución', () => {
+    const order = orderIn('RESERVED', ['ACTIVE'], { paid: true });
+
+    order.reconcile([snap('res-1', 1, 'EXPIRED')], NOW, NOW, TIMEOUT);
+
+    expect([order.status, order.attentionReason]).toEqual(['EXPIRED', 'EXPIRED_WITH_PAYMENT']);
+    expect(order.refunds).toEqual([]);
+  });
+}
+
+describe('Order.cancel: el dinero de un pago anotado', () => {
+  refundCases();
+  refundOnceCases();
+});
 
 describe('Order.cancel', () => {
   twiceCases();

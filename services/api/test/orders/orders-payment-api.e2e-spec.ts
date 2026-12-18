@@ -7,6 +7,12 @@ import { call, resetCatalog, seedTokens, startApp, type StaffTokens } from '../s
 import { orderBody } from '../support/orders-api.js';
 import { bringOrderTo, placeTestOrder, type ReachableStatus } from '../support/orders.js';
 import { drainAll, stockedVariant } from '../support/work.js';
+import {
+  at,
+  deskOrder,
+  type DeskOrderSpec,
+} from '../../src/orders/testing/order-desk.reader.contract.js';
+import { seedDeskOrder } from './orders-sql.js';
 
 let app: INestApplication<App>;
 let tokens: StaffTokens;
@@ -36,11 +42,56 @@ const delivered = (id: string, token?: string) =>
 const setDelivery = (id: string, token?: string) =>
   call(app, 'put', `/orders/${id}/delivery`, token, { deliveryMode: 'PICKUP' });
 
-// Las seis acciones de un pedido con el token de Atención, para los casos de id desconocido.
-const sixCalls = (id: string) => [
+// Las rutas nuevas de la entrega (D5), cada una con un cuerpo válido. La hora de `step-back` es la del
+// paso «listo» que siembra `paidOrders`.
+type Method = 'get' | 'post' | 'put';
+interface Route {
+  method: Method;
+  tail: string;
+  body?: object;
+  // El pedido sembrado en el paso que esa ruta admite.
+  on: keyof PaidOrders;
+}
+type PaidOrders = Record<'pending' | 'ready' | 'back' | 'toSend' | 'sent', string>;
+
+const PREPARED_AT = at(5);
+const STEP_BACK = { from: 'PREPARED', at: PREPARED_AT.toISOString() };
+const closeBody = { reason: 'NOT_DELIVERED', restockLines: [] };
+const NEW_ROUTES: Route[] = [
+  { method: 'get', tail: '/history', on: 'pending' },
+  { method: 'put', tail: '/delivery', body: { deliveryMode: 'PICKUP' }, on: 'pending' },
+  { method: 'put', tail: '/note', body: { note: 'llamar antes' }, on: 'pending' },
+  { method: 'put', tail: '/tracking', body: { tracking: 'TB-88123' }, on: 'sent' },
+  { method: 'post', tail: '/problem', body: { kind: 'PAIR_MISSING' }, on: 'pending' },
+  { method: 'post', tail: '/problem/solved', on: 'pending' },
+  { method: 'post', tail: '/prepared', on: 'pending' },
+  { method: 'post', tail: '/sent', on: 'toSend' },
+  { method: 'post', tail: '/delivered', on: 'ready' },
+  { method: 'post', tail: '/step-back', body: STEP_BACK, on: 'back' },
+];
+
+const runRoute = (route: Route, id: string, token?: string) =>
+  call(app, route.method, `/orders/${id}${route.tail}`, token, route.body);
+
+// Las cuatro rutas de una devolución (order-refunds D4), con un cuerpo válido sobre la devolución 1.
+const REFUND_ROUTES: { tail: string; body: object }[] = [
+  { tail: '/refunds', body: { no: 1, kind: 'EXTRA', amountCents: 5000, note: 'Pagó dos veces' } },
+  { tail: '/refunds/1/done', body: { amountCents: 5000, method: 'QR', key: randomUUID() } },
+  { tail: '/refunds/1/reopen', body: { at: PREPARED_AT.toISOString() } },
+  { tail: '/refunds/1/void', body: { note: 'No había nada que devolver', key: randomUUID() } },
+];
+
+// Todas las rutas que cambian o leen un pedido, con un id: las seis de siempre, las diez nuevas, el
+// cierre y las cuatro de las devoluciones.
+const allCalls = (id: string) => [
   ...[get(id, tokens.atencion), confirm(id), cancel(id)],
   ...[prepared(id, tokens.atencion), delivered(id, tokens.atencion)],
   setDelivery(id, tokens.atencion),
+  ...NEW_ROUTES.map((route) => runRoute(route, id, tokens.atencion)),
+  call(app, 'post', `/orders/${id}/return`, tokens.atencion, closeBody),
+  ...REFUND_ROUTES.map(({ tail, body }) =>
+    call(app, 'post', `/orders/${id}${tail}`, tokens.atencion, body)
+  ),
 ];
 
 async function orderIn(status: ReachableStatus | 'RESERVING'): Promise<string> {
@@ -180,7 +231,7 @@ describe('POST /orders/:id/cancel', () => {
 
 async function unknownOrder(): Promise<void> {
   const id = randomUUID();
-  for (const res of await Promise.all(sixCalls(id))) {
+  for (const res of await Promise.all(allCalls(id))) {
     expect(res.status).toBe(404);
     expect(res.body).toMatchObject({ statusCode: 404, error: 'ORDER_NOT_FOUND' });
   }
@@ -188,7 +239,7 @@ async function unknownOrder(): Promise<void> {
 
 async function notAUuid(): Promise<void> {
   const before = await snapshot();
-  for (const res of await Promise.all(sixCalls('abc'))) {
+  for (const res of await Promise.all(allCalls('abc'))) {
     expect(res.status).toBe(404);
     expect(res.body.error).toBe('ORDER_NOT_FOUND');
   }
@@ -244,11 +295,78 @@ async function deliveryRolesPerRoute(): Promise<void> {
   expect((await setDelivery(toEdit, tokens.despacho)).status).toBe(200);
 }
 
+// Cinco pedidos `PAID` sembrados, cada uno en el paso que admite su ruta nueva.
+async function paidOrders(): Promise<PaidOrders> {
+  const seed = async (over: Partial<DeskOrderSpec>): Promise<string> => {
+    const spec = deskOrder({ status: 'PAID', deliveryMode: 'PICKUP', paidAt: at(0), ...over });
+    return (await seedDeskOrder(db(), spec)).id;
+  };
+  const ready = { deliveryStatus: 'PREPARED' as const, preparedAt: PREPARED_AT };
+  return {
+    pending: await seed({}),
+    ready: await seed(ready),
+    back: await seed(ready),
+    toSend: await seed({ deliveryMode: 'TERMINAL', ...ready }),
+    sent: await seed({ deliveryMode: 'TERMINAL', deliveryStatus: 'SENT' }),
+  };
+}
+
+// Los códigos de las diez rutas nuevas, una tras otra y en el orden de `NEW_ROUTES`.
+async function statusesOf(ids: PaidOrders, token?: string): Promise<number[]> {
+  const statuses: number[] = [];
+  for (const route of NEW_ROUTES)
+    statuses.push((await runRoute(route, ids[route.on], token)).status);
+  return statuses;
+}
+
+async function newRoutesByRole(): Promise<void> {
+  const paid = await paidOrders();
+  const reserved = await orderIn('RESERVED');
+  const asReserved = Object.fromEntries(Object.keys(paid).map((key) => [key, reserved]));
+  const before = await snapshot();
+
+  expect(await statusesOf(paid)).toEqual(Array(10).fill(401));
+  expect(await statusesOf(asReserved as PaidOrders)).toEqual(Array(10).fill(401));
+  const hidden = await Promise.all(
+    NEW_ROUTES.map((route) => runRoute(route, reserved, tokens.despacho))
+  );
+  expect(hidden.map((res) => [res.status, res.body.error])).toEqual(
+    Array(10).fill([404, 'ORDER_NOT_FOUND'])
+  );
+  expect(await snapshot()).toEqual(before);
+  expect(await statusesOf(paid, tokens.despacho)).toEqual(Array(10).fill(200));
+}
+
+async function returnByRole(): Promise<void> {
+  const { ready } = await paidOrders();
+  const before = await snapshot();
+  const close = (token?: string) => call(app, 'post', `/orders/${ready}/return`, token, closeBody);
+
+  expect((await close()).status).toBe(401);
+  expect((await close(tokens.despacho)).status).toBe(403);
+  expect(await snapshot()).toEqual(before);
+  expect((await close(tokens.atencion)).status).toBe(200);
+}
+
+async function dispatchByRole(): Promise<void> {
+  expect((await call(app, 'get', '/orders/dispatch')).status).toBe(401);
+  expect((await call(app, 'get', '/orders/dispatch', tokens.despacho)).status).toBe(200);
+}
+
 describe('rutas de pedidos: ids y roles', () => {
-  it('OL «Unknown order id»: 404 ORDER_NOT_FOUND en las seis rutas', unknownOrder);
+  it('OL «Unknown order id»: 404 ORDER_NOT_FOUND en todas las rutas', unknownOrder);
   it('OL «Order id that is not a uuid»: 404 sin cambiar nada', notAUuid);
   it('OL «Roles per route»: 401 sin sesión, 403 o 404 con Despacho', rolesPerRoute);
   it('OL «Roles per route»: las tres rutas de entrega', deliveryRolesPerRoute);
+  it('OL «Roles per route»: las diez rutas nuevas, 401, 404 con Despacho y 200', newRoutesByRole);
+  it(
+    'OL «Roles per route»: cerrar con devolución da 401 sin sesión y 403 con Despacho',
+    returnByRole
+  );
+  it(
+    'OL «Roles per route»: GET /orders/dispatch da 401 sin sesión y 200 con Despacho',
+    dispatchByRole
+  );
 });
 
 async function readFails(action: 'confirm-payment' | 'cancel'): Promise<void> {

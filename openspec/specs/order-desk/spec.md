@@ -7,7 +7,7 @@ Dar al personal una lista de pedidos por grupos y una búsqueda que encuentra un
 ## Requirements
 
 ### Requirement: Staff list orders by group
-`GET /orders` SHALL responder `{ items, total, page, pageSize, webHold }` con los pedidos del `group` pedido: `awaiting` (`RESERVING`, `RESERVED` y `CONFIRMING`), `attention` (con motivo de atención), `paid` y `all`. Sin `group` y sin `q`, el grupo es `awaiting`. MUST ordenar del más nuevo al más viejo y dar 20 por `page` (desde 1). Un `group` desconocido o una `page` que no es un entero de 1 o más MUST responder 422 en ese campo.
+`GET /orders` SHALL responder `{ items, total, page, pageSize, webHold }` con los pedidos del `group` pedido: `awaiting` (`RESERVING`, `RESERVED` y `CONFIRMING`), `attention` (con motivo de atención), `refund` (con una devolución `DUE`), `paid` y `all`. Sin `group` y sin `q`, el grupo es `awaiting`. MUST ordenar del más nuevo al más viejo (`refund`, al revés) y dar 20 por `page` (desde 1). Un `group` desconocido o una `page` que no es un entero de 1 o más MUST responder 422 en ese campo.
 
 #### Scenario: Default group
 - **WHEN** Atención pide `GET /orders` sin parámetros y existen pedidos `RESERVED`, `CONFIRMING`, `PAID` y `EXPIRED`
@@ -24,6 +24,10 @@ Dar al personal una lista de pedidos por grupos y una búsqueda que encuentra un
 #### Scenario: Unknown group
 - **WHEN** Atención pide `group=todos`
 - **THEN** recibe 422 en `group`
+
+#### Scenario: Refund group
+- **WHEN** Atención pide `group=refund` y hay un pedido `RETURNED` con una devolución `DUE` de ayer, uno `CANCELLED` con una de hace 3 días, uno `DELIVERED` con una `DONE` y uno con una `VOID`
+- **THEN** recibe primero el `CANCELLED`, cuya devolución `DUE` es la más antigua, y después el `RETURNED`, y `total` 2
 
 ### Requirement: Dispatch only lists paid orders
 Atención y Gerente SHALL ver todos los grupos. Despacho MUST recibir solo pedidos `PAID`: para Despacho el grupo pedido se ignora y el único filtro de estado es `PAID`, también al buscar. Sin sesión la lista MUST responder 401.
@@ -101,7 +105,7 @@ Con `q` y sin `group`, la búsqueda SHALL recorrer todos los pedidos que el rol 
 - **THEN** recibe una lista vacía
 
 ### Requirement: Each listed order shows what a person needs
-Cada ítem de `items` SHALL llevar `id`, `number`, `code`, `status`, `source`, `totalCents`, `deliveryMode`, `createdAt`, `expiresAt` (el menor vencimiento de sus reservas `ACTIVE`, o null), `attentionReason`, `paymentClaimedAt`, `paidAt`, `deliveryStatus`, `contact` (`phone` y `name` de la clienta, `recipientName` y `deliveryAddress`) y sus líneas descritas con unidades y precio.
+Cada ítem de `items` SHALL llevar `id`, `number`, `code`, `status`, `source`, `totalCents`, `deliveryMode`, `createdAt`, `expiresAt` (el menor vencimiento de sus reservas `ACTIVE`, o null), `attentionReason`, `paymentClaimedAt`, `paidAt`, `deliveryStatus`, la hora de cada paso, `pickupAt`, `contact` (`phone` y `name` de la clienta, `recipientName`, `deliveryAddress` y `city`; sin el teléfono de quien recibe) y sus líneas descritas con unidades y precio.
 
 #### Scenario: Row of a reserved web order
 - **WHEN** Atención lista un pedido `WEB` `RESERVED` de 1 par de «Sandalia Mia», talla 37, beige, de 280 Bs, de la clienta «Ana»
@@ -110,6 +114,10 @@ Cada ítem de `items` SHALL llevar `id`, `number`, `code`, `status`, `source`, `
 #### Scenario: Row of a paid home delivery
 - **WHEN** Despacho lista un pedido `PAID` a domicilio con la dirección «Calle Sucre 123»
 - **THEN** el ítem trae `paidAt`, `deliveryStatus` `PENDING`, `deliveryMode` `DELIVERY` y `contact.deliveryAddress` «Calle Sucre 123»
+
+#### Scenario: Row of a delivered order
+- **WHEN** Atención lista un pedido de terminal a «Cochabamba» entregado a las 15:00
+- **THEN** el ítem trae `preparedAt`, `sentAt`, `deliveredAt` de las 15:00, `returnedAt` null y `contact.city` «Cochabamba»
 
 ### Requirement: The list carries the web hold for staff who operate
 Para Atención y Gerente, `webHold` SHALL ser `{ pairs, orders, limit }`: los pares y los pedidos `WEB` en `RESERVING` o `RESERVED`, y el tope global de la web. Para Despacho MUST ser null.
@@ -123,10 +131,10 @@ Para Atención y Gerente, `webHold` SHALL ser `{ pairs, orders, limit }`: los pa
 - **THEN** `webHold` es null
 
 ### Requirement: Order lines are described
-La descripción de una línea SHALL traer, por su variante, el nombre del producto, su `slug`, la talla, el color y la foto principal: la de menor posición cuya imagen existe y está publicada, con su id y su revisión, o null. MUST describir también variantes y productos inactivos, porque un pedido viejo sigue mostrándose.
+La descripción de una línea SHALL traer, por su variante, el nombre del producto, su `slug`, la talla, el color y una foto con su id y su revisión, o null. La foto MUST ser la primera publicada de ese color, sin distinguir mayúsculas ni espacios al borde (las tildes cuentan); si no hay, la primera sin color; si tampoco, la primera publicada. MUST describir también variantes y productos inactivos, porque un pedido viejo sigue mostrándose.
 
 #### Scenario: First photo was deleted
-- **WHEN** el producto tiene fotos en las posiciones 0 y 1 y la imagen de la posición 0 se borró
+- **WHEN** el producto tiene fotos sin color en las posiciones 0 y 1 y la imagen de la posición 0 se borró
 - **THEN** la foto de la línea es la de la posición 1
 
 #### Scenario: Product without photos
@@ -136,6 +144,14 @@ La descripción de una línea SHALL traer, por su variante, el nombre del produc
 #### Scenario: Inactive product
 - **WHEN** el pedido es de un producto que el Gerente desactivó después
 - **THEN** la línea sigue descrita con su nombre, talla y color
+
+#### Scenario: Photo of the ordered color
+- **WHEN** el producto tiene una foto «Negro» en la posición 0 y una «Beige» en la 1, y la línea es de la variante «beige»
+- **THEN** la foto de la línea es la de la posición 1
+
+#### Scenario: Color without its own photo
+- **WHEN** el producto tiene una foto «Negro» en la posición 0 y una sin color en la 1, y la línea es de la variante «Rojo»
+- **THEN** la foto de la línea es la de la posición 1
 
 ### Requirement: Listing does not grow its queries with the page
 La lista y la descripción de sus líneas MUST leerse con una cantidad fija de consultas por petición, sin importar cuántos pedidos o líneas tenga la página.
@@ -152,7 +168,7 @@ Cada puerto nuevo o ampliado por este change SHALL tener una prueba de contrato 
 - **THEN** cada una de esas cuatro suites pasa contra el fake y contra Postgres
 
 ### Requirement: Paid orders are listed by delivery step
-`GET /orders?delivery=pending|prepared|delivered` SHALL traer solo los pedidos `PAID` en ese paso, para los tres roles, e ignorar `group`. `pending` y `prepared` MUST ir del pago más antiguo al más nuevo; `delivered`, de la entrega más nueva a la más antigua. Combina con `q` y la paginación. Otro valor MUST responder 422 en `delivery`.
+`GET /orders?delivery=` SHALL aceptar `pending`, `prepared`, `delivered`, `open` (`PENDING`, `PREPARED` y `SENT`) y `closed` (`DELIVERED` y `RETURNED`), traer solo pedidos `PAID` en esos pasos, para los tres roles, e ignorar `group`. `pending`, `prepared` y `open` MUST ir del pago más antiguo al más nuevo; `delivered` y `closed`, del cierre más nuevo al más antiguo. Combina con `q` y la paginación. Otro valor MUST responder 422 en `delivery`.
 
 #### Scenario: Orders to prepare, oldest first
 - **WHEN** Despacho pide `delivery=pending` y hay tres pedidos `PAID` por preparar pagados a las 9:00, 10:00 y 11:00, uno `PREPARED` y uno `RESERVED`
@@ -173,3 +189,41 @@ Cada puerto nuevo o ampliado por este change SHALL tener una prueba de contrato 
 #### Scenario: Unknown step
 - **WHEN** Atención pide `delivery=sent`
 - **THEN** recibe 422 en `delivery`
+
+#### Scenario: Open orders
+- **WHEN** Atención pide `delivery=open` y hay un pedido `PAID` en cada uno de los cinco pasos
+- **THEN** recibe los tres que faltan entregar, el pagado hace más tiempo primero
+
+#### Scenario: Closed orders
+- **WHEN** Atención pide `delivery=closed` y hay uno entregado a las 12:00 y uno cerrado con devolución a las 13:00
+- **THEN** recibe primero el de las 13:00
+
+### Requirement: The list says how many orders owe money
+Para Atención y Gerente, toda respuesta de `GET /orders` SHALL llevar en `refundsDue` cuántos pedidos tienen al menos una devolución `DUE`, sin importar el grupo, el filtro ni la búsqueda. Para Despacho MUST ser null. Para los tres roles MUST llevar además `serverNow`, la hora del servidor.
+
+#### Scenario: Two refunds in one order
+- **WHEN** hay un pedido con dos devoluciones `DUE` y otro con una, y Atención pide `group=awaiting`
+- **THEN** `refundsDue` es 2
+
+#### Scenario: Dispatch
+- **WHEN** Despacho pide la lista
+- **THEN** `refundsDue` es null
+
+#### Scenario: Server time
+- **WHEN** cualquiera de los tres roles pide la lista
+- **THEN** `serverNow` trae la hora del servidor, con `Z`
+
+### Requirement: Each listed order says what it owes
+Cada ítem de `items` SHALL llevar `refundDue`: `cents`, la suma de sus devoluciones `DUE`, y `since`, la hora en que se abrió la más antigua; o null si no tiene ninguna, o si lee Despacho.
+
+#### Scenario: Row with money due
+- **WHEN** un pedido tiene dos devoluciones `DUE` de 20000 y 3000, abiertas a las 10:00 y a las 12:00
+- **THEN** `refundDue` es 23000 desde las 10:00
+
+#### Scenario: Row without money due
+- **WHEN** la única devolución del pedido está `DONE`
+- **THEN** `refundDue` es null
+
+#### Scenario: Row read by Dispatch
+- **WHEN** Despacho lista un pedido pagado con una devolución `DUE`
+- **THEN** `refundDue` es null

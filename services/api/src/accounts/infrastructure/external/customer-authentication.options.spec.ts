@@ -1,6 +1,7 @@
 import { FakeClock } from '../../../shared/testing/fake-clock.js';
 import {
   buildCustomerAuthenticationOptions,
+  CUSTOMER_SESSION_IDLE_DAYS,
   type CustomerAuthSettings,
 } from './customer-authentication.options.js';
 
@@ -16,18 +17,23 @@ const providersOf = (settings: Partial<CustomerAuthSettings>) => {
   return providers;
 };
 
-function sessionCases(): void {
-  it('fija la cookie y los plazos de la sesión de clienta', () => {
+function termCases(): void {
+  // CA «Used for years», CA «Expired session»
+  it('fija la cookie y los plazos: 365 días sin uso y tope de 100 años', () => {
     const { session } = build();
 
+    expect(CUSTOMER_SESSION_IDLE_DAYS).toBe(365);
     expect(session).toMatchObject({
       cookieName: 'clic_customer_sid',
-      absoluteTtl: '30d',
-      idleTtl: '30d',
+      absoluteTtl: '36500d',
+      idleTtl: '365d',
+      touchInterval: '1h',
       cookie: { secure: false, sameSite: 'lax', path: '/' },
     });
   });
+}
 
+function sessionCases(): void {
   it('`now` devuelve la hora del reloj recibido, en la sesión y en Google', () => {
     const clock = new FakeClock(new Date('2026-12-01T10:00:00Z'));
     const { session, oidc } = build({}, clock);
@@ -93,6 +99,7 @@ function oidcCases(): void {
   });
 }
 
+describe('buildCustomerAuthenticationOptions: plazos', termCases);
 describe('buildCustomerAuthenticationOptions: sesión', sessionCases);
 describe('buildCustomerAuthenticationOptions: Google', googleCases);
 describe('buildCustomerAuthenticationOptions: regreso', oidcCases);

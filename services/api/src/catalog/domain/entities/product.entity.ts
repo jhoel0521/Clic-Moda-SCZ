@@ -1,4 +1,8 @@
 import {
+  FieldValidationError,
+  type FieldIssue,
+} from '../../../shared/domain/errors/domain.error.js';
+import {
   DuplicateSkuError,
   DuplicateVariantError,
   InvalidDescriptionError,
@@ -7,11 +11,13 @@ import {
 } from '../errors/catalog.errors.js';
 import { CategoryId, ProductId, VariantId } from '../value-objects/ids.vo.js';
 import { ProductName, Slug } from '../value-objects/names.vo.js';
-import { ProductPhotos } from '../value-objects/product-photos.vo.js';
+import { sameColor } from '../same-color.js';
+import { ProductPhoto, ProductPhotos } from '../value-objects/product-photos.vo.js';
 import { Sku } from '../value-objects/variant-attributes.vo.js';
 import { Variant, VariantChanges, variantProps, VariantProps } from './variant.entity.js';
 
 const MAX_DESCRIPTION = 2000;
+const COLOR_NOT_OF_PRODUCT = 'Ese color no es de este producto';
 
 export interface ProductProps {
   id: ProductId;
@@ -40,6 +46,12 @@ const definedChanges = (changes: VariantChanges): Partial<VariantProps> => ({
   ...(changes.color !== undefined && { color: changes.color }),
   ...(changes.price && { price: changes.price }),
 });
+
+// La escritura del color en las variantes: primero la idéntica y después la del mismo color (D12).
+const writingOf = (variants: readonly Variant[], color: string): string | null => {
+  const writings = variants.flatMap((variant) => (variant.color ? [variant.color.value] : []));
+  return writings.find((w) => w === color) ?? writings.find((w) => sameColor(w, color)) ?? null;
+};
 
 const cleanDescription = (raw: string | null | undefined): string | null => {
   const value = raw?.trim() ?? '';
@@ -86,8 +98,9 @@ export class Product {
   changeVariant(id: VariantId, changes: VariantChanges, now: Date = new Date()): void {
     const variant = this.variant(id);
     this.assertNoClash(Variant.restore({ ...variantProps(variant), ...definedChanges(changes) }));
+    const before = variant.color?.value ?? null;
     variant.change(changes);
-    this.props = { ...this.props, updatedAt: now };
+    this.props = { ...this.props, photos: this.photosAfterRename(before, variant), updatedAt: now };
   }
 
   update(details: ProductDetails, now: Date = new Date()): void {
@@ -103,9 +116,20 @@ export class Product {
     };
   }
 
-  // Reemplaza la lista completa de fotos (no hay cambios parciales).
+  // Reemplaza la lista completa de fotos (no hay cambios parciales). Cada color debe ser de una variante y
+  // se guarda tal como lo escribe la variante; si alguno no lo es, no cambia nada.
   setPhotos(photos: ProductPhotos, now: Date = new Date()): void {
-    this.props = { ...this.props, photos, updatedAt: now };
+    const issues: FieldIssue[] = [];
+    const resolved = photos.refs.map((photo, index) => {
+      if (photo.color === null) return photo;
+      const writing = writingOf(this.props.variants, photo.color);
+      if (writing === null) {
+        issues.push({ field: `photos.${String(index)}.color`, message: COLOR_NOT_OF_PRODUCT });
+      }
+      return ProductPhoto.of(photo.mediaId, writing);
+    });
+    if (issues.length) throw new FieldValidationError(issues);
+    this.props = { ...this.props, photos: ProductPhotos.of(resolved), updatedAt: now };
   }
 
   setActive(active: boolean, now: Date = new Date()): void {
@@ -124,6 +148,19 @@ export class Product {
     this.assertNoClash(Variant.restore({ ...variantProps(variant), sku }));
     variant.changeSku(sku);
     this.props = { ...this.props, updatedAt: now };
+  }
+
+  // Si la variante cambió de color y ninguna conserva el anterior, sus fotos pasan al color nuevo (o a ninguno);
+  // si queda una del mismo color con otra escritura, toman esa escritura.
+  private photosAfterRename(before: string | null, changed: Variant): ProductPhotos {
+    const { photos, variants } = this.props;
+    if (before === null) return photos;
+    const renamed = photos.refs.map((photo) => {
+      if (photo.color === null || !sameColor(photo.color, before)) return photo;
+      const kept = writingOf(variants, photo.color);
+      return ProductPhoto.of(photo.mediaId, kept ?? changed.color?.value ?? null);
+    });
+    return ProductPhotos.of(renamed);
   }
 
   private assertNoClash(candidate: Variant): void {

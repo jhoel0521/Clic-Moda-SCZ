@@ -10,6 +10,7 @@ import { FindChatOrderUseCase } from '../../src/orders/application/use-cases/fin
 import { ListChatOrdersUseCase } from '../../src/orders/application/use-cases/list-chat-orders.use-case.js';
 import { PlaceOrderUseCase } from '../../src/orders/application/use-cases/place-order.use-case.js';
 import { ReadCartUseCase } from '../../src/orders/application/use-cases/read-cart.use-case.js';
+import { insertRefund } from '../orders/orders-sql.js';
 import { startApp } from '../support/http.js';
 import { drainAll, reconcileAll } from '../support/work.js';
 import { seedAgentCatalog } from './fixtures/seed-agent-catalog.js';
@@ -41,8 +42,23 @@ catalogLookupContract('Postgres', async () => {
   };
 });
 
+// OR «Refund notes never leave the staff routes»: el `A-0002` (pagado) lleva una `EXTRA` por devolver,
+// con su nota, y otra ya devuelta por `CASH`, con su nota de registro. El contrato revisa que nada de eso
+// llegue al agente.
+async function seedRefunds(): Promise<void> {
+  const db = app.get(DataSource);
+  const rows: { id: string }[] = await db.query(`SELECT id FROM orders WHERE number = 2`);
+  const orderId = rows[0]?.id as string;
+  await insertRefund(db, { orderId, no: 1, kind: 'EXTRA', status: 'DUE', note: 'Pagó dos veces' });
+  await insertRefund(db, {
+    ...{ orderId, no: 2, kind: 'EXTRA', status: 'DONE', note: 'Pagó dos veces' },
+    ...{ method: 'CASH', doneNote: 'Devuelto en la tienda' },
+  });
+}
+
 orderLookupContract('Postgres', async () => {
   await seedAgentCatalog(app);
+  await seedRefunds();
   const lookup = new OrderLookupAdapter(
     ...[app.get(FindChatOrderUseCase), app.get(ListChatOrdersUseCase), app.get(ReadCartUseCase)],
     ...[app.get(PlaceOrderUseCase), app.get(DataSource)]

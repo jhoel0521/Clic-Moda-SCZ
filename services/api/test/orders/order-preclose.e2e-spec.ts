@@ -64,7 +64,7 @@ function precloseCases(): void {
     const orderId = await placeTestOrder(app, { lines: one(variantId) });
     const [reservationId] = await reservationsOf(app, orderId);
     await delayDeliveries(app, SUBSCRIBER, 3_600_000);
-    await app.get(CancelOrderUseCase).execute({ orderId });
+    await app.get(CancelOrderUseCase).execute({ orderId, by: randomUUID() });
     await drainAll(app);
 
     expect(await reservationRow(reservationId!)).toEqual(PRECLOSED);

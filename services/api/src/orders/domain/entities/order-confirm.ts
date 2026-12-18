@@ -3,6 +3,7 @@ import type { ReservationSnapshot } from '../reservation-snapshot.js';
 import type { OrderStatus } from '../value-objects/order-values.js';
 import type { ConfirmStep, OrderProps } from './order.entity.js';
 import type { OrderLine } from './order-line.js';
+import { openUnusedOnce, unusedOf } from './order-refund.js';
 import {
   emit,
   flagAttention,
@@ -63,9 +64,16 @@ export function startAttemptChange(change: Change, input: Omit<ConfirmInput, 'by
   emit(change, now, (fields, at) => new OrderPlaced(fields, lines, release, at));
 }
 
+// Un pago sobre un pedido cancelado o rechazado (D2): anota el pago y responde 409, como siempre. Sin
+// ninguna `UNUSED`, la abre por el total y abre el caso; con una `DUE` o `DONE` no hace nada más; con
+// una `VOID`, abre el caso sin otra devolución, para que alguien corrija la quitada.
 function confirmClosed(change: Change, input: ConfirmInput): ConfirmStep {
   claim(change, input.by, input.now);
-  flagAttention(change, 'PAYMENT_ON_CLOSED_ORDER', input.now);
+  const unused = unusedOf(change.props);
+  if (unused === undefined) openUnusedOnce(change, input.by, input.now);
+  if (unused === undefined || unused.status === 'VOID') {
+    flagAttention(change, 'PAYMENT_ON_CLOSED_ORDER', input.now);
+  }
   return CONFLICT;
 }
 

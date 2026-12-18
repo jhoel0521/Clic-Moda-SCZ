@@ -1,3 +1,4 @@
+import { photoForColor } from '../application/support/photo-for-color.js';
 import type {
   LineDescription,
   LineDescriptionsPort,
@@ -11,6 +12,7 @@ export interface SeededPhoto {
   revision: number;
   published: boolean;
   deleted: boolean;
+  color: string | null;
 }
 
 export interface SeededVariant {
@@ -23,7 +25,7 @@ export interface SeededVariant {
 }
 
 // Fake del puerto: la prueba siembra cada variante con `set`; la foto principal es la de menor
-// posición que no está borrada y está publicada.
+// posición que no está borrada y está publicada, elegida con `photoForColor` según el color de la variante.
 export class FakeLineDescriptions implements LineDescriptionsPort {
   private readonly byVariant = new Map<string, SeededVariant>();
 
@@ -43,9 +45,10 @@ export class FakeLineDescriptions implements LineDescriptionsPort {
 
 function describeVariant(variant: SeededVariant): LineDescription {
   const { variantId, productName, slug, size, color } = variant;
-  const shown = variant.photos
+  const published = variant.photos
     .filter((photo) => photo.published && !photo.deleted)
-    .sort((a, b) => a.position - b.position)[0];
+    .sort((a, b) => a.position - b.position);
+  const shown = photoForColor(published, color);
   const photo = shown ? { id: shown.id, revision: shown.revision, alt: shown.alt } : null;
   return { variantId, productName, slug, size, color, photo };
 }

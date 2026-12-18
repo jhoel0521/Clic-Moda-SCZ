@@ -3,6 +3,7 @@ import AvailabilityBadge from '../../components/AvailabilityBadge.astro';
 import InquiryCta from '../../components/InquiryCta.astro';
 import ProductActions from '../../components/ProductActions.astro';
 import ProductGallery from '../../components/ProductGallery.astro';
+import { colorFirst } from '../../lib/color-photo';
 import SaveToListForm from '../../components/SaveToListForm.astro';
 import VariantPicker from '../../components/VariantPicker.astro';
 import StoreLayout from '../../layouts/StoreLayout.astro';
@@ -124,7 +125,7 @@ const backPath = product ? returnPath(product.slug, size, color) : '/catalogo';
         </div>
       </div>
       <div class="order-2 md:col-start-1 md:row-span-2 md:row-start-1">
-        <ProductGallery photos={product.photos} name={product.name} />
+        <ProductGallery photos={colorFirst(product.photos, color)} name={product.name} />
       </div>
       <div class="order-3 flex flex-col gap-5 md:col-start-2 md:row-start-2 md:self-start">
         {product.description && (

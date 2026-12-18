@@ -4,12 +4,14 @@ import { WEB_ORDER_READ_THROTTLER_NAME } from '../../../shared/infrastructure/ht
 
 type RequestLike = { ip?: string; headers?: Record<string, string | string[] | undefined> };
 
-// Límite de lectura de un pedido por IP de la clienta (D7). Sin `X-Forwarded-For` no cuenta nada.
+// Límite de lectura de un pedido por IP de la clienta (D7). Sin `X-Forwarded-For` no cuenta nada. Las
+// direcciones IPv6 de una misma red /64 cuentan como una (D5), y la ruta de avisos en vivo usa este mismo
+// guard con su propio contador.
 @Injectable()
 export class PublicOrderReadThrottlerGuard extends ThrottlerGuard {
   protected async getTracker(request: Record<string, unknown>): Promise<string> {
-    const { ip } = request as RequestLike;
-    return `web-order-read:${ip ?? 'desconocido'}`;
+    const tracker = await super.getTracker(request);
+    return `web-order-read:${tracker ?? 'desconocido'}`;
   }
 
   // Cuenta solo `web-order-read` y solo si la petición trae la IP de la clienta.

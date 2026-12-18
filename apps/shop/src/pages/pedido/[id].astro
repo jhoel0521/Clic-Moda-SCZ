@@ -1,12 +1,19 @@
 ---
 import AccountInvite from '../../components/AccountInvite.astro';
+import OrderAccountBlock from '../../components/OrderAccountBlock.astro';
 import OrderLines from '../../components/OrderLines.astro';
 import OrderStatusBlock from '../../components/OrderStatusBlock.astro';
 import PayCta from '../../components/PayCta.astro';
 import StoreLayout from '../../layouts/StoreLayout.astro';
+import { ACCOUNT_COOKIE } from '../../lib/account-cookies';
+import { noticeText } from '../../lib/account-notices';
+import { contextOf } from '../../lib/account-page';
 import { formatBs } from '../../lib/format';
+import { addOrder, afterAdd, orderLinkState } from '../../lib/order-account';
 import { centsToDecimal } from '../../lib/order-message';
+import { deliveryModeLabel } from '../../lib/order-status';
 import { OrdersUnavailableError, getPublicOrder, type OrderReply } from '../../lib/orders';
+import { siteOrigin } from '../../lib/seo';
 import { getSettings } from '../../lib/settings';
 import { hasWhatsapp } from '../../lib/whatsapp';
 
@@ -26,11 +33,25 @@ try {
 }
 const order = reply?.ok ? reply.order : null;
 down = down || (reply !== null && !reply.ok);
+
+// «Agregar a mi cuenta»: lee el pedido, lo agrega con el id que leyó (la dirección puede traer el código de
+// enlace) y vuelve a la página. Solo el botón lo agrega: abrir el enlace no cambia nada.
+const path = `/pedido/${encodeURIComponent(id)}`;
+const account = contextOf(Astro);
+if (Astro.request.method === 'POST' && order) {
+  const result = await addOrder(account, order.id);
+  if (result === 'SESSION_EXPIRED') Astro.cookies.delete(ACCOUNT_COOKIE, { path: '/' });
+  return Astro.redirect(afterAdd(result, path), 303);
+}
+const accountLink = order ? await orderLinkState(account, order.id) : 'NONE';
+const aviso = Astro.url.searchParams.get('aviso');
+const accountNotice = aviso === 'pedido-no-agregado' ? noticeText(aviso) : null;
 Astro.response.status = order ? 200 : down ? 503 : 404;
 
 const { contact } = await getSettings();
 const whatsapp = hasWhatsapp(contact.whatsapp) ? contact.whatsapp : null;
-const path = `/pedido/${encodeURIComponent(id)}`;
+// El enlace del mensaje sale del origen público de la tienda, nunca del `Host` de la petición.
+const shortLink = order ? `${siteOrigin(Astro.url.origin)}/pedido/${order.linkCode}` : '';
 const link = 'inline-flex min-h-12 items-center py-3 font-semibold text-brand-dark underline';
 ---
 
@@ -47,17 +68,31 @@ const link = 'inline-flex min-h-12 items-center py-3 font-semibold text-brand-da
         expiresAt={order.expiresAt}
         deliveryStatus={order.deliveryStatus}
         deliveryMode={order.deliveryMode}
+        refunds={order.refunds ?? []}
       />
-      <PayCta order={order} whatsapp={whatsapp} />
+      {/* Junto al estado y fuera de los bloques data-live y del role="status": no se anuncia ni se reemplaza. */}
+      <div class="-mt-2 flex flex-wrap items-center gap-x-4">
+        {/* Lo llena solo el guion: «Esta página se actualiza sola» o «Sin conexión. Seguimos intentando». */}
+        <p
+          data-live-note
+          data-live-url={`${path}/vivo`}
+          class="text-sm text-muted empty:hidden"
+        ></p>
+        <a href={path} class={link}>
+          Actualizar estado
+        </a>
+      </div>
+      <PayCta order={order} whatsapp={whatsapp} link={shortLink} />
       <OrderLines lines={order.lines} />
       <p class="text-xl">
         Total: <strong>{formatBs(centsToDecimal(order.totalCents))}</strong>
       </p>
-      <p>{order.deliveryMode === 'PICKUP' ? 'Recojo en el showroom' : 'Entrega a domicilio'}</p>
-      <a href={path} class={link}>
-        Actualizar estado
-      </a>
-      {!Astro.cookies.get('cuenta')?.value && <AccountInvite path={path} />}
+      {/* Una modalidad que esta tienda no conoce no dice nada, pero el bloque queda para la lectura en vivo. */}
+      <p data-live="mode" class="empty:hidden">
+        {deliveryModeLabel(order.deliveryMode)}
+      </p>
+      {!account.session && <AccountInvite path={path} />}
+      <OrderAccountBlock state={accountLink} path={path} notice={accountNotice} />
       <script>
         import { initOrderLive } from '../../scripts/order-live';
         initOrderLive();

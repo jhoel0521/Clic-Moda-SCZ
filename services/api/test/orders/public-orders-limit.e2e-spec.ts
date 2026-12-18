@@ -119,6 +119,27 @@ async function signedInWithoutIp(): Promise<void> {
   expect(notices).toHaveLength(0);
 }
 
+const readOrder = (ip: string) =>
+  request(app.getHttpServer()).get(`/public/orders/${randomUUID()}`).set('X-Forwarded-For', ip);
+
+async function ipv6OfOneNetwork(): Promise<void> {
+  for (let read = 1; read <= 120; read++) {
+    expect((await readOrder(`2001:db8:1:2::${read.toString(16)}`)).status).not.toBe(429);
+  }
+
+  await readOrder('2001:db8:1:2:ffff::1').expect(429);
+
+  await readOrder('2001:db8:1:3::1').expect(404);
+}
+
+describe('GET /public/orders/:id: límite por red IPv6', () => {
+  it(
+    'WC «IPv6 addresses of one network»: la lectura 121 de una /64 da 429',
+    ipv6OfOneNetwork,
+    60_000
+  );
+});
+
 describe('POST /public/orders: límites por IP', () => {
   it('WC «Seventh order in the window»: el séptimo da 429 y hay 6 pedidos', seventhOrder);
   it('WC «Different IPs»: otra IP no recibe 429', differentIps);

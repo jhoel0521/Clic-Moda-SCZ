@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { applyPlan, groupBySlug, loginPanel, parseName, plan } from './seed-photos.mjs';
+import { applyPlan, groupBySlug, loginPanel, logout, parseName, plan } from './seed-photos.mjs';
 
 describe('parseName', () => {
   it('lee slug y orden y reconoce el tipo de imagen', () => {
@@ -68,8 +68,22 @@ describe('applyPlan', () => {
     assert.deepEqual(calls, [
       ['POST', '/media', 'Bota, foto 1'],
       ['POST', '/media', 'Bota, foto 2'],
-      ['PUT', '/catalog/products/P1/photos', JSON.stringify({ mediaIds: ['m1', 'm2'] })],
+      ['PUT', '/catalog/products/P1/photos', JSON.stringify({ photos: [{ mediaId: 'm1', color: null }, { mediaId: 'm2', color: null }] })],
     ]);
+  });
+
+  it('manda el color de cada foto y null cuando no tiene', async () => {
+    const bodies = [];
+    const fetcher = (url, init) => {
+      if (init.method === 'PUT') bodies.push(JSON.parse(init.body));
+      return Promise.resolve(Response.json(url.endsWith('/media') ? { id: 'm' } : {}));
+    };
+    const item = plan(groupBySlug(['bota-1.jpg', 'bota-2.jpg']), [{ slug: 'bota', id: 'P1', name: 'Bota', photos: [] }])[0];
+    item.files[1].color = 'Beige';
+
+    await applyPlan({ api: 'http://api', fetcher, token: 't' }, item, () => Buffer.from('x'));
+
+    assert.deepEqual(bodies, [{ photos: [{ mediaId: 'm', color: null }, { mediaId: 'm', color: 'Beige' }] }]);
   });
 
   it('si una subida falla no asigna nada', async () => {
@@ -116,5 +130,46 @@ describe('por el panel', () => {
       assert.equal(sent.Origin, 'https://panel.test');
       assert.equal(sent.Authorization, undefined);
     }
+  });
+});
+
+describe('logout', () => {
+  const recorder = (status) => {
+    const calls = [];
+    const fetcher = (url, init) => {
+      calls.push({ url, method: init.method, headers: init.headers, body: init.body });
+      return Promise.resolve(new Response(status === 204 ? null : 'no', { status }));
+    };
+    return { calls, fetcher };
+  };
+
+  it('por el panel: POST /api/logout con la cookie y el Origin', async () => {
+    const { calls, fetcher } = recorder(200);
+    const headers = { Cookie: 'c=1', Origin: 'https://panel.test' };
+
+    await logout({ api: 'https://panel.test/api', fetcher, headers });
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://panel.test/api/logout');
+    assert.equal(calls[0].method, 'POST');
+    assert.equal(calls[0].headers.Cookie, 'c=1');
+    assert.equal(calls[0].headers.Origin, 'https://panel.test');
+    assert.equal(calls[0].body, JSON.stringify({ everywhere: false }));
+  });
+
+  it('directo: POST /auth/logout con el token de la API', async () => {
+    const { calls, fetcher } = recorder(204);
+
+    await logout({ api: 'http://api', fetcher, token: 't' });
+
+    assert.equal(calls[0].url, 'http://api/auth/logout');
+    assert.equal(calls[0].method, 'POST');
+    assert.equal(calls[0].headers.Authorization, 'Bearer t');
+  });
+
+  it('si la API responde con error, lanza para que el script avise', async () => {
+    const { fetcher } = recorder(502);
+
+    await assert.rejects(logout({ api: 'http://api', fetcher, token: 't' }), /HTTP 502/);
   });
 });

@@ -26,11 +26,13 @@ function lineText(line: MessageOrder['lines'][number]): string {
 }
 
 // Mensaje que la clienta envía por WhatsApp para pagar: precio y pares salen siempre del pedido.
-export function orderMessage(order: MessageOrder): string {
+// `link` es la dirección corta del pedido, armada con el origen público de la tienda.
+export function orderMessage(order: MessageOrder, link: string): string {
   return [
     `Pedido ${order.code}`,
     ...order.lines.map(lineText),
     `Total: ${formatBs(centsToDecimal(order.totalCents))}`,
+    `Ver pedido: ${link}`,
     'Quiero pagar.',
   ].join('\n');
 }

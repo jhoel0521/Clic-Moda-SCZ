@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { OrderAccountLinksPort } from '../domain/order-account-links.port.js';
+import type { OrderAccountLinksPort, OrderLinkState } from '../domain/order-account-links.port.js';
 import type { OrderSeedSpec } from './order-account-links.contract.js';
 
 interface StoredOrder {
@@ -34,6 +34,13 @@ export class FakeOrderAccountLinks implements OrderAccountLinksPort {
     if (order.accountId !== null && order.accountId !== accountId) return false;
     order.accountId = accountId;
     return true;
+  }
+
+  async linkStateOf(orderId: string, accountId: string): Promise<OrderLinkState> {
+    const order = this.orders.get(orderId);
+    if (order?.source !== 'WEB') return 'NONE';
+    if (order.accountId === null) return 'AVAILABLE';
+    return order.accountId === accountId ? 'MINE' : 'NONE';
   }
 
   async linkByPhone(accountId: string, phone: string): Promise<number> {

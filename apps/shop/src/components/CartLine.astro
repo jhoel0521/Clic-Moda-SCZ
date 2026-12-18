@@ -1,4 +1,5 @@
 ---
+import { photoForColor } from '../lib/color-photo';
 import { formatBs } from '../lib/format';
 import { variantLabel, type ViewLine } from '../lib/cart-view';
 import { decimalToCents } from '../lib/cart-view';
@@ -18,7 +19,8 @@ interface Props {
 const { view, maxPairs, error } = Astro.props;
 const { line, state, product, variant } = view;
 const label = product && variant ? variantLabel(product.name, variant) : line.sku;
-const photo = product?.photos[0];
+// La foto de SU color (D12): dos pares del mismo modelo en colores distintos no muestran la misma foto.
+const photo = product ? photoForColor(product.photos, variant?.color ?? null) : null;
 const subtotal = variant ? centsToDecimal(decimalToCents(variant.price) * line.units) : null;
 const errorId = `error-${line.sku}`;
 ---

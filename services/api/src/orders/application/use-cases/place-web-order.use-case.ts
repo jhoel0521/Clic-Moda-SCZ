@@ -91,10 +91,10 @@ export class PlaceWebOrderUseCase implements UseCase<PlaceWebOrderCommand, Place
     );
   }
 
-  // Paso 5: la vista pública, con las líneas descritas.
+  // Paso 5: la vista pública, con las líneas descritas. Un pedido recién creado no tiene devoluciones.
   private async toView(placed: PlaceOrderResult): Promise<PlaceWebOrderResult> {
     const descriptions = await this.describeLines.execute(placed.order.lines);
-    return { order: toPublicOrder(placed.order, descriptions), replayed: placed.replayed };
+    return { order: toPublicOrder(placed.order, descriptions, []), replayed: placed.replayed };
   }
 }
 

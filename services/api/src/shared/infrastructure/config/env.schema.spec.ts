@@ -1,7 +1,6 @@
 import { envSchema } from './env.schema.js';
 
-const KEY = 'k'.repeat(32);
-const base = { DB_PASSWORD: 'secreto', AUTH_JWT_KEY: KEY };
+const base = { DB_PASSWORD: 'secreto' };
 
 const DEFAULTS = {
   NODE_ENV: 'development',
@@ -14,9 +13,6 @@ const DEFAULTS = {
   MEDIA_STORAGE: 'disk',
   S3_BUCKET: 'clic-moda-media',
   MEDIA_DISK_DIR: '.media',
-  AUTH_JWT_KEY: KEY,
-  AUTH_JWT_ISSUER: 'clic-moda-api',
-  AUTH_JWT_AUDIENCE: 'clic-moda',
   AUTH_SCRYPT_LOG_N: 17,
   STOCK_QUEUE_WORKER: 'on',
   STOCK_QUEUE_POLL_MS: 200,
@@ -95,14 +91,11 @@ describe('envSchema: conversión y rechazos', () => {
 });
 
 describe('envSchema: autenticación', () => {
-  it('exige AUTH_JWT_KEY', () => {
-    expect(envSchema.safeParse({ DB_PASSWORD: 'secreto' }).success).toBe(false);
-  });
+  it('una variable que el esquema no conoce (la de un servidor viejo) no impide arrancar', () => {
+    const result = envSchema.safeParse({ ...base, UNA_VARIABLE_QUE_SOBRA: 'x' });
 
-  it('rechaza una AUTH_JWT_KEY demasiado corta', () => {
-    expect(envSchema.safeParse({ DB_PASSWORD: 'secreto', AUTH_JWT_KEY: 'corta' }).success).toBe(
-      false
-    );
+    expect(result.success).toBe(true);
+    expect(result.data).not.toHaveProperty('UNA_VARIABLE_QUE_SOBRA');
   });
 
   it.each(['9', '21', 'abc'])('rechaza un AUTH_SCRYPT_LOG_N fuera de rango (%s)', (logN) => {

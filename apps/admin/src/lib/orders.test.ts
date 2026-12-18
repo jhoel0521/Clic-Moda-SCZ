@@ -17,12 +17,14 @@ import {
   deliveryStepText,
   detailNotice,
   isHeldSale,
-  nextDeliveryAction,
+  deliveryKeyOf,
+  DELIVERY_FILTERS,
   orderNotice,
   receiverName,
   timeLeft,
   webHoldText,
   type Order,
+  type OrderContact,
   type OrderLine,
 } from './orders';
 
@@ -39,6 +41,37 @@ const line = (over: Partial<OrderLine> = {}): OrderLine => ({
   ...over,
 });
 
+const contactOf = (over: Partial<OrderContact> = {}): OrderContact => ({
+  phone: '+59171234567',
+  name: 'Ana',
+  recipientName: null,
+  recipientPhone: null,
+  deliveryAddress: null,
+  city: null,
+  ...over,
+});
+
+// Lo de la entrega de un pedido que todavía no avanzó ni tiene nada anotado.
+const unsent = {
+  deliveryStatus: 'PENDING',
+  preparedAt: null,
+  sentAt: null,
+  sentBy: null,
+  deliveredAt: null,
+  returnedAt: null,
+  returnedBy: null,
+  returnReason: null,
+  returnedLines: [],
+  pickupAt: null,
+  note: null,
+  tracking: null,
+  returnNote: null,
+  problem: null,
+  restock: [],
+  refunds: [],
+  refundDue: null,
+} satisfies Partial<Order>;
+
 const order = (over: Partial<Order> = {}): Order => ({
   id: 'o1',
   number: 12,
@@ -52,10 +85,8 @@ const order = (over: Partial<Order> = {}): Order => ({
   attentionReason: null,
   paymentClaimedAt: null,
   paidAt: null,
-  deliveryStatus: 'PENDING',
-  preparedAt: null,
-  deliveredAt: null,
-  contact: { phone: '+59171234567', name: 'Ana', recipientName: null, deliveryAddress: null },
+  ...unsent,
+  contact: contactOf(),
   lines: [line()],
   ...over,
 });
@@ -107,7 +138,13 @@ describe('textos de motivos y estados', () => {
   });
 
   it('las pestañas se traducen al grupo de la API', () => {
-    expect(GROUPS).toEqual({ esperando: 'awaiting', atencion: 'attention', pagados: 'paid', todos: 'all' });
+    expect(GROUPS).toEqual({
+      esperando: 'awaiting',
+      atencion: 'attention',
+      devolver: 'refund',
+      pagados: 'paid',
+      todos: 'all',
+    });
   });
 });
 
@@ -144,24 +181,16 @@ describe('abrir el chat', () => {
 
 describe('abrir el chat sin nombre de la clienta', () => {
   it('usa quien recibe si falta la clienta y saluda sin nombre si no hay ninguno', () => {
-    const phone = '+59171234567';
-
-    expect(
-      decodeURIComponent(
-        chatLink(order({ contact: { phone, name: null, recipientName: 'Lu', deliveryAddress: null } }))
-      )
-    ).toContain('Hola Lu,');
-    expect(
-      decodeURIComponent(
-        chatLink(order({ contact: { phone, name: null, recipientName: null, deliveryAddress: null } }))
-      )
-    ).toContain('text=Hola, te escribimos por tu pedido A-0012');
+    expect(decodeURIComponent(chatLink(order({ contact: contactOf({ name: null, recipientName: 'Lu' }) })))).toContain(
+      'Hola Lu,'
+    );
+    expect(decodeURIComponent(chatLink(order({ contact: contactOf({ name: null }) })))).toContain(
+      'text=Hola, te escribimos por tu pedido A-0012'
+    );
   });
 
   it('codifica un nombre con símbolos', () => {
-    const url = chatLink(
-      order({ contact: { phone: '+59171234567', name: 'Ana & Lu?', recipientName: null, deliveryAddress: null } })
-    );
+    const url = chatLink(order({ contact: contactOf({ name: 'Ana & Lu?' }) }));
 
     expect(url).toContain('Ana%20%26%20Lu%3F');
   });
@@ -185,12 +214,7 @@ describe('respuesta del detalle', () => {
   it('lleva el contacto del personal y el vencimiento de las líneas a la forma de la lista', () => {
     const normal = normalizeOrder(detail());
 
-    expect(normal.contact).toEqual({
-      phone: '+59171234567',
-      name: 'Ana',
-      recipientName: null,
-      deliveryAddress: null,
-    });
+    expect(normal.contact).toEqual(contactOf());
     expect(normal.expiresAt).toBe('2026-12-10T10:20:00Z');
   });
 
@@ -259,50 +283,96 @@ describe('textos de la entrega', () => {
 
     expect(deliveryStepText(paid(), now)).toBe('Pagado hace 2 h');
     expect(deliveryStepText(paid({ paidAt: '2026-12-15T14:30:00Z' }), now)).toBe('Pagado hace 30 min');
-    expect(deliveryStepText(paid({ deliveryStatus: 'PREPARED' }), now)).toBe('Preparado');
+    expect(deliveryStepText(paid({ deliveryStatus: 'PREPARED' }), now)).toBe('Listo');
+    expect(deliveryStepText(paid({ deliveryStatus: 'SENT' }), now)).toBe('En camino');
     const delivered = paid({ deliveryStatus: 'DELIVERED', deliveredAt: '2026-12-15T19:00:00Z' });
     expect(deliveryStepText(delivered, now)).toBe('Entregado el 15/12, 15:00');
   });
+
+  it('AO Each paid row shows how it is delivered — un cierre con devolución dice cuándo se cerró', () => {
+    const now = new Date('2026-12-15T21:00:00Z').getTime();
+    const closed = paid({ deliveryStatus: 'RETURNED', returnedAt: '2026-12-15T19:00:00Z' });
+
+    expect(deliveryStepText(closed, now)).toBe('Cerrado con devolución el 15/12, 15:00');
+    expect(deliveryStepText(paid({ deliveryStatus: 'RETURNED' }), now)).toBe('Cerrado con devolución');
+  });
 });
 
-describe('acción de la entrega', () => {
-  const paid = (over: Partial<Order> = {}): Order => order({ status: 'PAID', paidAt: '2026-12-15T13:00:00Z', ...over });
+describe('filtros de «Pagados»', () => {
+  it('AO The Paid tab is the dispatch list — los dos filtros se traducen al `delivery` de la API', () => {
+    expect(DELIVERY_FILTERS).toEqual({ 'por-entregar': 'open', entregados: 'closed' });
+  });
 
-  it('nextDeliveryAction da dirección, preparar, entregar o nulo', () => {
-    const home = paid({ deliveryMode: 'DELIVERY' });
-    const withAddress = { ...home.contact, deliveryAddress: 'Calle Sucre 123' };
-
-    expect(nextDeliveryAction(home)).toBe('address');
-    expect(nextDeliveryAction({ ...home, contact: withAddress })).toBe('prepare');
-    expect(nextDeliveryAction(paid())).toBe('prepare');
-    expect(nextDeliveryAction(paid({ deliveryStatus: 'PREPARED' }))).toBe('deliver');
-    expect(nextDeliveryAction(paid({ deliveryStatus: 'DELIVERED' }))).toBeNull();
-    expect(nextDeliveryAction(order())).toBeNull();
+  it('AO Old address — `preparar` y `preparados` abren «Por entregar»; uno desconocido, nada', () => {
+    expect(deliveryKeyOf('preparar')).toBe('por-entregar');
+    expect(deliveryKeyOf('preparados')).toBe('por-entregar');
+    expect(deliveryKeyOf('entregados')).toBe('entregados');
+    expect(deliveryKeyOf('por-entregar')).toBe('por-entregar');
+    expect(deliveryKeyOf('toString')).toBeNull();
+    expect(deliveryKeyOf(null)).toBeNull();
   });
 });
 
 describe('quien recibe y valores por defecto', () => {
   it('receiverName da quien recibe, si no la clienta, si no «la clienta»', () => {
-    const contact = (name: string | null, recipientName: string | null) => ({
-      phone: '+59171234567',
-      name,
-      recipientName,
-      deliveryAddress: null,
-    });
+    const contact = (name: string | null, recipientName: string | null) => contactOf({ name, recipientName });
 
     expect(receiverName(order({ contact: contact('Ana', 'Luis') }))).toBe('Luis');
     expect(receiverName(order({ contact: contact('Ana', null) }))).toBe('Ana');
     expect(receiverName(order({ contact: contact(null, null) }))).toBe('la clienta');
   });
+});
 
+describe('valores por defecto de la respuesta', () => {
   it('normalizeOrder llena el paso con PENDING y lo demás con nulo si faltan', () => {
     const raw = { ...order(), contact: { customerPhone: '+59171234567' } } as unknown as RawOrder;
     const bare = { ...raw } as Record<string, unknown>;
-    for (const key of ['paidAt', 'deliveryStatus', 'preparedAt', 'deliveredAt']) delete bare[key];
+    for (const key of Object.keys(bare)) if (!['id', 'status', 'contact', 'lines'].includes(key)) delete bare[key];
 
     const normal = normalizeOrder(bare as unknown as RawOrder);
 
     expect(normal).toMatchObject({ deliveryStatus: 'PENDING', paidAt: null, preparedAt: null, deliveredAt: null });
-    expect(normal.contact.deliveryAddress).toBeNull();
+    expect(normal).toMatchObject({ sentAt: null, returnedAt: null, pickupAt: null, problem: null, tracking: null });
+    expect([normal.returnedLines, normal.restock, normal.refunds]).toEqual([[], [], []]);
+    expect(normal.refundDue).toBeNull();
+    expect([normal.contact.deliveryAddress, normal.contact.city, normal.contact.recipientPhone]).toEqual([
+      null,
+      null,
+      null,
+    ]);
   });
+});
+
+describe('lo nuevo del detalle en la respuesta', () => {
+  it('normalizeOrder conserva lo nuevo que trae el detalle: cita, guía, problema y pares devueltos', () => {
+    const problem = { kind: 'PAIR_MISSING' as const, note: null, at: '2026-12-15T13:00:00Z' };
+    const raw = {
+      ...order({ pickupAt: '2026-12-19T19:00:00Z', tracking: 'TB-88123', problem }),
+    } as unknown as RawOrder;
+    const closed = { ...raw, returnedLines: [1], restock: [{ lineNo: 1, state: 'PENDING' }] } as unknown as RawOrder;
+
+    expect(normalizeOrder(raw)).toMatchObject({ pickupAt: '2026-12-19T19:00:00Z', tracking: 'TB-88123', problem });
+    expect(normalizeOrder(closed)).toMatchObject({ returnedLines: [1], restock: [{ lineNo: 1, state: 'PENDING' }] });
+  });
+});
+
+describe('devoluciones en la respuesta', () => {
+  it('normalizeOrder conserva las devoluciones, `outUnits` y lo que debe la fila', () => {
+    const refunds = [{ no: 1, kind: 'PAIRS', status: 'DUE', amountCents: 28000, lines: [] }];
+    const due = { cents: 28000, since: '2026-12-17T14:00:00Z' };
+    const lines = [line({ units: 2, outUnits: 1 })];
+    const raw = { ...order({ lines }), refunds, refundDue: due } as unknown as RawOrder;
+
+    const normal = normalizeOrder(raw);
+
+    expect(normal).toMatchObject({ refunds, refundDue: due });
+    expect(normal.lines[0]?.outUnits).toBe(1);
+  });
+});
+
+it('money: los miles van con punto y los centavos con coma, como en la tienda', () => {
+  expect(money(28000)).toBe('Bs 280,00');
+  expect(money(128000)).toBe('Bs 1.280,00');
+  expect(money(123456789)).toBe('Bs 1.234.567,89');
+  expect(money(5)).toBe('Bs 0,05');
 });

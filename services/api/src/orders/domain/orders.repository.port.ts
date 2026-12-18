@@ -1,5 +1,6 @@
 import type { Order } from './entities/order.entity.js';
 import type { CartCode } from './value-objects/cart-code.vo.js';
+import type { OrderLinkCode } from './value-objects/order-link-code.vo.js';
 
 // Lo que `create` comprueba bajo su candado, en este orden (D8): la clave de idempotencia, el tope de
 // pares por teléfono (nulo para el origen `STAFF`), el tope de pares de la cuenta (si el pedido es de una),
@@ -29,6 +30,8 @@ export interface OrdersRepository {
   findById(id: string): Promise<Order | null>;
   // Por la reserva vigente de una línea (`order_lines.reservation_id` es único).
   findIdByReservationId(reservationId: string): Promise<string | null>;
+  // Por el código de enlace (único); null si ningún pedido lo tiene.
+  findIdByLinkCode(code: OrderLinkCode): Promise<string | null>;
   // Ids de pedidos RESERVING, RESERVED o CONFIRMING mayores que `afterId`, por id ascendente.
   findForReconciliation(afterId: string | null, limit: number): Promise<string[]>;
 }

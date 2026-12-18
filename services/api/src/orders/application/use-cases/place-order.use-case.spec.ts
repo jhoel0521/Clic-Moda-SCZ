@@ -188,7 +188,7 @@ const MOVES: Partial<Record<OrderStatus, Move>> = {
   RESERVED: (o, r, now) => o.reconcile([snap(r, 1, 'ACTIVE')], now, now, 120),
   PAID: (o, r, now) => o.reconcile([snap(r, 1, 'SOLD')], now, now, 120),
   EXPIRED: (o, r, now) => o.reconcile([snap(r, 1, 'EXPIRED')], now, now, 120),
-  CANCELLED: (o, _r, now) => o.cancel([], now),
+  CANCELLED: (o, _r, now) => o.cancel([], STAFF_ID, now),
 };
 
 // Deja un pedido STAFF de `units` pares de la clienta en el estado dado.

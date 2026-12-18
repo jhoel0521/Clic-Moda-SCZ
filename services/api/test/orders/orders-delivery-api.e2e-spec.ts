@@ -89,6 +89,72 @@ async function deliveredAtTheSameTime(): Promise<void> {
   expect(both.map((res) => res.body.deliveredBy)).toEqual([row.delivered_by, row.delivered_by]);
 }
 
+async function homeThroughTheRoad(): Promise<void> {
+  const id = await seed({ deliveryMode: 'DELIVERY', deliveryAddress: ADDRESS });
+  const despacho = await idOf(tokens.despacho);
+  const times: Date[] = [];
+
+  for (const step of ['prepared', 'sent', 'delivered']) {
+    clock.advance(3_600_000);
+    times.push(clock.now());
+    await post(`/orders/${id}/${step}`, tokens.despacho).expect(200);
+  }
+
+  const res = await call(app, 'get', `/orders/${id}`, tokens.despacho).expect(200);
+  expect(res.body).toMatchObject({ status: 'PAID', deliveryStatus: 'DELIVERED' });
+  expect(res.body).toMatchObject({ sentBy: despacho, deliveredBy: despacho });
+  expect([res.body.preparedAt, res.body.sentAt, res.body.deliveredAt]).toEqual(
+    times.map((time) => time.toISOString())
+  );
+}
+
+async function pickupNeverLeaves(): Promise<void> {
+  const ready = await seed({ deliveryStatus: 'PREPARED' });
+  const ids = [ready, await seed({ deliveryStatus: 'DELIVERED' })];
+  const before = await Promise.all(ids.map(rowOf));
+
+  for (const id of ids) {
+    const res = await post(`/orders/${id}/sent`, tokens.despacho).expect(409);
+    expect(res.body).toMatchObject({ statusCode: 409, error: 'ORDER_TRANSITION_CONFLICT' });
+  }
+
+  expect(await Promise.all(ids.map(rowOf))).toEqual(before);
+}
+
+async function preparedAfterDelivered(): Promise<void> {
+  const id = await seed({ deliveryStatus: 'DELIVERED' });
+  const kept = ['delivery_status', 'prepared_at', 'prepared_by', 'delivered_at', 'delivered_by'];
+  const before = await rowOf(id);
+
+  const res = await post(`/orders/${id}/prepared`, tokens.atencion).expect(200);
+
+  expect(res.body.deliveryStatus).toBe('DELIVERED');
+  const after = await rowOf(id);
+  for (const column of kept) expect(after[column]).toEqual(before[column]);
+}
+
+async function sentTwiceInARow(): Promise<void> {
+  const ready = { deliveryMode: 'DELIVERY' as const, deliveryAddress: ADDRESS };
+  const id = await seed({ ...ready, deliveryStatus: 'PREPARED' });
+
+  const first = await post(`/orders/${id}/sent`, tokens.despacho).expect(200);
+  const second = await post(`/orders/${id}/sent`, tokens.atencion).expect(200);
+
+  expect(first.body).toMatchObject({ deliveryStatus: 'SENT', sentBy: await idOf(tokens.despacho) });
+  expect(typeof first.body.sentAt).toBe('string');
+  expect(second.body).toMatchObject({ sentBy: first.body.sentBy, sentAt: first.body.sentAt });
+}
+
+describe('«salió» y el recorrido a domicilio', () => {
+  it('DL «Home delivery goes through the road»: preparado, salió y entregado', homeThroughTheRoad);
+  it(
+    'DL «Pickup never leaves»: «salió» sobre un recojo listo y uno entregado da 409',
+    pickupNeverLeaves
+  );
+  it('DL «Prepared after delivered»: 200 y los pasos no cambian', preparedAfterDelivered);
+  it('DL «Handed to Yango»: salió con su hora y persona, y repetirlo da 200', sentTwiceInARow);
+});
+
 describe('pasos de entrega de un pedido pagado', () => {
   it('DL «Prepared then delivered»: Despacho, con las horas del reloj', preparedThenDelivered);
   it('DL «Prepared twice»: dos personas, 200 y queda la primera', preparedTwice);
@@ -120,19 +186,25 @@ async function addressThenPrepared(): Promise<void> {
 }
 
 async function skippingAStep(): Promise<void> {
-  const id = await seed();
+  const pending = await seed();
+  const home = await seed({
+    ...{ deliveryMode: 'DELIVERY', deliveryAddress: ADDRESS, deliveryStatus: 'PREPARED' },
+  });
 
-  const res = await post(`/orders/${id}/delivered`, tokens.despacho).expect(409);
+  for (const id of [pending, home]) {
+    const res = await post(`/orders/${id}/delivered`, tokens.despacho).expect(409);
+    expect(res.body).toMatchObject({ statusCode: 409, error: 'ORDER_TRANSITION_CONFLICT' });
+  }
 
-  expect(res.body).toMatchObject({ statusCode: 409, error: 'ORDER_TRANSITION_CONFLICT' });
-  expect((await rowOf(id)).delivery_status).toBe('PENDING');
+  expect((await rowOf(pending)).delivery_status).toBe('PENDING');
+  expect((await rowOf(home)).delivery_status).toBe('PREPARED');
 }
 
 async function unpaidOrder(): Promise<void> {
   const id = await seed({ status: 'CONFIRMING' });
   const before = await rowOf(id);
 
-  for (const path of ['prepared', 'delivered']) {
+  for (const path of ['prepared', 'sent', 'delivered']) {
     const res = await post(`/orders/${id}/${path}`, tokens.atencion).expect(409);
     expect(res.body.error).toBe('ORDER_TRANSITION_CONFLICT');
   }
@@ -142,7 +214,10 @@ async function unpaidOrder(): Promise<void> {
 describe('rechazos de los pasos', () => {
   it('DL «Home delivery without address»: 409 DELIVERY_ADDRESS_MISSING', missingAddress);
   it('DL «Address of a home delivery»: se limpia y después se prepara', addressThenPrepared);
-  it('DL «Skipping a step»: «entregado» sobre uno por preparar da 409', skippingAStep);
+  it(
+    'DL «Skipping a step»: «entregado» sobre uno por preparar y sobre un domicilio listo, 409',
+    skippingAStep
+  );
   it('DL «Unpaid order»: un pedido CONFIRMING da 409 y nada cambia', unpaidOrder);
 });
 

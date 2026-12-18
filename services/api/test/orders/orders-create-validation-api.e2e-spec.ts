@@ -69,6 +69,7 @@ const FIELD_CASES: FieldCase[] = [
   ],
   ['una línea de 0 unidades', (v) => body(v, { lines: [unit(v, 0)] }), ['lines[0].units']],
   ['modalidad MOTO', (v) => body(v, { deliveryMode: 'MOTO' }), ['deliveryMode']],
+  ['modalidad TERMINAL', (v) => body(v, { deliveryMode: 'TERMINAL' }), ['deliveryMode']],
 ];
 
 async function fieldError(_name: string, build: FieldCase[1], fields: string[]): Promise<void> {
@@ -114,7 +115,10 @@ async function repeatedVariant(): Promise<void> {
 }
 
 describe('POST /orders: forma y errores por campo', () => {
-  it.each(FIELD_CASES)('OL «Field errors»: %s', fieldError);
+  it.each(FIELD_CASES)(
+    'OL «Field errors» y OD «New orders ask only for home delivery or pickup»: %s',
+    fieldError
+  );
   it('OL «Body with the wrong shape»: 400 y nada creado', wrongShape);
   it('OL «Missing key»: 422 en idempotencyKey', missingKey);
   it('OL «Invalid key format»: 422 en idempotencyKey', invalidKey);
@@ -199,7 +203,7 @@ async function orderFromLines(): Promise<void> {
   expect(res.body.lines[0]).toMatchObject({ units: 2, priceCents: 35000, status: 'REQUESTED' });
   expect(res.body.contact).toEqual({
     ...{ customerPhone: '+59170000011', customerName: 'Ana', recipientName: null },
-    deliveryAddress: null,
+    ...{ recipientPhone: null, deliveryAddress: null, city: null },
   });
   const rows = await db().query('SELECT id FROM customers WHERE phone = $1', ['+59170000011']);
   expect(rows.map((row: { id: string }) => row.id)).toEqual([res.body.customerId]);

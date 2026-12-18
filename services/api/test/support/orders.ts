@@ -52,7 +52,7 @@ export async function bringOrderTo(
   status: ReachableStatus
 ): Promise<void> {
   if (status === 'CANCELLED') {
-    await app.get(CancelOrderUseCase).execute({ orderId });
+    await app.get(CancelOrderUseCase).execute({ orderId, by: randomUUID() });
     return;
   }
   await drainAll(app);
