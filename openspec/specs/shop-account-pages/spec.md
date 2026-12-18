@@ -94,15 +94,23 @@ Las páginas de entrar, crear, perfil, Google y la lista SHALL aceptar `volver` 
 - **THEN** al entrar termina en `/cuenta`
 
 ### Requirement: Finishing sign-in keeps what she had
-Al entrar con contraseña, al crear la cuenta o al volver de Google, la tienda SHALL, en este orden: guardar la sesión en su cookie, juntar el carrito, reclamar el pedido de `ultimo_pedido` y redirigir a `volver`, o a `/cuenta/perfil?volver=<volver>` si el perfil está incompleto. Un paso que falla MUST NOT impedir los siguientes ni la entrada.
+Al entrar con contraseña, al crear la cuenta o al volver de Google, la tienda SHALL, en este orden: guardar la sesión en su cookie, juntar el carrito, reclamar todos los pedidos de `ultimo_pedido` y redirigir a `volver`, o a `/cuenta/perfil?volver=<volver>` si el perfil está incompleto. Un paso que falla MUST NOT impedir los siguientes ni la entrada.
 
 #### Scenario: Order made before creating the account
 - **WHEN** la clienta hizo un pedido sin cuenta y crea su cuenta en ese navegador
-- **THEN** la API recibe el reclamo con el id de `ultimo_pedido` y el pedido aparece en `/cuenta/pedidos`
+- **THEN** la API recibe el reclamo de ese pedido y el pedido aparece en `/cuenta/pedidos`
 
 #### Scenario: Claim fails
-- **WHEN** la API responde 404 al reclamar `ultimo_pedido`
-- **THEN** la clienta entra igual y llega a su destino
+- **WHEN** la API responde 404 al reclamar uno de los pedidos de `ultimo_pedido`
+- **THEN** los demás se reclaman, la clienta entra igual y llega a su destino
+
+#### Scenario: Two orders made before creating the account
+- **WHEN** la clienta hizo dos pedidos sin cuenta en el mismo navegador y después crea su cuenta ahí
+- **THEN** los dos aparecen en `/cuenta/pedidos`
+
+#### Scenario: Orders made before signing in to an existing account
+- **WHEN** la clienta, sin sesión, hace dos pedidos y después entra en ese navegador a una cuenta que ya tenía
+- **THEN** los dos aparecen en `/cuenta/pedidos`
 
 ### Requirement: Google sign-in goes through the shop
 «Entrar con Google» SHALL ser un formulario `POST` a `/cuenta/google`, que pide la dirección a la API y redirige con 303. El regreso SHALL llegar a `/cuenta/google/regreso`, que termina la entrada en la API. Si la clienta cancela o algo falla, MUST volver a `/cuenta/entrar` con un aviso y borrar las cookies de la entrada con Google. Con un correo sin verificar, el aviso MUST pedir entrar con correo y contraseña.
@@ -154,11 +162,11 @@ Al entrar con contraseña, al crear la cuenta o al volver de Google, la tienda S
 - **THEN** lee junto al campo que cambiarlo quita la validación
 
 ### Requirement: My orders lists her orders with their links
-`/cuenta/pedidos` SHALL listar los pedidos de la cuenta con código, fecha, estado en palabras y total, cada uno enlazado a `/pedido/<id>`, 20 por página con `?pagina=`. El estado de un pedido pagado MUST nombrar su paso de entrega, con los textos de la página del pedido. Sin pedidos MUST decirlo y enlazar al catálogo.
+`/cuenta/pedidos` SHALL listar los pedidos de la cuenta con código, fecha, estado en palabras y total, cada uno enlazado a `/pedido/<código de enlace>`, 20 por página con `?pagina=`. El estado de un pedido pagado MUST nombrar su paso de entrega, con los textos de la página del pedido. Sin pedidos MUST decirlo y enlazar al catálogo.
 
 #### Scenario: Order in the list
 - **WHEN** la cuenta tiene el pedido `A-0012` apartado
-- **THEN** `/cuenta/pedidos` lo muestra con «Apartado» y enlaza a su `/pedido/<id>`
+- **THEN** `/cuenta/pedidos` lo muestra con «Apartado» y enlaza a su `/pedido/<código de enlace>`
 
 #### Scenario: Delivered order in the list
 - **WHEN** la cuenta tiene el pedido `A-0013` pagado y entregado
@@ -214,11 +222,11 @@ Toda página `/cuenta/*` SHALL responder con `Cache-Control: private, no-store` 
 - **THEN** la respuesta trae `Cache-Control: private, no-store` y `noindex`
 
 ### Requirement: The shop forwards the session with its own cookie
-La tienda SHALL guardar la sesión de la API en una cookie propia `httpOnly`, `sameSite=lax`, ruta `/` y `secure` en `https`, con la duración que da la API, y copiar cada cookie de sesión que reciba en cualquier llamada de cuenta. El navegador MUST NOT hablar con la API. Las rutas que exigen sesión MUST llamarse solo si el navegador trae la cookie.
+La tienda SHALL guardar la sesión de la API en una cookie propia `httpOnly`, `sameSite=lax`, ruta `/` y `secure` en `https`, con 400 días de duración, el máximo que aceptan los navegadores, y copiar cada cookie de sesión que reciba en cualquier llamada de cuenta. El navegador MUST NOT hablar con la API. Las rutas que exigen sesión MUST llamarse solo si el navegador trae la cookie.
 
 #### Scenario: Cookie attributes behind the proxy
 - **WHEN** la clienta entra en el sitio `https` detrás del proxy
-- **THEN** la cookie de sesión de la tienda es `HttpOnly`, `SameSite=Lax`, `Secure`, `Path=/` y dura 30 días
+- **THEN** la cookie de sesión de la tienda es `HttpOnly`, `SameSite=Lax`, `Secure`, `Path=/` y dura 400 días
 
 #### Scenario: Catalog without a cookie
 - **WHEN** una visita sin cookie de sesión abre el catálogo y el detalle
@@ -265,12 +273,78 @@ Las páginas de cuenta SHALL funcionar sin JavaScript (formularios y redirecció
 - **THEN** no hay desplazamiento horizontal y ningún control mide menos de 44 px
 
 ### Requirement: The privacy policy is public and linked
-La tienda SHALL publicar `/privacidad` con qué guarda (correo, nombre, WhatsApp, lo que entrega Google, pedidos, dirección de entrega, carrito, lista y los chats con la tienda), para qué, quién lo ve (el equipo), que no se vende ni se comparte, cómo pedir el borrado (por WhatsApp; la cuenta se borra en 7 días), qué queda (los pedidos pagados, sin la cuenta) y que lo no pagado y los chats de quien no compró se borran por plazo. El pie de toda página MUST enlazar a ella.
+La tienda SHALL publicar `/privacidad` con qué guarda (correo, nombre, WhatsApp, lo de Google, pedidos, dirección, carrito, lista y chats con la tienda), para qué, quién lo ve (el equipo), que no se vende ni se comparte, salvo con quien lleva el paquete, cómo pedir el borrado (por WhatsApp; la cuenta se borra en 7 días), qué queda (los pedidos pagados, sin la cuenta) y que lo no pagado y los chats de quien no compró se borran por plazo. El pie de toda página MUST enlazar a ella.
 
 #### Scenario: Privacy page content
 - **WHEN** una visita abre `/privacidad`
-- **THEN** lee qué se guarda, también la dirección de entrega y los chats con la tienda, para qué, quién lo ve, que no se vende ni se comparte, cómo pedir el borrado en 7 días, que los pedidos pagados quedan sin la cuenta y que los pedidos que nunca se pagaron y los chats de quien no compró se borran por plazo
+- **THEN** lee qué se guarda, también la dirección de entrega y los chats con la tienda, para qué, quién lo ve, que no se vende, que solo se comparte con quien lleva el paquete, cómo pedir el borrado en 7 días, que los pedidos pagados quedan sin la cuenta, con el nombre, el WhatsApp y los datos de entrega, y que los pedidos que nunca se pagaron y los chats de quien no compró se borran por plazo
 
 #### Scenario: Footer link
 - **WHEN** una visita mira el pie de cualquier página
 - **THEN** encuentra un enlace «Privacidad» a `/privacidad`
+
+### Requirement: The privacy page names the orders kept in the browser
+`/privacidad` SHALL decir que la tienda recuerda en el navegador cada pedido hecho ahí durante 30 días, hasta 20; que los suma a la cuenta con la que se entre en ese navegador; que «Cerrar sesión» los olvida; y que quien tiene el enlace de un pedido puede ver qué se pidió y en qué estado está, sin nombre, teléfono ni dirección.
+
+#### Scenario: Orders in the browser
+- **WHEN** una visita abre `/privacidad`
+- **THEN** lee que cada pedido se recuerda 30 días en ese navegador, que entra a la cuenta que se abra ahí, cómo olvidarlo y qué ve quien tiene el enlace
+
+### Requirement: Using the shop renews the session cookie
+Con la cookie de sesión presente, cada visita a `/cuenta/*`, `/carrito`, `/pedido/*` y `/p/<slug>` SHALL renovar sus 400 días. Cuándo vence la sesión lo decide la API. Una respuesta que borra o cambia la cookie MUST NOT renovar la anterior. El catálogo y la portada MUST NOT renovarla, porque su respuesta no varía según la sesión.
+
+#### Scenario: Cookie renewed by a visit
+- **WHEN** la clienta con sesión abre `/cuenta/pedidos` 5 meses después de entrar
+- **THEN** ve sus pedidos y su cookie vuelve a durar 400 días
+
+#### Scenario: Cookie removed by the same visit
+- **WHEN** la clienta cierra sesión, o la API responde 401 al abrir `/cuenta`
+- **THEN** la respuesta borra la cookie y no la renueva
+
+#### Scenario: Cookie replaced by the same visit
+- **WHEN** la clienta cambia su contraseña en «Mis datos» y la API abre una sesión nueva
+- **THEN** la respuesta trae una sola cookie de sesión, la nueva
+
+#### Scenario: Catalog with a session
+- **WHEN** la clienta con sesión abre `/catalogo`
+- **THEN** la respuesta no trae ninguna cookie de sesión
+
+### Requirement: My data can sign out every device
+`/cuenta/datos` SHALL ofrecer «Cerrar sesión en todos mis dispositivos», también a quien entra con Google. Si la API lo confirma, la tienda MUST borrar las mismas cookies que «Cerrar sesión» y decir en la entrada «Cerraste la sesión en todos tus dispositivos.» Si la API falla, MUST conservarlas y decir «No pudimos cerrar tus sesiones. Intenta de nuevo.» Si la sesión ya estaba cerrada, MUST decir que hay que entrar y volver a pedirlo.
+
+#### Scenario: Signed out of two phones
+- **WHEN** la clienta con sesión en dos teléfonos toca «Cerrar sesión en todos mis dispositivos» en uno
+- **THEN** llega a `/cuenta/entrar` con la confirmación y, en el otro, `/cuenta` la lleva a entrar
+
+#### Scenario: API down while signing out everywhere
+- **WHEN** toca ese botón y la API no responde
+- **THEN** vuelve a `/cuenta/datos` con ese mensaje y su sesión sigue abierta
+
+#### Scenario: Session already ended while signing out everywhere
+- **WHEN** toca ese botón y su sesión ya se había cerrado desde otro teléfono
+- **THEN** llega a `/cuenta/entrar` con «Tu sesión ya estaba cerrada. Para cerrar las demás, entra y vuelve a pedirlo.» y, al entrar, vuelve a `/cuenta/datos`
+
+#### Scenario: Cross-site sign-out everywhere
+- **WHEN** otro sitio envía ese formulario con `Sec-Fetch-Site: cross-site`
+- **THEN** recibe 403 y ninguna sesión se cierra
+
+### Requirement: The privacy page says the session stays open
+`/privacidad` SHALL decir que la sesión queda abierta en ese navegador hasta que la clienta la cierre o pase un año sin uso, que en un teléfono prestado debe tocar «Cerrar sesión», dónde cerrarla en todos sus dispositivos y que eso no borra el carrito ni los pedidos que recuerdan los demás navegadores. El plazo para borrar una cuenta MUST contarse ahí desde que se dejó de usar.
+
+#### Scenario: Reading about the session
+- **WHEN** una visita abre `/privacidad`
+- **THEN** lee cuánto queda abierta la sesión, qué hacer en un teléfono prestado, cómo cerrarla en todos sus dispositivos y qué queda en los demás navegadores
+
+### Requirement: The privacy page names the shipping data
+`/privacidad` SHALL decir que, para entregar un pedido, la tienda guarda la dirección o la ciudad, el nombre y el teléfono de quien recibe, la cita del recojo y notas del equipo, y que a quien lleva el paquete se le da solo el nombre, el teléfono y la dirección o la ciudad.
+
+#### Scenario: Shipping data in the privacy page
+- **WHEN** una visita abre `/privacidad`
+- **THEN** lee esos datos, cuáles recibe quien lleva el paquete y que quedan con el pedido pagado
+
+### Requirement: The privacy page names the refund data
+`/privacidad` SHALL decir, en «Qué guardamos», que si la tienda devuelve dinero guarda cuánto, cuándo, por qué medio y una nota del equipo, y que ese registro queda con el pedido. MUST decir también que una cuenta sin uso no se borra mientras haya dinero por devolver, y que el enlace del pedido muestra cuánto se le devolvió y cuándo.
+
+#### Scenario: Refund data in the privacy page
+- **WHEN** una visita abre `/privacidad`
+- **THEN** lee en «Qué guardamos» qué se guarda de una devolución; en el plazo de la cuenta, que una cuenta con dinero por devolver no se borra; y donde dice qué ve quien tiene el enlace, que muestra cuánto se devolvió y cuándo

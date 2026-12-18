@@ -428,7 +428,7 @@ Al terminar de congelar, la confirmación MUST decidir en este orden: si el pedi
 - **THEN** la confirmación devuelve el pedido `CONFIRMING` o `PAID`, no empieza un intento nuevo y no se publica otro `order.placed`
 
 ### Requirement: Confirming the payment in other states
-Tras conciliar, confirmar el pago de un pedido `CONFIRMING` MUST esperar como la primera vez y devolverlo; uno `PAID`, devolverlo enseguida. En uno `CANCELLED` o `REJECTED` MUST anotar el pago, guardar `PAYMENT_ON_CLOSED_ORDER`, publicar `order.attention_required` y responder 409 `ORDER_TRANSITION_CONFLICT`, sin cambiar el estado. En uno `RESERVING` MUST anotar el pago sin cambiar el estado. En uno `EXPIRED` MUST anotar el pago y empezar un pago tardío.
+Tras conciliar, confirmar el pago de un pedido `CONFIRMING` MUST esperar como la primera vez y devolverlo; uno `PAID`, devolverlo enseguida. En uno `CANCELLED` o `REJECTED` MUST anotar el pago y responder 409 `ORDER_TRANSITION_CONFLICT` sin cambiar el estado; sin una `UNUSED` `DUE` o `DONE`, MUST además guardar `PAYMENT_ON_CLOSED_ORDER` y publicar `order.attention_required`. En uno `RESERVING` MUST anotar el pago sin cambiar el estado. En uno `EXPIRED`, anotarlo y empezar un pago tardío.
 
 #### Scenario: Confirm a confirming order
 - **WHEN** se confirma otra vez un pedido que está `CONFIRMING` y su venta se aplica durante la espera
@@ -449,6 +449,10 @@ Tras conciliar, confirmar el pago de un pedido `CONFIRMING` MUST esperar como la
 #### Scenario: Reserved order with an expired line is reconciled before paying late
 - **WHEN** Atención confirma el pago de un pedido `RESERVED` sin pago anotado cuya reserva ya está `EXPIRED` y cuyo aviso `reservation.expired` se perdió (la entrega queda en «necesita revisión» porque un suscriptor de prueba que reemplaza al de pedidos falla en sus 5 intentos, con un reloj inyectado que salta las esperas), y el par sigue libre
 - **THEN** el pedido no publica `EXPIRED_WITH_PAYMENT`: pasa a `EXPIRED` con `TTL`, anota el pago y empieza el intento 2, y termina `RESERVED` con `PAYMENT_TO_CONFIRM`
+
+#### Scenario: Confirm a closed order whose refund is registered
+- **WHEN** Atención confirma el pago de un pedido `CANCELLED` cuya devolución `UNUSED` está `DONE`
+- **THEN** recibe 409 `ORDER_TRANSITION_CONFLICT`, el pedido sigue sin motivo de atención y no se publica `order.attention_required`
 
 ### Requirement: A failed reservation read leaves the action undone
 Si al confirmar el pago o al cancelar falla la lectura de las reservas del pedido, la acción MUST responder un error sin cambiar nada: no anota el pago, no cambia el estado ni publica eventos. La persona repite la acción.
@@ -615,7 +619,7 @@ Cuando un pedido necesita a una persona, el sistema SHALL guardar el motivo y pu
 - **THEN** el pedido queda `EXPIRED` con `STOCK_PROCESSING_FAILED` y conserva su pago anotado
 
 ### Requirement: Attention and expire reasons are cleared
-El motivo de atención MUST limpiarse al confirmar, al empezar un intento nuevo, al llegar a `PAID` o al cancelar sin pago anotado; cancelar con pago anotado lo cambia a `CANCELLED_WITH_PAYMENT`. El motivo de vencimiento MUST limpiarse al empezar un pago tardío y al llegar a `PAID`, y MUST conservarse al cancelar.
+El motivo de atención MUST limpiarse al confirmar, al empezar un intento nuevo, al llegar a `PAID` o al cancelar sin pago anotado; cancelar con pago anotado lo cambia a `CANCELLED_WITH_PAYMENT`. Ese motivo y `PAYMENT_ON_CLOSED_ORDER` MUST limpiarse al registrar o quitar la devolución `UNUSED` del pedido, y volver si se corrige. El motivo de vencimiento MUST limpiarse al empezar un pago tardío y al llegar a `PAID`, y MUST conservarse al cancelar.
 
 #### Scenario: Reason cleared by a new attempt
 - **WHEN** Atención confirma el pago tardío de un pedido `EXPIRED` con `SALE_NOT_APPLIED` (sembrado en la base, como quedaban antes de este cambio) y el `RESERVE` nuevo sigue en la cola detenida
@@ -636,6 +640,18 @@ El motivo de atención MUST limpiarse al confirmar, al empezar un intento nuevo,
 #### Scenario: Expire reason cleared when paid
 - **WHEN** en una prueba de dominio, un pedido `EXPIRED` con `expireReason` `SALE_NOT_APPLIED` llega a `PAID` porque todas sus líneas quedan `SOLD`
 - **THEN** el pedido queda `PAID` sin `expireReason` y sin motivo de atención
+
+#### Scenario: Case closed by its refund
+- **WHEN** Atención registra la devolución de un pedido `CANCELLED` con `CANCELLED_WITH_PAYMENT`
+- **THEN** el pedido queda sin motivo de atención; si corrige el registro, el motivo vuelve, sin publicar otro `order.attention_required`
+
+#### Scenario: Another case stays open
+- **WHEN** un pedido `CANCELLED` con una devolución `UNUSED` tiene el motivo `SALE_AFTER_CLOSE` y la devolución se registra
+- **THEN** el motivo `SALE_AFTER_CLOSE` sigue
+
+#### Scenario: Another refund leaves the case open
+- **WHEN** un pedido `CANCELLED` tiene la `UNUSED` `VOID`, el motivo `PAYMENT_ON_CLOSED_ORDER` y una `EXTRA` `DUE`, y la `EXTRA` se registra
+- **THEN** el motivo `PAYMENT_ON_CLOSED_ORDER` sigue
 
 ### Requirement: Order events carry no personal data
 Cada evento del pedido SHALL llevar `orderId`, `number`, `customerId`, `attempt` y el estado resultante, y MUST NOT llevar teléfono ni nombres. `order.expired` y `order.attention_required` MUST llevar su motivo.
@@ -735,7 +751,7 @@ Con stock y con la cola y el despachador encendidos, 20 pedidos creados seguidos
 - **THEN** los 20 responden 201 y la 19.ª de las 20 duraciones, ordenadas de menor a mayor, es de 2000 ms o menos; si no, la prueba falla (es una prueba de tiempo real)
 
 ### Requirement: Order routes are restricted by role
-Crear, confirmar el pago y cancelar un pedido SHALL estar permitidos a Atención y Gerente. Consultar y listar pedidos, marcar «preparado» o «entregado» y cambiar la entrega SHALL estar permitidos a los tres roles, y a Despacho solo sobre pedidos `PAID`, con el contacto para coordinar la entrega. Sin sesión MUST responder 401; con otro rol, 403. Un id inexistente, o un pedido no `PAID` pedido por Despacho, MUST responder 404 `ORDER_NOT_FOUND`.
+Crear, confirmar el pago, cancelar y cerrar con devolución un pedido, y toda acción sobre una devolución, SHALL estar permitidos a Atención y Gerente. Consultar y listar pedidos, leer el historial y toda acción de la entrega SHALL estar permitidos a los tres roles, y a Despacho solo sobre pedidos `PAID`, con el contacto para coordinar la entrega. Sin sesión MUST responder 401; con otro rol, 403. Un id inexistente, o un pedido no `PAID` pedido por Despacho, MUST responder 404 `ORDER_NOT_FOUND`.
 
 #### Scenario: Roles per route
 - **WHEN** se llama a cada ruta de pedidos sin sesión y con la sesión de Despacho
@@ -746,8 +762,11 @@ Crear, confirmar el pago y cancelar un pedido SHALL estar permitidos a Atención
   - `GET /orders/:id` de un pedido `RESERVED`: 401 sin sesión; 404 `ORDER_NOT_FOUND` con Despacho.
   - `POST /orders/:id/confirm-payment`: 401 sin sesión; 403 con Despacho.
   - `POST /orders/:id/cancel`: 401 sin sesión; 403 con Despacho.
-  - `POST /orders/:id/prepared`, `POST /orders/:id/delivered` y `PUT /orders/:id/delivery` de un pedido `PAID`: 401 sin sesión; 200 con Despacho.
-  - Las mismas tres rutas de un pedido `RESERVED`: 401 sin sesión; 404 `ORDER_NOT_FOUND` con Despacho.
+  - `POST /orders/:id/return`: 401 sin sesión; 403 con Despacho.
+  - `POST /orders/:id/refunds`, y `POST /orders/:id/refunds/:no/` con `done`, `reopen` y `void`: 401 sin sesión; 403 con Despacho.
+  - `GET /orders/dispatch`: 401 sin sesión; 200 con Despacho.
+  - `GET /orders/:id/history`, `PUT /orders/:id/delivery`, `PUT /orders/:id/note`, `PUT /orders/:id/tracking` y `POST /orders/:id/` con `prepared`, `sent`, `delivered`, `step-back`, `problem` y `problem/solved`, cada una de un pedido `PAID` en un paso que la admite: 401 sin sesión; 200 con Despacho.
+  - Las mismas diez rutas de un pedido `RESERVED`: 401 sin sesión; 404 `ORDER_NOT_FOUND` con Despacho.
 
 #### Scenario: Dispatch reads a paid order
 - **WHEN** Despacho consulta un pedido `PAID` por su id
@@ -758,12 +777,12 @@ Crear, confirmar el pago y cancelar un pedido SHALL estar permitidos a Atención
 - **THEN** recibe 404 `ORDER_NOT_FOUND`, igual que con un id inexistente
 
 #### Scenario: Unknown order id
-- **WHEN** Atención consulta, confirma el pago, cancela, marca «preparado», marca «entregado» y cambia la entrega de un id de pedido que no existe
-- **THEN** las seis peticiones reciben 404 `ORDER_NOT_FOUND`
+- **WHEN** Atención llama, con un id de pedido que no existe, a la consulta, al historial y a cada ruta que cambia un pedido
+- **THEN** todas reciben 404 `ORDER_NOT_FOUND`
 
 #### Scenario: Order id that is not a uuid
-- **WHEN** Atención consulta, confirma el pago, cancela, marca «preparado», marca «entregado» y cambia la entrega con un id que no tiene forma de uuid (por ejemplo, `abc`)
-- **THEN** las seis peticiones reciben 404 `ORDER_NOT_FOUND`, sin leer reservas ni cambiar nada
+- **WHEN** Atención llama a las mismas rutas con un id que no tiene forma de uuid (por ejemplo, `abc`)
+- **THEN** todas reciben 404 `ORDER_NOT_FOUND`, sin leer reservas ni cambiar nada
 
 #### Scenario: Staff can act on a web order
 - **WHEN** Atención confirma el pago de un pedido `WEB` `RESERVED`
@@ -803,7 +822,7 @@ Cada puerto nuevo, ampliado o movido por este change SHALL tener una prueba de c
 - **THEN** cada uno de esos 11 puertos tiene su suite, las dos variantes pasan y `pnpm check:full` termina sin errores
 
 ### Requirement: Staff order responses carry the code and described lines
-Las respuestas del personal de un pedido (crear, consultar, confirmar el pago y cancelar) SHALL llevar además `code` y, en cada línea, `productName`, `slug`, `size`, `color` y `photo` (el id y la revisión de la foto principal publicada, o null). Esa descripción MUST NOT traer datos de la clienta.
+Las respuestas del personal de un pedido (crear, consultar, confirmar el pago y cancelar) SHALL llevar además `code` y, en cada línea, `productName`, `slug`, `size`, `color` y `photo` (el id y la revisión de la foto publicada del color pedido, o null). Esa descripción MUST NOT traer datos de la clienta.
 
 #### Scenario: Read a described order
 - **WHEN** Atención consulta por `GET /orders/:id` el pedido 12, de 1 par de «Sandalia Mia», talla 37, beige

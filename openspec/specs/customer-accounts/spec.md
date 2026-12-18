@@ -134,20 +134,32 @@ Con sesión, una cuenta con contraseña SHALL poder cambiarla dando la actual, y
 - **WHEN** una cuenta creada con Google intenta cambiar la contraseña
 - **THEN** recibe 422 en `currentPassword` con «Tu cuenta entra con Google y no tiene contraseña»
 
-### Requirement: Customer sessions last 30 days and end on sign-out
-La sesión SHALL viajar solo en una cookie que el navegador no lee desde JavaScript y vencer 30 días después de abrirse, se use o no. Al cerrar sesión MUST dejar de valer de inmediato. Una cookie ausente, vencida o desconocida MUST tratarse como sin sesión: una ruta de sesión opcional sigue sin cuenta y una que exige sesión responde 401.
+### Requirement: Customer sessions last until sign-out or a year without use
+La sesión SHALL viajar solo en una cookie que el navegador no lee desde JavaScript y seguir abierta mientras se use; MUST vencer a los 365 días sin uso: puede hacerlo hasta 1 hora antes, nunca después. Al cerrar sesión MUST dejar de valer de inmediato. Una cookie ausente, vencida o desconocida MUST tratarse como sin sesión: una ruta de sesión opcional sigue sin cuenta y una que exige sesión responde 401.
 
 #### Scenario: Sign out
 - **WHEN** la clienta cierra sesión
 - **THEN** su cookie deja de valer de inmediato, aunque alguien la haya copiado
 
+#### Scenario: Used for years
+- **WHEN** la clienta usa su cuenta una vez cada 300 días durante 3 años
+- **THEN** su sesión sigue abierta y nunca se le pide la contraseña
+
 #### Scenario: Expired session
-- **WHEN** pasan más de 30 días desde que se abrió la sesión
+- **WHEN** pasan 365 días desde el último uso de la sesión
 - **THEN** `GET /customer/me` con esa cookie responde 401
 
 #### Scenario: Unknown cookie
 - **WHEN** `GET /customer/me` llega con una cookie de sesión inventada
 - **THEN** responde 401
+
+#### Scenario: Sessions open on deploy day
+- **WHEN** se instala este cambio, una clienta tiene una sesión que aún no venció y vuelve antes de que su navegador borre la cookie, 30 días después de entrar
+- **THEN** sigue dentro con la misma cookie y el plazo nuevo
+
+#### Scenario: Sessions already expired on deploy day
+- **WHEN** se instala este cambio y hay una sesión abierta hace 40 días
+- **THEN** esa sesión no vuelve a servir
 
 ### Requirement: Customer authentication is rate limited
 Entrar con contraseña SHALL admitir hasta `CUSTOMER_LOGIN_LIMIT` intentos (10) por correo normalizado en `CUSTOMER_AUTH_WINDOW_SECONDS` (600), aciertos incluidos. Registrarse, entrar, empezar y terminar la entrada con Google y usar un enlace de contraseña SHALL compartir un cupo por IP de `CUSTOMER_AUTH_LIMIT` (30) en esa ventana. Cambiar la contraseña SHALL contar por cuenta en el cupo de entrada. Pasado un límite, 429.
@@ -238,3 +250,25 @@ Con `NODE_ENV=production`, `SHOP_PUBLIC_URL` MUST venir en la configuración y `
 #### Scenario: Attention cannot delete
 - **WHEN** Atención llama a la ruta
 - **THEN** recibe 403 y la cuenta sigue
+
+### Requirement: A customer can sign out everywhere
+Con sesión, `POST /customer/auth/logout/all` SHALL cerrar todas las sesiones de la cuenta, incluida la que lo pide, y responder 204. Las sesiones de otras cuentas MUST seguir abiertas. Sin sesión MUST responder 401.
+
+#### Scenario: Customer lost her phone
+- **WHEN** la clienta tiene sesión en dos teléfonos y pide salir de todos desde uno
+- **THEN** recibe 204 y las dos cookies dejan de valer
+
+#### Scenario: Account that signs in with Google
+- **WHEN** una clienta que entra con Google y no tiene contraseña pide salir de todos
+- **THEN** recibe 204 y todas sus sesiones se cierran
+
+#### Scenario: Another account
+- **WHEN** una clienta sale de todos sus dispositivos
+- **THEN** la sesión de otra clienta sigue abierta
+
+### Requirement: Using a session never blocks a password change
+Usar una sesión abierta y cambiar la contraseña de esa cuenta a la vez, con la clave actual, con un enlace o al entrar con Google, MUST NOT hacer fallar ninguna de las dos. Al terminar el cambio con un enlace, SHALL quedar cerrada toda sesión anterior.
+
+#### Scenario: Session used during a password reset
+- **WHEN** la clienta crea su contraseña nueva con un enlace mientras otro teléfono suyo usa la cuenta
+- **THEN** la contraseña cambia sin error y el otro teléfono queda fuera

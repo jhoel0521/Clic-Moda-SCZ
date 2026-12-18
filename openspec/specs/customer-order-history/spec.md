@@ -24,7 +24,7 @@ Al validar el WhatsApp de una cuenta, el sistema SHALL enlazarle los pedidos `WE
 - **WHEN** hay un pedido de `+59171234567` que ya es de otra cuenta y uno `STAFF` de ese número
 - **THEN** validar el número no los mueve
 
-### Requirement: The last order of the browser is claimed on sign-in
+### Requirement: A web order without an account is claimed by a session
 `POST /customer/orders/claim` con un `orderId` SHALL enlazar a la cuenta con sesión un pedido `WEB` sin cuenta y responder 200 `{ orderId }`. Si el pedido ya es de esa cuenta MUST responder 200 igual. Si no existe, no es `WEB`, es de otra cuenta o el id no es un uuid, MUST responder 404 `ORDER_NOT_FOUND` sin cambiar nada.
 
 #### Scenario: Claim the order just placed
@@ -48,7 +48,7 @@ Al validar el WhatsApp de una cuenta, el sistema SHALL enlazarle los pedidos `WE
 - **THEN** una lo recibe y la otra recibe 404
 
 ### Requirement: The account lists its orders without personal data
-`GET /customer/orders?page=` SHALL devolver los pedidos de la cuenta con sesión, del más nuevo al más viejo, 20 por página, con `total` y `page`, y cada pedido con las claves de la vista pública (`id`, `code`, `status`, `deliveryMode`, `deliveryStatus`, `totalCents`, `expiresAt`, `createdAt` y sus líneas). `page` MUST ser un entero de 1 a 1000 (422 si no) y una página pasada del final viene vacía. MUST NOT incluir teléfono, nombres ni dirección.
+`GET /customer/orders?page=` SHALL devolver los pedidos de la cuenta con sesión, del más nuevo al más viejo, 20 por página, con `total` y `page`, y cada pedido con las claves de la vista pública (`id`, `code`, `linkCode`, `status`, `deliveryMode`, `deliveryStatus`, `totalCents`, `expiresAt`, `createdAt` y sus líneas). `page` MUST ser un entero de 1 a 1000 (422 si no) y una página pasada del final viene vacía. MUST NOT incluir teléfono, nombres ni dirección.
 
 #### Scenario: Two orders
 - **WHEN** la cuenta tiene un pedido `PAID` de ayer, entregado a domicilio, y uno `RESERVED` de hoy
@@ -64,4 +64,23 @@ Al validar el WhatsApp de una cuenta, el sistema SHALL enlazarle los pedidos `WE
 
 #### Scenario: Without a session
 - **WHEN** se pide `GET /customer/orders` sin sesión
+- **THEN** responde 401
+
+### Requirement: The account knows whether an order can be added
+`GET /customer/orders/:id/account-link` SHALL responder con sesión `{ link }`: `MINE` si el pedido ya es de esa cuenta, `AVAILABLE` si es `WEB` y no tiene cuenta, y `NONE` en cualquier otro caso, también si no existe o el id no es un uuid. MUST NOT decir de quién es ni cambiar nada. Sin sesión MUST responder 401.
+
+#### Scenario: Order without an account
+- **WHEN** la cuenta pregunta por un pedido `WEB` sin cuenta
+- **THEN** recibe `AVAILABLE` y el pedido sigue sin cuenta
+
+#### Scenario: Order already mine
+- **WHEN** la cuenta pregunta por un pedido suyo
+- **THEN** recibe `MINE`
+
+#### Scenario: Order that cannot be added
+- **WHEN** la cuenta pregunta por un pedido de otra cuenta, por uno `STAFF`, por un uuid que no existe y por `abc`
+- **THEN** las cuatro respuestas son 200 con `NONE`, iguales entre sí
+
+#### Scenario: Question without a session
+- **WHEN** se pregunta sin sesión
 - **THEN** responde 401

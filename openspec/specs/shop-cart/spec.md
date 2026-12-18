@@ -71,7 +71,7 @@ El carrito SHALL limitar el total de unidades a `maxPairs` y la cantidad de lín
 - **THEN** no se reenvía el formulario, porque la respuesta fue una redirección
 
 ### Requirement: The cart page shows each line as the catalog sees it now
-`/carrito` SHALL pintar cada línea con la foto, el nombre, la talla, el color, el precio y la disponibilidad de ahora, leídos del catálogo público con su caché, y el total. Una línea cuyo producto o SKU ya no está publicado MUST quitarse del carrito con un aviso. Una línea agotada MUST marcarse «Agotada» e impedir confirmar hasta quitarla.
+`/carrito` SHALL pintar cada línea con la foto de su color, el nombre, la talla, el color, el precio y la disponibilidad de ahora, leídos del catálogo público con su caché, y el total. Una línea cuyo producto o SKU ya no está publicado MUST quitarse del carrito con un aviso. Una línea agotada MUST marcarse «Agotada» e impedir confirmar hasta quitarla.
 
 #### Scenario: Price changed since adding
 - **WHEN** el precio de la variante cambió después de agregarla
@@ -84,6 +84,10 @@ El carrito SHALL limitar el total de unidades a `maxPairs` y la cantidad de lín
 #### Scenario: Line sold out
 - **WHEN** la variante de una línea se agotó
 - **THEN** la línea dice «Agotada», ofrece «Quitar» y el botón de confirmar explica que hay que quitarla
+
+#### Scenario: Two colors of the same model
+- **WHEN** el carrito tiene un par «Negro» y uno «Beige» del mismo modelo, con una foto de cada color
+- **THEN** cada línea muestra la foto de su color
 
 ### Requirement: An empty cart guides back
 Un carrito vacío SHALL decirlo y enlazar al catálogo. Si la clienta ya hizo un pedido desde ese navegador (cookie `ultimo_pedido`), `/carrito` MUST enlazar también a su último pedido.
